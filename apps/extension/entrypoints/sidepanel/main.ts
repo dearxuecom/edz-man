@@ -1,0 +1,417 @@
+/**
+ * EDZ → ADS 侧栏主逻辑（纯浏览器本地，无网络上传）。
+ *
+ * 数据流与 cursor-ws/web 完全同链：
+ *   .edz → WASM validate/probe/convert_edz_with_limit（public/wasm）
+ *        → IntermediatePackage
+ *        → ads-mapper.convertToAdsResult()（workspace 依赖 → packages/ads-mapper）
+ *        → 校验 + 摘要 + 清单 + .ads / 报告 / JSON 下载
+ *
+ * 解包预算可配置：默认 512 MB，侧栏可调至 3 GB 硬顶（wasm32 线性内存
+ * 4 GB，序列化峰值翻倍，再高必崩）。超预算如实提示调档或走 cursor-ws
+ * 本地服务 / CLI，不静默失败。内联资产预算（48 MB）不随档位变化。
+ */
+import {
+  convertToAdsResult,
+  type IntermediatePackage,
+  type ConvertResult,
+} from 'ads-mapper';
+import { findEleaceTab, importAdsToEleace } from '../../lib/ea-import';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const engineEl = $<HTMLDivElement>('engine');
+const dropEl = $<HTMLElement>('drop');
+const fileInput = $<HTMLInputElement>('file');
+const fileInfo = $<HTMLDivElement>('fileinfo');
+const convertBtn = $<HTMLButtonElement>('convert');
+const progressEl = $<HTMLDivElement>('progress');
+const progressText = $<HTMLDivElement>('progress-text');
+const errorEl = $<HTMLDivElement>('error');
+const resultEl = $<HTMLElement>('result');
+const bannerEl = $<HTMLDivElement>('banner');
+const statsEl = $<HTMLDivElement>('stats');
+const summaryEl = $<HTMLDivElement>('summary');
+const materialsEl = $<HTMLDivElement>('materials');
+const resourcesEl = $<HTMLDivElement>('resources');
+const diagnosticsEl = $<HTMLDivElement>('diagnostics');
+const optMacros = $<HTMLInputElement>('opt-macros');
+const optRemark = $<HTMLInputElement>('opt-remark');
+const optName = $<HTMLInputElement>('opt-name');
+const optBudget = $<HTMLSelectElement>('opt-budget');
+
+/** 解包预算（MB）：默认 512，可在侧栏调到 3072（WASM 硬顶），持久化到 storage.local */
+const BUDGET_DEFAULT_MB = 512;
+const BUDGET_HARD_CAP_MB = 3072;
+let budgetMb = BUDGET_DEFAULT_MB;
+
+void chrome.storage.local.get('budgetMb').then((s) => {
+  const v = Number(s?.budgetMb);
+  if (Number.isFinite(v) && v >= 64 && v <= BUDGET_HARD_CAP_MB) {
+    budgetMb = v;
+    optBudget.value = String(v);
+  }
+});
+optBudget.addEventListener('change', () => {
+  budgetMb = Math.min(BUDGET_HARD_CAP_MB, Math.max(64, Number(optBudget.value) || BUDGET_DEFAULT_MB));
+  void chrome.storage.local.set({ budgetMb });
+});
+
+interface EdzProbe {
+  container: string;
+  fileCount: number;
+  expandedBytes: number;
+  parts: number;
+  assets: number;
+  wasmProfileOk: boolean;
+  nativeProfileOk: boolean;
+}
+
+/** WASM 胶水按 URL 动态加载（public/ 原样拷贝，不经 vite 转译） */
+type WasmModule = {
+  default: (init: { module_or_path: URL }) => Promise<unknown>;
+  convert_edz: (data: Uint8Array, filename: string) => string;
+  convert_edz_with_limit: (data: Uint8Array, filename: string, expandedLimitMb: number) => string;
+  validate_edz: (data: Uint8Array) => boolean;
+  probe_edz: (data: Uint8Array, filename: string) => string;
+  get_version: () => string;
+};
+let wasm: WasmModule | null = null;
+let selectedFile: File | null = null;
+let last: { result: ConvertResult; intermediate: IntermediatePackage; baseName: string } | null = null;
+
+const esc = (s: unknown) =>
+  String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const fmtBytes = (n: number) =>
+  n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : (n / 1024).toFixed(0) + ' KB';
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function setProgress(text: string) {
+  progressEl.hidden = false;
+  progressText.textContent = text;
+}
+
+function showError(msg: string) {
+  errorEl.hidden = false;
+  errorEl.textContent = msg;
+}
+
+async function ensureWasm(): Promise<WasmModule> {
+  if (wasm) return wasm;
+  const url = chrome.runtime.getURL('wasm/edz_worker.js');
+  const mod = (await import(/* @vite-ignore */ url)) as WasmModule;
+  await mod.default({ module_or_path: new URL(chrome.runtime.getURL('wasm/edz_worker_bg.wasm')) });
+  wasm = mod;
+  return mod;
+}
+
+/* ------------------------------------------------------------------ *
+ * 初始化
+ * ------------------------------------------------------------------ */
+
+void (async () => {
+  try {
+    const m = await ensureWasm();
+    engineEl.textContent = `引擎就绪 v${m.get_version()}`;
+    engineEl.classList.add('ok');
+  } catch (e) {
+    engineEl.textContent = '引擎加载失败';
+    showError(`WASM 初始化失败：${String((e as Error)?.message ?? e)}`);
+  }
+})();
+
+/* ------------------------------------------------------------------ *
+ * 选文件
+ * ------------------------------------------------------------------ */
+
+function pickFile(f: File | null) {
+  errorEl.hidden = true;
+  resultEl.hidden = true;
+  if (!f) return;
+  if (!/\.edz$/i.test(f.name)) {
+    showError('请选择 .edz 文件（EPLAN 部件库归档）');
+    return;
+  }
+  selectedFile = f;
+  fileInfo.hidden = false;
+  fileInfo.textContent = `${f.name}（${fmtBytes(f.size)}）`;
+  convertBtn.disabled = false;
+}
+
+dropEl.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => pickFile(fileInput.files?.[0] ?? null));
+dropEl.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  dropEl.classList.add('over');
+});
+dropEl.addEventListener('dragleave', () => dropEl.classList.remove('over'));
+dropEl.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropEl.classList.remove('over');
+  pickFile(e.dataTransfer?.files?.[0] ?? null);
+});
+
+/* ------------------------------------------------------------------ *
+ * 转换主流程
+ * ------------------------------------------------------------------ */
+
+convertBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  const file = selectedFile;
+  convertBtn.disabled = true;
+  errorEl.hidden = true;
+  resultEl.hidden = true;
+  const t0 = performance.now();
+  try {
+    const m = await ensureWasm();
+    setProgress('读取文件…');
+    await tick();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+
+    setProgress('校验 EDZ 格式…');
+    await tick();
+    if (!m.validate_edz(bytes)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
+
+    setProgress('探测归档体积（不内联资产）…');
+    await tick();
+    const probe = JSON.parse(m.probe_edz(bytes, file.name)) as EdzProbe;
+    const budgetBytes = budgetMb * 1024 * 1024;
+    if (probe.expandedBytes > budgetBytes) {
+      throw new Error(
+        `解包后 ${fmtBytes(probe.expandedBytes)}，超当前预算 ${budgetMb} MB。` +
+          (budgetMb < BUDGET_HARD_CAP_MB
+            ? `可在上方「解包上限」调高（硬顶 ${BUDGET_HARD_CAP_MB / 1024} GB，需大内存）；`
+            : '') +
+          `或用本仓库本地服务（pnpm dev:server）/ CLI 转换该文件。`,
+      );
+    }
+
+    setProgress(`WASM 解包提取中（${probe.fileCount} 个文件，预算 ${budgetMb} MB，大文件请耐心等待）…`);
+    await tick();
+    const intermediate = JSON.parse(
+      m.convert_edz_with_limit(bytes, file.name, budgetMb),
+    ) as IntermediatePackage;
+
+    setProgress(`提取 ${intermediate.parts?.length ?? 0} 个部件，映射 ADS…`);
+    await tick();
+    const result = convertToAdsResult(intermediate, {
+      emitMacros: optMacros.checked,
+      emitExtensionRemark: optRemark.checked,
+      nameOverride: optName.checked ? 'name-wins' : 'off',
+    });
+
+    const baseName = file.name.replace(/\.edz$/i, '');
+    last = { result, intermediate, baseName };
+    render(result, intermediate, ((performance.now() - t0) / 1000).toFixed(1));
+    progressEl.hidden = true;
+  } catch (e) {
+    progressEl.hidden = true;
+    showError(String((e as Error)?.message ?? e));
+  } finally {
+    convertBtn.disabled = false;
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 渲染
+ * ------------------------------------------------------------------ */
+
+function render(r: ConvertResult, inter: IntermediatePackage, secs: string) {
+  const ads = r.ads;
+  const s = r.report.summary;
+  resultEl.hidden = false;
+
+  bannerEl.className = 'banner ' + (r.validation.valid ? 'ok' : 'bad');
+  bannerEl.textContent = r.validation.valid
+    ? `ADS 校验通过（errors=0，warnings=${r.validation.warnings.length}）· 耗时 ${secs}s`
+    : `ADS 校验失败：${r.validation.errors.length} errors（仍可下载诊断）`;
+
+  const counts: Array<[string, number]> = [
+    ['材料', ads.materials?.length ?? 0],
+    ['宏', ads.resources?.macros?.length ?? 0],
+    ['布局', ads.resources?.layouts?.length ?? 0],
+    ['图片', ads.resources?.pictures?.length ?? 0],
+    ['品牌', ads.brands?.length ?? 0],
+    ['分类', ads.categories?.length ?? 0],
+  ];
+  statsEl.innerHTML = counts.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+
+  summaryEl.innerHTML = [
+    `<div>部件 <b>${s.parts}</b>｜有宏 ${s.withMacro}｜无宏 ${s.withoutMacro}｜功能行 ${s.featureRows}</div>`,
+    `<div>损失 ${s.losses} 项｜备注 ${s.notes} 条｜诊断 ${r.diagnostics.length} 条</div>`,
+    `<div>源文件 ${esc(inter.metadata?.source_file ?? '')}｜引擎 ${esc(inter.metadata?.engine ?? '')}</div>`,
+  ].join('');
+
+  const mats = ads.materials ?? [];
+  $<HTMLSpanElement>('mat-count').textContent = String(mats.length);
+  materialsEl.innerHTML = mats
+    .slice(0, 500)
+    .map(
+      (mt) =>
+        `<div class="item"><span class="no">${esc(mt.materialNo ?? mt.refKey)}</span>` +
+        `<span class="nm">${esc(mt.name ?? '')}</span>` +
+        (mt.macroRefKey ? '<span class="tag">宏</span>' : '') +
+        (mt.layoutRefKey ? '<span class="tag">布局</span>' : '') +
+        (mt.pictureRefKey ? '<span class="tag">图</span>' : '') +
+        `</div>`,
+    )
+    .join('') + (mats.length > 500 ? `<div class="hint">…共 ${mats.length} 条，完整清单见转换报告</div>` : '');
+
+  const res = ads.resources ?? {};
+  const resRows: string[] = [];
+  for (const [kind, list] of [
+    ['宏', res.macros ?? []],
+    ['布局', res.layouts ?? []],
+    ['图片', res.pictures ?? []],
+  ] as Array<[string, Array<{ refKey: string; name?: string; variants?: unknown[] }>]>) {
+    for (const it of list.slice(0, 200)) {
+      resRows.push(
+        `<div class="item"><span class="tag">${kind}</span><span class="nm">${esc(it.name ?? it.refKey)}</span>` +
+          `<span class="no">${it.variants?.length ?? 0} 变体</span></div>`,
+      );
+    }
+    if (list.length > 200) resRows.push(`<div class="hint">…${kind}共 ${list.length} 条</div>`);
+  }
+  resourcesEl.innerHTML = resRows.join('') || '<div class="hint">无资源</div>';
+
+  const diags = [...r.diagnostics].sort(
+    (a, b) => ({ error: 0, warning: 1, info: 2 })[a.severity] - ({ error: 0, warning: 1, info: 2 })[b.severity],
+  );
+  $<HTMLSpanElement>('diag-count').textContent = String(diags.length);
+  diagnosticsEl.innerHTML =
+    diags
+      .slice(0, 300)
+      .map((d) => `<div class="item ${d.severity}"><span class="tag">${esc(d.code)}</span><span class="nm">${esc(d.message)}</span></div>`)
+      .join('') + (diags.length > 300 ? `<div class="hint">…共 ${diags.length} 条，完整见报告</div>` : '') ||
+    '<div class="hint">无诊断</div>';
+}
+
+/* ------------------------------------------------------------------ *
+ * 下载 / 跳转
+ * ------------------------------------------------------------------ */
+
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+$<HTMLButtonElement>('dl-ads').addEventListener('click', () => {
+  if (!last) return;
+  download(new Blob([last.result.bytes as BlobPart], { type: 'application/octet-stream' }), `${last.baseName}.ads`);
+});
+$<HTMLButtonElement>('dl-report').addEventListener('click', () => {
+  if (!last) return;
+  download(new Blob([JSON.stringify(last.result.report, null, 2)], { type: 'application/json' }), `${last.baseName}.report.json`);
+});
+$<HTMLButtonElement>('dl-json').addEventListener('click', () => {
+  if (!last) return;
+  download(new Blob([JSON.stringify(last.intermediate)], { type: 'application/json' }), `${last.baseName}.intermediate.json`);
+});
+$<HTMLButtonElement>('open-eleace').addEventListener('click', () => {
+  void chrome.tabs.create({ url: 'https://www.eleace.cn/design/' });
+});
+
+/* ------------------------------------------------------------------ *
+ * 导入到 eleace 私库（AICmd importAds → 打开导入弹窗，用户确认后入库）
+ * ------------------------------------------------------------------ */
+
+const importBtn = $<HTMLButtonElement>('import-eleace');
+
+/** 等 design 页 AICmd 就绪（新开的页要加载编辑器），轮询 tabs.status + 注入探测。 */
+async function waitTabReady(tabId: number, timeoutMs = 30_000): Promise<boolean> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab?.status === 'complete') return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+/** 导入状态行（按钮下方，独立于顶部 error —— 结果区很长，顶部报错用户看不见） */
+const importStatusEl = $<HTMLDivElement>('import-status');
+function setImportStatus(text: string, kind: 'ok' | 'bad' | 'busy') {
+  importStatusEl.hidden = false;
+  importStatusEl.className = 'import-status ' + kind;
+  importStatusEl.textContent = text;
+}
+
+importBtn.addEventListener('click', async () => {
+  if (!last) {
+    setImportStatus('请先转换一个 .edz 文件', 'bad');
+    return;
+  }
+  if (!last.result.validation.valid) {
+    setImportStatus('ADS 校验未通过，先下载报告诊断，不导入无效包。', 'bad');
+    return;
+  }
+  importBtn.disabled = true;
+  errorEl.hidden = true;
+  setImportStatus('正在找 eleace 标签页…', 'busy');
+  try {
+    let tab = await findEleaceTab();
+    if (!tab?.id) {
+      // 没有打开的 design 页：帮用户开一个，等加载完
+      setImportStatus('没有打开的 eleace design 页，正在新开并等待加载…', 'busy');
+      const created = await chrome.tabs.create({ url: 'https://www.eleace.cn/design/', active: true });
+      if (!created.id) throw new Error('无法打开 eleace 标签页');
+      await waitTabReady(created.id);
+      tab = await chrome.tabs.get(created.id);
+    }
+    if (!tab?.id) throw new Error('eleace 标签页不可用');
+
+    // ads 对象 → 字符串（页面侧 importAds 会 JSON.parse；字符串跨 world 传输最稳）
+    setImportStatus('正在注入 ADS 到页面…', 'busy');
+    const adsJson = JSON.stringify(last.result.ads);
+    let r = await importAdsToEleace(tab.id, adsJson);
+    // AICmd 未就绪（页面还在加载编辑器）：轮询重试，最长 30s
+    if (!r.ok && /AICmd 未就绪/.test(r.error)) {
+      const t0 = Date.now();
+      while (!r.ok && Date.now() - t0 < 30_000) {
+        setImportStatus('页面编辑器还在加载，等 AICmd 就绪…', 'busy');
+        await new Promise((res) => setTimeout(res, 1500));
+        r = await importAdsToEleace(tab.id, adsJson);
+        if (r.ok || !/AICmd 未就绪/.test(r.error)) break;
+      }
+    }
+    if (!r.ok) throw new Error(r.error);
+    const n = r.value?.materialCount;
+    const href = r.value?.href ?? '';
+    if (r.value?.modalFound) {
+      setImportStatus(
+        `导入弹窗已打开${n != null ? `（${n} 个材料）` : ''} —— 切到页面勾选部件并点「确定」入库。`,
+        'ok',
+      );
+      bannerEl.className = 'banner ok';
+      bannerEl.textContent = `导入弹窗已打开${n != null ? `（${n} 个材料）` : ''} —— 请在页面弹窗里确认后入库。`;
+    } else {
+      // importAds 执行成功但弹窗没渲染：如实报告 + 诊断细节，不假成功
+      const d = r.value?.diag;
+      const diagTxt = d
+        ? `诊断：弹窗DOM=${d.modalInDom ? '有' : '无'}，wrap.display=${d.wrapDisplay ?? '-'}，` +
+          `尺寸=${d.rect ? d.rect.w + 'x' + d.rect.h : '-'}，ModalHost=${d.hasModalHost ? '有' : '无'}，画布=${d.hasCanvas ? '有' : '无'}。`
+        : '';
+      setImportStatus(
+        `命令已执行${n != null ? `（${n} 个材料）` : ''}，但页面没有出现导入弹窗。` +
+          `注入目标：${href}。${diagTxt}` +
+          `请在那个标签页里打开一个项目进入设计编辑器（能看到画布），再点一次导入；` +
+          `或改用「下载 .ads」后在 eleace「部件库 → 导入」手动上传。`,
+        'bad',
+      );
+      bannerEl.className = 'banner bad';
+      bannerEl.textContent = '命令已执行但弹窗未出现 —— 见按钮下方诊断。';
+    }
+    resultEl.hidden = false;
+    void chrome.tabs.update(tab.id, { active: true });
+  } catch (e) {
+    setImportStatus(`导入失败：${String((e as Error)?.message ?? e)}`, 'bad');
+  } finally {
+    importBtn.disabled = false;
+  }
+});

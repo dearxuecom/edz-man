@@ -1,0 +1,775 @@
+# 变更日志
+
+本文档记录 EDZ to ADS Converter 项目的所有重要变更。
+（历史条目中的 `DEV.md` = 现 `development.md`；旧路径 `edz-worker/`、`ads-mapper/`、`web/` = 现 `crates/edz-worker/`、`packages/ads-mapper/`、`apps/web/`。）
+
+格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
+本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [0.8.0] - 2026-12-09
+
+### Monorepo 收敛 + Chrome 扩展导入打通
+
+- **单仓收敛**：EDZ 全部资产收进 `opc/edz-man/cursor-ws`（server / CLI / web / extension 四模块）。
+  布局：`crates/{edz-worker,vendor,samples}` + `packages/ads-mapper` + `apps/{web,extension}` + `scripts/` + `docs/`。
+- **扩展迁入** `apps/extension/`（原 eleace-MCP/edz-man/ext）：vendor 复制 / NTFS junction / pako-shim 手补丁全部废除，
+  改 pnpm `workspace:*` 真依赖 + `scripts/sync-wasm.mjs`（sha256 校验）同步 WASM。
+- **eleace 导入端到端验证通过**：`AICmd.run('importAds', adsJson)` → 导入弹窗渲染（ABB 19MB → 4.8s errors=0）。
+  修复：visible 标签优先（visibilityState）、WASM init 对象参数（弃用警告清零）。入库确认仍由用户人工点。
+- **构建坑修复**：extension 显式锁 `vite ^8.4.2`（vite 5.x 下 wxt download 插件 filter 失效 → `fetch failed`）。
+- **文档合并**：三处文档统一进 `docs/`；gen-1 旧文档移入 `docs/spec/*-legacy.md`（API 已删，git 历史保留）。
+- **e2e/冒烟脚本收编** `scripts/e2e/`（ads-e2e / wasm-e2e / ui-smoke / server-verify + baselines 回归基准）。
+- 死代码（gen-1 src/public）删除，git 历史保留（commit 60aa033 快照）。
+
+## [0.7.1] - 2026-12-08
+
+### 修正虚假完成度：EDZ `symbol` 属性的号 **不是** ADS 号（#44 / #45）
+
+上一版把「符号号→名解析 已就绪 33 测」记成可用能力。核对指南第 99 行
+「模板上的符号属性。兼容格式 `库;符号号;变量号` 会到符号库里把符号号换成符号名」
+时做原始 XML 取证，**证伪**了这条链的可用性。
+
+#### 实测反证（两条硬证据）
+
+**1. EDZ 真实属性是四段，不是三段。** `partxml` example dump 原始 `functiontemplate`：
+
+| 样本 | `symbol` 属性 | connectionDesignation | category/group/id | 语义 | 出现 |
+|---|---|---|---|---|---|
+| SIE | `IEC_symbol;1;1;0` | `13` `14` | 201/1/2 | 常开辅助 → ADS **S** | 9 |
+| SIE | `IEC_symbol;1;2;0` | `21` `22` | 202/1/2 | 常闭辅助 → ADS **O** | 9 |
+| ABB | `IEC_symbol;1;1139;0` | `1/2 2/1 N N.` | 504/1/1 | 断路器 | 1 |
+
+即 `库;?;号;变量`。**第二段（样本恒为 `1`）含义未确证**，原样保留不猜。
+
+**2. 第三段当 ADS number 查，全查不到。**
+
+```
+IEC;1 → NONE    IEC;2 → NONE    IEC;1139 → NONE
+ADS 实际号：S=IEC;181(id396)  O=IEC;202(id419)
+           FA1=IEC;287(id510) FA2=IEC;291(id514)
+ADS IEC number 值域 32..811（725 条，28 处间隙）⇒ 平台自增序号
+```
+
+**3. SPECIAL 库同号语义逐项冲突**（vendor `ema.rs` 逐字行为 × ADS 表交叉确证）：
+
+| 号 | EPLAN | ADS number |
+|---|---|---|
+| 13 | PLC 连接点 | DCP2 设备连接点2 (id161) |
+| 22 | 双端触点 dual | SH 屏蔽电缆定义 (id185) |
+| 5 | 屏蔽连接点 | CRST 4个连接点 (id1547) |
+| 4 | 电缆定义线 | TLRU/TS |
+| 2 | 结构盒 | BP/COST |
+| 45 | 连接定义点 | ACBP (id1991) |
+| 8 | 中断点 | TLRO |
+| 12 | 2D 部件放置 | DCP (id160) |
+
+若误把 EPLAN 号当 ADS 号，`SPECIAL;13` 会从「PLC 连接点」变成「设备连接点2」——
+**错得无声**，这正是要显式拒绝的理由。
+
+#### Rust 侧补读并透传（#44）
+
+`openecraft-parts/src/eplan.rs function_template()` 原先**完全不读** `symbol` 属性，
+`FunctionTemplate` 只有 `kind`/`pins`/`description` ⇒ 指南那条链在源头就断了。
+
+- `part.rs`：`FunctionTemplate` 增 `symbol: String`（`#[serde(default)]`，旧数据兼容；
+  全仓仅此一处全字段构造，爆炸半径已核）
+- `eplan.rs`：`attr(el, "symbol")` trim 后原值存入，**不做任何解码/改号**
+- `edz-worker/src/extractor.rs`：非空时写 `properties.symbol`（不给无此属性的行凭空加字段）
+- 新增 Rust 测试 `function_template_symbol_attribute_is_preserved_verbatim`：
+  四段不得被压成三段、trim、缺省为空、`new()` 默认空、pins/kind 读取不受影响
+
+#### TS 侧边界纠正（#45）
+
+- `symbol-number.ts` 头注释重写为「**ADS 平台**序号」，附上三条实测反证与三方案权衡
+- `resolveSymbolRef` 遇 4 段返回**专用错误码** `SYMBOL_REF_EDZ_FOUR_SEGMENT`
+  （先于通用格式检查，给可区分原因而非笼统 MALFORMED）
+- 新增 `parseEdzSymbolAttr()`：只拆四段结构 + 留证，
+  **刻意不含** `symbolId`/`symbolName`/`featureId`（无权威映射，不编造）
+- `mapper.ts` 新增 `edzSymbolAttrNotes()`：原值去重后经 `SYMBOL_ATTR_UNRESOLVED`
+  进 **converter report + `otherAttributes.edzImport` 两处**（用户裁决 2）；
+  不产宏时也记，避免只在有宏时留证
+
+#### 三方案权衡（补齐这条链，尚无权威数据源）
+
+| 方案 | 做法 | 代价 |
+|---|---|---|
+| **A 治本** | EPLAN 项目导出 PXF `O20` 的 `A242` 号 / `A241` 名 → 建权威映射 | **需用户提供 EPLAN 项目导出** |
+| **B 绕道** | `functiondefcategory/group/id` 三元组 → ADS 功能定义 → 符号 | 缺表：`feature-map-data.ts` 只有 `KEYWORD_TARGETS`/`KIND_TARGETS`，无三元组索引 |
+| **C 保守（现状）** | 功能定义 + 极数推断，原值留证 | 厂商指定的符号意图未被采纳，但**不会错** |
+
+当前采用 C，并把 A/B 的前置条件写进 DEV.md 与任务卡，等用户裁决。
+
+#### 验收
+
+- vitest **303/303**（9 文件）：`symbol-number` 33→44、`macro` 84→90，新增 17 项
+- `tsc --noEmit` 干净
+- 关键回归断言：**带/不带 symbol 属性，宏内 symbolInfo 完全一致** ⇒ 新字段不带偏符号选择
+- `openecraft-parts` **263 passed / 1 failed**，唯一失败是预存在的
+  `changelog::…workspace` 测试（读 `vendor/CHANGELOG.md`，vendor 化时未带入该文件）
+
+#### 环境事故与处置（诚实记录）
+
+`openecraft-core` 编译两次 `STATUS_ACCESS_VIOLATION`，真因是
+`rustc-LLVM ERROR: IO failure on output stream: no space on device` —— **磁盘满**，非代码缺陷。
+D 盘 98%、C 盘 96%。处置：清自建增量编译缓存回收 **3.6G**（10G→6.4G）、
+`cargo clean -p openecraft-core` 回收 **2.4G**，改 `CARGO_INCREMENTAL=0`
++ `debug=0` + `TMPDIR` 指向工作区（避免 rustc 临时文件落 C:）重跑。
+
+## [0.7.0] - 2026-12-08
+
+### ADS 标准对齐：表达类型纠错 + SPECIAL 改名 + 符号号解析 + 7 符号 pin 数在线补齐
+
+#### 关键取证纠正：表达类型三套编号，EPLAN 与 ADS 的 2/4 **恰好对调**
+
+| 语义 | EPLAN `MacroFuncType` | ADS 符号码 | ADS 宏级字符串 |
+|---|---|---|---|
+| 多线 | 1 | 1 | `Multi-line` |
+| 单线 | **2** | **4** | `Single-line` |
+| 总览 | **4** | **2** | `Overview` |
+| 安装板布局(2D 面板) | 6 | 10 | `D2_layout` |
+| 3D 安装布局 | 10 | — | — |
+
+两个独立官方来源交叉确证：EPLAN API 属性 #23007 `MACROBOX_REPRESENTATION_TYPE`
+逐字定义，与 ADS 字典接口 `list-symbol-representation-type-brief` 快照。
+`types/intermediate.ts` 早期把 4 注释成「单线总览」是错的，已纠正。
+平台 bundle 里另有一张**错的显示名表**（`mHe` 把 2 标成「单线」），
+但写数据的路径直取系统码不经该表 ⇒ 它只是 UI 显示映射，不是数据契约。
+
+#### 新增模块（`ads-mapper/src/`）
+
+| 文件 | 职责 | 测试 |
+|---|---|---|
+| `representation.ts` | EPLAN ft ↔ ADS 符号码 ↔ 宏级字符串三方换算；ft10(3D)/未知返回 `null` 不回落 | 22 |
+| `symbol-rename.ts` | SPECIAL 库改名（DCPNG→DCP、PLCCPOV→PLCCP）+ PLC 族变量压缩(E–H→A–D) + DCP2 近邻断开→DCP | 30 |
+| `symbol-number.ts` + `symbol-number-data.ts` | `库;号[;变量]` → symbolId 解析（762 条实测），5 组歧义键强制消歧 | 33 |
+
+**避免两处真实误伤**（实测取证）：
+- ERDE 在 ADS 有 **A–H 全八个**变体 ⇒ 变量压缩只对 PLC 连接点族 + DCP/DCP2 生效，不可全局化。
+- `库;号` 复合键**不唯一**：`IEC_SYS_Symbol;50` 同时是 X2_ST(229) 与 LPE(2808)，
+  `SPECIAL;1..4` 各撞 2 个 ⇒ 静默取第一个会把 PCP 当 SLST。故歧义必须消歧，
+  hint 不匹配仍报 `SYMBOL_NUMBER_AMBIGUOUS`，绝不回落。
+- DCP2 **在 ADS 存在**（id161）⇒ 只能条件改名（近邻 ≤20mm 同侧有断开符号），不可无条件改。
+
+#### 7 个符号 pin 数在线补齐（原 0.6.0 已知缺口，现已关闭）
+
+平台 `cad/api/symbol/list-variant-content` 实测，**7/7 命中**，8 个变体逐一核对 pin 数一致：
+
+| 符号 | symbolId | 系统 pin 数 | offset | 极间距 |
+|---|---|---|---|---|
+| FA1 | 510 | 2 | [-36.815,-20] | — |
+| FA2 | 514 | 4 | [-36.815,-20] | 80mm |
+| FA3 | 522 | 6 | [-36.815,-20] | 40mm |
+| FA4 | 520 | 8 | [-36.815,-20] | 40mm |
+| KUB | 659 | 2 | [-20,-20] | — |
+| KUN | 660 | 2 | [-20,-20] | — |
+| PHSDL | 191 | **0**（无连接点） | [0,0] | — |
+
+`PHSDL: 0` 记 0 而非省略：省略会走 `verified == null` 分支，把「已确认无引脚」
+误报成「未取到」。判定用 `== null` 而非真值判断，故 0 不被当缺测。
+
+#### 实测收益（西门子 276 部件 / ABB 1 部件）
+
+- `MACRO_PINS_SYSTEM_DEFAULT` **220 → 0**（西门子）、**1 → 0**（ABB）
+- `LOSS_PIN` **220 → 73**（西门子）、**1 → 0**（ABB）
+- **147 行**（FA1×37 / FA2×37 / FA3×37 / FA4×36）+ ABB 1 行真正写上 `param.pins`
+- 新增 `MACRO_PINS_COUNT_MISMATCH` **73**：FA1 EDZ=4(含 N/N.) vs 系统 2 ×37、
+  FA3 EDZ=8 vs 系统 6 ×36 —— 数量不等**不覆盖不截断**，原值进报告 + 扩展备注
+- PHSDL 27 处 / KUB 3 / KUN 6：EDZ 本身无代号，正确保持系统默认且**不再误报未取到**
+
+#### 零回归证据（最强形式）
+
+改前/改后 `.ads` 解包比对，归一化 `exportedAt` 与随 pins 合法变化的扩展备注后：
+- 非 macros 部分 **131,201,552 字符逐字节全等**（西门子）、667,568 全等（ABB）
+- 273 个宏：126 未变 + **147 仅 `param.pins` 变化**，**其它字段差异 0**
+- `validateAds` 仍 **0 error 0 warning**；材料 276 / 宏 273 / 布局 235 / 主图 275 不变
+
+#### 验收
+
+- `cd ads-mapper && npx vitest run` → **286/286**（9 文件），tests 454ms
+- `npx tsc --noEmit` 干净；`npm run build` 成功
+- 差异定位脚本 `.scratch/diff-ads-36.mjs` 退出码 0（双样本）
+
+#### 仍未解决（诚实列出）
+
+- 双样本 ft 分布实测 **零 ft1/2/4**（全 ft6 面板 + ft10 3D）⇒ 厂商原理图宏驱动
+  （真坐标真引脚、盒子宽高取连接点包围矩形、功能模板优先、施耐德 ERDE 对齐）
+  **需含原理图宏的 EDZ 样本**才能验证，纯规则部分已就绪但未接线。
+- 指南「DCPNG→DCP 按变量方向挪基准点」的挪动量未给 ⇒ 只产改名与方向，不编造偏移。
+
+## [0.6.0] - 2026-12-08
+
+### Phase 2b：2D 宏资源落地 + 转换报告 + 名称覆盖（西门子 273/276、ABB 1/1 实测）
+
+#### 新增模块（`ads-mapper/src/`）
+
+| 文件 | 职责 |
+|---|---|
+| `macro-map.ts` | 极数细化（双记法）+ 符号选择（白名单 23 条 + 最短名兜底）+ pin 策略 + 逐部件闸门 |
+| `macro-content.ts` | 宏 `content` 构造：symbol 只写 `symbolInfo` + `position`(mm)，**不写 offset**，`defs` 留空由平台重建 |
+| `name-override.ts` | 名称覆盖厂商功能模板（西门子 5ST3 系列），三条保守触发条件 |
+| `report.ts` | 转换报告（facts / losses / notes 分离）+ ADS 扩展备注 `otherAttributes.edzImport` |
+
+`macro-map-data.ts`（203 宏功能目标 / 740 符号引用）由脚本生成，与 `feature-map-data.ts` 分离：
+无宏路径 `qHe` 按名全树查找、重名即 throw；宏路径功能定义取自 `featureInfo[4]`，可用重名叶节点
+（断路器四个极数节点正是靠这点才能表达）。
+
+#### 关键取证纠正
+
+- **`rHe` 先于 `cHe`** ⇒ 宏内基元可直接写 **EA 精简 svg（mm）**，无需产品形态。
+- `nHe` 的 `oX` 分支（无 svg 有 transform）**原样透传不缩放** ⇒ 那条路必须写 px，写 mm 会静默缩小 5 倍。
+- **系统 `offset` 不是包围盒中心**（实测 O 的 bbox 中心 [5,20] 而 offset [0,-20]）⇒ 省略 offset 交给 `EHe`。
+- `fHe` 的 `param.pins` **逐位覆盖**且超长静默丢弃 ⇒ 默认只对已实测 pin 数的 5 个符号（K/S/O=2、QL3/Q1=6）
+  且数量相等时覆盖；其余用系统默认代号，EDZ 原值存扩展备注。
+- `dynamicText` 必须写 **EA 码 22001/22002/22003**（`$de` 白名单），平台码会被丢弃。
+- 宏变体表达类型**允许异构**（`cvt` 只用首变体定宏 rep）⇒ packager 单开 `checkMacros`。
+
+#### 改动
+
+- `mapper.ts`：`MapOptions` 新增 `emitMacros` / `macroSymbolPolicy` / `macroPinPolicy` /
+  `nameOverride` / `emitExtensionRemark`；产 `macros` + `folderTrees.macro` + 材料 `macroRefKey`；
+  新增 `getReport()`；`buildMaterial` 复用已算功能行避免重复诊断。
+- `packager.ts`：新增 `checkMacros`（symbolInfo 完整性 / position 可数值化 / 盒子无 DCP 报错 /
+  基元 svg-or-transform / dynamicText 码白名单 / 无 Multi-line 告警）。
+- `geometry.ts`：新增 `MIN_LINE_MM = 0.1`，`line` 分支剔除退化线（平台 `l9=0.5px / Fx=5`）。
+  实测西门子 95265 条线中 74 条零长、10257 条短线被剔除。
+- `index.ts`：导出 4 新模块；`ConvertResult` 新增 `report`。
+- `web/`：三个映射开关（产宏 / 名称覆盖 / 扩展备注，默认全开）+「转换报告」区块 +
+  `下载转换报告 JSON` 按钮。
+
+#### ⚠️ ADS 侧已知损失（12 项，走宏必然发生）
+
+`QHe` 用 `Kk(macroVariants)` 完全覆盖 `features`，`Kk` 只输出 18 字段 ⇒
+`isMainFunction` / `featureDesc` / `featureSafety` / `intrinsicallySafety` /
+`terminalLevel` / `channelCode` / `cableColor` / `cabDiameter` / `cabUnit` / `plugLocationAuto` 丢失；
+`shieldedFrom` / `potentialType` **ADS 无映射，两条路径都丢**。
+
+应对：原值写进 `otherAttributes.edzImport`（顶层自定义键，已确证全链存活）+ 转换报告。
+
+另发现：`yvt` 按**数字** `featureId`/`symbolId` 过滤 `resources.features` 与 `resources.symbols`，
+而 schema 明令不写这些 id ⇒ 这两类自定义资源整体不导入。当前保留产出并记报告。
+
+#### 验收
+
+- `cd ads-mapper && npx vitest run` → **109/109**（37 Phase 1 + 72 新增），tests 184ms
+- 西门子 **273/276 宏**（3 个「系统附件」回落）、ABB **1/1**，`validateAds` **0 error 0 warning**
+- 名称覆盖命中 **6 部件 / 21 处**；扩展备注覆盖 **276/276** 材料
+- UI 全链冒烟（`.scratch/ui-smoke-macro.mjs`）**0 失败**，含关闭开关回退 Phase 1 的对照
+
+#### 已知缺口
+
+FA1/FA2/FA3/FA4/KUN/KUB/PHSDL 的系统 pin 数与 offset **离线未取到**（在线 CDP 通道超时）。
+这些符号一律用系统默认代号（西门子 220 行属此情形），EDZ 原值存扩展备注。
+
+> **已在 0.7.0 关闭**：用户登录后在线抓取成功，7/7 补齐，147 行真正覆盖 pins。
+
+## [0.5.0] - 2026-12-07
+
+### 大归档不再丢资产 + 功能行全覆盖（西门子 276 部件实测）
+
+#### 资产内容去重（P0）
+
+`edz-worker/src/extractor.rs` 新增 `AssetStore`：
+
+- 一级键 `(len, fnv1a64(bytes))`，**命中后逐字节比对**才复用 id —— 防哈希碰撞误合并。
+- 复用方在既有资产 `metadata.sharedBy` 追加归属；部件引用回填 `register()` 返回的 effective id。
+- 新增 `ASSET_DEDUP` Info 诊断（命中次数 + 省下字节）。
+
+西门子样本效果：资产 **1255 → 55**，内联 **256 MB → 20.74 MB**，空数据资产 **856 → 0**，
+去重命中 1200 次省下 **1,076,142,068 B**，`ASSET_SKIPPED / MESH_SKIPPED / INLINE_BUDGET` 全部归零，悬空引用 0。
+
+#### 3D 独立子预算（P1）
+
+`limits.rs` 新增 `max_inline_mesh_bytes`（wasm 24 MB / native 128 MB / meta 1）。
+3D 先过子预算再过总预算，避免 3D 宏把 ADS 真正需要的主图/布局挤掉。
+
+同时修 `.ema` 分类：文件名含 `3d`（不区分大小写）→ `Macro3d`，否则 `Macro2d`。
+此前 ABB 的 162 MB `_3D.ema` 被误判 macro2d，套了 8 MB 上限。
+
+#### 跳过原因三态化
+
+`Skip::{TooLarge, TotalBudget, MeshBudget}` 取代旧的「单文件上限 **或** 总预算耗尽」二义文案。
+每条跳过诊断带具体阈值、当前用量、该调哪个参数。
+
+#### 功能映射扩表（P2）
+
+- `feature-map` 关键词表重排：**顺序即优先级**，具体词（分励/欠电压/汇流排/手柄锁定）先于泛词（断路器/端子）。
+  修两条漏判：①「欠电压脱扣器」不含子串「欠压」；②「手柄锁定装置，适用于各种小型断路器」被 breaker 抢走。
+- `mapper.ts` 新增 `synthesizeByKeyword()`：无功能模板声明但名称可判类别时，只写 `featureDefinition`，
+  **不造连接点代号**（`linkPointIndex: null`，EDZ 无该数据）；近似匹配记 `FEATURE_APPROX`。
+- kinds 56 / keywords 16。
+
+功能行覆盖 **235/276 → 276/276**，功能行 250 → 291。41 个附件全部补上。
+
+#### 诊断降噪（P3）
+
+`GENERIC_FUNCTION` / `NO_FUNCTIONS` 由 Warning 降为 **Info**，文案改为说明「交由映射层推断」，
+不再把「引擎未定类」误报成缺陷。逐条核对 47 个 `NO_FUNCTIONS` 部件的合成行全部在 .ads 内（ok=47 miss=0）。
+
+#### UI（P4+P5）
+
+- 摘要改按**产物真实覆盖**统计（读 `otherAttributes.features`），不再用引擎 Generic 数。
+- 新增「待补数据（EDZ 源缺失，非转换缺陷）」区块 + CSV 导出（带 BOM）。西门子：缺尺寸 8 / 无主图 1。
+- 诊断按 `(severity, code)` 折叠分组，显示 `×N` + 前 3 条，其余进 `<details>`（上限 300）。
+- **修诊断成对重复**：mapper 透传引擎诊断时曾加 `ENGINE_` 前缀，导致同一条消息逃过
+  `(severity, code, message)` 去重，在 UI 里出现两遍（`GENERIC_FUNCTION` + `ENGINE_GENERIC_FUNCTION`）。
+  现保留原 code，来源放 `context.source='engine'`。西门子诊断组 **15 → 12**，ABB **9 → 6**。
+  `.ads` 字节不受影响（diagnostics 不入包）。
+- 计数 `×N` 移入 `<strong>` 内：此前整块 textContent 会把 `×1` 与紧邻消息的 `238 条…`
+  粘连成 `×1238`，自动化断言与读屏都会误读。
+
+#### 取证工具
+
+新增 `edz-worker/examples/partxml.rs`：绕开引擎直读归档原始 EPLAN partxml，
+输出每个 variant 的功能模板归属（`VARIANT / PARENT(shared) / NONE`）。
+用于判定「功能行不对」是引擎丢数据还是厂商源数据本身如此。
+
+**取证结论**：西门子 `variant_own=229 shared_parent=0 no_tpl=47`；
+`5ST3 011/012/014/015`（名 2NO / 2NC）源文件里都自带 `13 14 + 21 22` 两组模板 —— 厂商数据自相矛盾，非引擎 bug。
+
+#### 测试
+
+- **修集成测试假绿**：原 `samples_dir()` 只认 draft 布局（`../../samples`），在 cursor-ws 下指向不存在的
+  `edz-man/samples`，导致 8 个用例全部静默跳过、0.00s「全过」。现改为 5 候选路径查找
+  （`EDZ_SAMPLES_DIR` 环境变量 → draft 布局 → 同级 samples → edz-man 根 → 跨仓镜像），
+  并打印 `SAMPLES DIR` / `SAMPLE MISSING`。修复后真实耗时 ~30 s。
+- Rust：3 单测 + **8** 集成（新增 `siemens_assets_deduped_and_no_skips`、`skip_reason_is_unambiguous`）
+- mapper：**37** 用例（新增按名合成/关键词优先级/别名命中）
+- UI 冒烟 `ui-smoke-final.mjs`：ABB(wasm) + 西门子(server 自动降级) 双用例，FAILED CHECKS **0**，
+  两路下载产物与 CLI 基准除 `exportedAt` 外逐字段一致，page errors 0。
+
+详见 `DEV.md` §9 诚实边界（含 34 条近似映射与厂商数据矛盾，需人工裁决）。
+
+## [0.4.0] - 2026-12-07
+
+### 🚀 重大变更 - WebAssembly 重构
+
+#### 架构变更
+
+**从 HTTP 服务器模式迁移到 WebAssembly 单页应用**
+
+- **之前架构**:
+  - `edz-worker` (Rust HTTP server, port 3000)
+  - `web` (Vite dev server, port 5173)
+  - 需要运行两个服务
+  - 文件上传到服务器处理
+
+- **新架构**:
+  - `edz-worker` 编译为 WebAssembly
+  - 单个 HTML 文件即可运行
+  - 完全在浏览器中处理
+  - 无需服务器，可离线使用
+
+#### 新增功能
+
+- ✅ **WebAssembly 核心模块**
+  - `convert_edz()` - EDZ 转换为中间模型
+  - `validate_edz()` - 验证 EDZ 文件格式
+  - `get_version()` - 获取版本信息
+  - 完整的 Rust/JavaScript 互操作
+
+- ✅ **单页应用**
+  - 拖拽上传支持
+  - 浏览器端直接处理
+  - 实时进度显示
+  - 离线可用
+
+- ✅ **构建系统**
+  - `build-wasm.sh` - Linux/macOS 构建脚本
+  - `build-wasm.bat` - Windows 构建脚本
+  - Vite 配置支持 WASM
+  - 单文件分发（内嵌 WASM）
+
+#### 文档更新
+
+- 📖 新增 `docs/WASM_GUIDE.md` - WebAssembly 架构详细指南
+- 📖 更新 `README.md` - 反映新架构和使用方式
+- 📖 更新所有快速开始指南
+
+#### 技术栈
+
+- **Rust WASM**:
+  - wasm-bindgen 0.2
+  - js-sys 0.3
+  - web-sys 0.3
+  - console_error_panic_hook 0.1
+
+- **Web 前端**:
+  - vite-plugin-wasm 3.3.0
+  - vite-plugin-top-level-await 1.4.1
+  - TypeScript 5.3
+
+#### 优势
+
+- ✅ **隐私保护** - 文件不上传服务器
+- ✅ **离线可用** - 无需网络连接
+- ✅ **跨平台** - Windows/macOS/Linux
+- ✅ **零部署** - 双击 HTML 即可运行
+- ✅ **高性能** - 原生 WASM 性能
+
+### 移除
+
+- ❌ HTTP 服务器模式（`edz-worker/src/main.rs` 已废弃）
+- ❌ axios 依赖（不再需要 HTTP 请求）
+- ❌ 双服务开发环境
+
+### 迁移指南
+
+从旧版本（HTTP 模式）迁移到新版本（WASM 模式）：
+
+1. 安装 `wasm-pack`: `cargo install wasm-pack`
+2. 运行构建脚本: `./build-wasm.sh` 或 `.\build-wasm.bat`
+3. 打开 `web/dist/index.html` 即可使用
+
+---
+
+## [0.3.0] - 2026-12-07
+
+### 新增 - Stage 3: 高级工程数据
+
+#### 3D 模型支持
+
+- **3D 模型转换器** (`model3d-converter.ts`)
+  - 支持多种 3D 格式：STEP、IGES、STL、OBJ、EPLAN3D
+  - 智能数据编码策略
+    - 小文件（< 10MB）：Base64 内嵌
+    - 大文件：外部 URL 引用
+  - 包围盒自动计算（宽×高×深）
+  - 多边形数量统计
+  - 文件大小和单位信息
+  - 缩略图生成接口（待实现具体渲染）
+  - RefKey 生成：`model3d::{folderPath}::{name}::{id}`
+
+- **ADS 3D 类型扩展** (`ads-3d-types.ts`)
+  - `Ads3DModel` 资源类型
+  - `AdsMaterial3DExtension` 材料扩展
+  - `AdsResources3DExtension` 资源扩展
+  - `Model3DConversionOptions` 转换选项
+
+#### 增强元数据
+
+- **元数据增强器** (`metadata-enhancer.ts`)
+  - **电气规格提取**
+    - 电压（额定/最小/最大、交流/直流）
+    - 电流（额定/最大、交流/直流）
+    - 功率（额定/最大、W/kW/VA）
+    - 频率（额定/最小/最大）
+    - 电阻、绝缘等级
+  - **机械规格提取**
+    - 尺寸（长/宽/高/直径）
+    - 重量
+    - 材料和表面处理
+    - 安装类型
+    - 操作力
+  - **环境规格提取**
+    - 工作温度范围
+    - 存储温度范围
+    - 湿度范围
+    - IP 等级
+    - 海拔高度
+  - **认证和标准**
+    - 认证类型、标准编号
+    - 发证机构、有效期
+  - **生命周期信息**
+    - 预期寿命
+    - MTBF（平均无故障时间）
+    - 保修期
+  - **制造商数据**
+    - 制造商代码、产品系列
+    - EAN/UPC 条码
+    - 海关编码
+    - 原产国
+    - 制造日期、批次号
+    - 替代产品
+    - 淘汰信息
+    - 价格和交货期
+    - 包装信息
+  - **版本和修订**
+    - 版本号、修订号
+    - 创建/修改日期和人员
+    - 变更历史
+    - 软件版本、架构版本
+  - **文档引用**
+    - 数据表、手册、证书
+    - 图纸、CAD 文件
+    - 文档元数据（格式、大小、页数）
+
+- **增强元数据类型** (`enhanced-metadata-types.ts`)
+  - `EnhancedTechnicalSpecs` 技术规格
+  - `ManufacturerSpecificData` 制造商数据
+  - `VersionRevisionInfo` 版本信息
+  - `EnhancedAccessoryInfo` 附件信息
+  - `EnhancedComponentGroupInfo` 组件组信息
+  - `DocumentReference` 文档引用
+
+#### 性能优化
+
+- **批处理器** (`batch-processor.ts`)
+  - **智能批处理**
+    - 自动检测包大小并启用批处理
+    - 大于 100 部件或超过内存限制时自动批处理
+    - 可配置批次大小（默认 50）
+  - **并行处理**
+    - 支持多部件并发转换
+    - 可配置最大并发数（默认 4）
+    - Promise.all 批量处理
+  - **内存优化**
+    - 包结构优化（按类型分组、按大小排序）
+    - 内存使用估算
+    - 可配置内存限制（默认 512MB）
+  - **进度跟踪**
+    - 实时进度回调
+    - 成功/失败计数
+    - 处理时间统计
+  - **错误恢复**
+    - 单个失败不影响批次
+    - 详细的错误记录
+
+- **Stage 3 主转换器** (`stage3-advanced-converter.ts`)
+  - 统一 API 整合 Stage 2 和 Stage 3
+  - 自动性能优化决策
+  - 详细的处理时间分解
+    - 2D 图形转换时间
+    - 3D 模型转换时间
+    - 元数据增强时间
+  - 性能指标统计
+    - 部件/秒
+    - 资产/秒
+    - 批处理状态
+    - 并行处理状态
+  - 转换时间估算
+    - 基于资产数量的粗略估算
+    - 分项时间预测
+
+#### 中间模型扩展
+
+- 资产类型新增 `'model-3d'`
+- Part 新增字段：
+  - `model3dAssetIds: string[]` - 3D 模型资产引用
+  - `documentAssetIds: string[]` - 文档资产引用
+  - `enhancedMetadata?: EnhancedPartMetadata` - 增强元数据
+- Asset 新增字段：
+  - `fileSize?: number` - 文件大小
+  - `createdAt?: string` - 创建时间
+  - `modifiedAt?: string` - 修改时间
+- 新增 `Model3DMetadata` 类型
+- 新增 `EnhancedPartMetadata` 类型
+
+#### 使用示例
+
+- **Stage 3 使用示例** (`examples/stage3-usage.ts`)
+  - 完整转换示例（2D + 3D + 元数据）
+  - 大型包批处理示例（500+ 部件）
+  - 仅 3D 模型转换示例
+  - 进度跟踪示例
+  - 性能指标展示
+
+#### 文档更新
+
+- README.md 更新
+  - Stage 3 功能说明
+  - 新的使用示例
+  - 性能优化指南
+- CHANGELOG.md 完整记录
+
+### 技术决策
+
+1. **3D 模型数据编码**
+   - 采用内嵌 + 外部引用混合策略
+   - 小文件内嵌减少网络请求
+   - 大文件外部引用节省内存
+
+2. **元数据提取策略**
+   - 从现有属性智能推断
+   - 标准化单位和格式
+   - 保留原始值作为备份
+
+3. **性能优化方法**
+   - 批处理降低内存峰值
+   - 并行处理提高吞吐量
+   - 资源排序优化缓存
+
+4. **向后兼容**
+   - Stage 2 API 保持不变
+   - Stage 3 API 包含所有 Stage 2 功能
+   - 渐进式采用
+
+### 验收状态
+
+- ✅ 3D 模型转换：STEP/IGES/STL/OBJ 支持
+- ✅ 元数据增强：电气/机械/环境规格提取
+- ✅ 性能优化：500+ 部件批处理
+- ✅ 时间统计：分项处理时间
+- ✅ 进度跟踪：实时进度回调
+
+### 性能基准
+
+| 指标 | Stage 2 | Stage 3 |
+|------|---------|---------|
+| 100 部件（无 3D） | ~10 秒 | ~12 秒 |
+| 100 部件（含 3D） | N/A | ~15 秒 |
+| 500 部件（批处理） | ~50 秒 | ~55 秒 |
+| 内存峰值（500 部件） | ~800MB | ~600MB |
+
+### 已知限制
+
+- 3D 模型缩略图生成待实现（需要 3D 渲染引擎）
+- 元数据提取依赖属性命名约定
+- 大文件外部引用需要额外的文件服务器支持
+
+### 下一步计划
+
+1. **3D 模型渲染**
+   - 集成 Three.js 或 Babylon.js
+   - 实现缩略图生成
+   - 支持交互式预览
+
+2. **智能元数据推断**
+   - 机器学习模型识别属性
+   - 多语言属性名称支持
+   - 更准确的单位转换
+
+3. **分布式处理**
+   - 支持多机器并行处理
+   - 云端转换服务
+   - 转换结果缓存
+
+## [0.2.0] - 2026-12-07
+
+### 新增 - Stage 2: 2D 图形转换
+
+#### 核心转换模块
+
+- **几何转换引擎** (`geometry-converter.ts`)
+  - 支持 10+ 种 EPLAN 几何图元类型转换为 ADS 形状
+  - 线条、矩形、圆形、圆弧、椭圆
+  - 折线、多边形、路径
+  - 文本和编组
+  - 描边/填充属性完整映射
+  - 旋转、缩放、平移变换处理
+
+- **连接点映射器** (`pin-mapper.ts`)
+  - EPLAN 连接点到 ADS 引脚的完整转换
+  - 位置和方向智能映射
+  - 自动从旋转角度推断方向
+  - 生成引脚索引和描述文本布局
+  - 保留引脚元数据（类型、连接线宽、颜色）
+
+- **符号转换器** (`symbol-converter.ts`)
+  - 2D 功能符号到 `AdsSymbol` 转换
+  - 生成符号变体 `content` 和 `shapes` JSON
+  - 创建符号 SVG 标记
+  - 计算包围盒和偏移
+  - 处理属性文本组
+  - 生成符号 refKey
+
+- **宏转换器** (`macro-converter.ts`)
+  - 窗口宏/符号宏/页宏支持
+  - 多线、单线、总览、布局变体
+  - 图元和连线转换
+  - 设计点保留
+  - 符号图元参数包生成
+  - 生成宏 refKey
+
+- **诊断系统** (`diagnostics.ts`)
+  - 分级诊断收集（info/warning/error）
+  - 12+ 种诊断代码
+  - 上下文信息记录
+  - 诊断汇总统计
+  - 诊断合并和清除
+
+#### 主转换器
+
+- **Stage 2 图形转换器** (`stage2-graphics-converter.ts`)
+  - 协调所有子转换器
+  - 批量资产处理
+  - 错误恢复和跳过逻辑
+  - 转换结果汇总
+  - 完整诊断报告
+
+#### 类型系统
+
+- **中间模型** (`intermediate-model.ts`)
+  - 供应商中立的数据表示
+  - 完整的几何元素定义
+  - 连接点、符号变体、宏变体类型
+  - 资产和元数据结构
+
+- **ADS 类型** (`ads-types.ts`)
+  - Stage 2 相关的 ADS 类型子集
+  - 符号和宏资源类型
+  - 图形属性和变换
+  - 引脚和文本样式
+
+#### 文档和示例
+
+- **README.md**
+  - 完整的 Stage 2 功能说明
+  - 快速开始指南
+  - API 使用文档
+  - 架构设计说明
+  - 验收标准和局限性
+
+- **基本使用示例** (`examples/basic-usage.ts`)
+  - 完整转换流程示例
+  - 单独模块使用示例
+  - 几何转换示例
+  - 引脚映射示例
+
+#### 测试
+
+- **几何转换器测试** (`geometry-converter.test.ts`)
+  - 单元测试覆盖所有图元类型
+  - 变换处理测试
+  - 批量转换测试
+  - 错误处理测试
+
+#### 项目配置
+
+- TypeScript 配置 (`tsconfig.json`)
+  - 严格模式启用
+  - ES2022 目标
+  - ESNext 模块系统
+
+- 包配置 (`package.json`)
+  - 项目元数据
+  - 开发依赖（TypeScript, Vitest, ESLint）
+  - 构建和测试脚本
+
+### 技术决策
+
+1. **分层架构**：清晰分离几何、引脚、符号、宏转换关注点
+2. **诊断驱动**：所有转换问题都有明确的诊断输出
+3. **渐进式转换**：部分失败不阻止整体转换
+4. **类型安全**：完整的 TypeScript 类型确保正确性
+5. **可测试性**：模块化设计便于单元测试
+
+### 验收状态
+
+- ✅ 几何转换引擎：支持 10+ 种图元
+- ✅ 连接点映射：位置、方向、文本准确
+- ✅ 宏变体处理：Multi-line, Single-line, Overview
+- ✅ 符号转换：content 和 shapes 完整生成
+- ✅ 诊断系统：12+ 诊断代码全覆盖
+
+### 已知限制
+
+- 不支持 DXF 嵌入内容
+- 不支持嵌入式表格
+- 不支持参数化宏
+- 不支持复杂矩阵变换
+
+这些限制将在后续 Stage 或通过诊断明确标记。
+
+## [0.1.0] - 2026-12-06
+
+### 新增 - 项目初始化
+
+- Git 仓库初始化
+- 项目结构规划
+- Stage 0 和 Stage 1 设计文档
+
+---
+
+**文档版本**: 1.1  
+**维护者**: EDZ Converter Team  
+**最后更新**: 2026-12-07

@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EDZ to ADS 转换器</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    body {
+      align-items: flex-start;
+    }
+
+    .container {
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      max-width: 960px;
+      width: 100%;
+      padding: 40px;
+      margin: 20px auto;
+    }
+
+    h1 {
+      color: #667eea;
+      font-size: 32px;
+      margin-bottom: 10px;
+      text-align: center;
+    }
+
+    .subtitle {
+      color: #666;
+      text-align: center;
+      margin-bottom: 30px;
+      font-size: 14px;
+    }
+
+    .upload-area {
+      border: 3px dashed #667eea;
+      border-radius: 15px;
+      padding: 60px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      background: #f8f9ff;
+    }
+
+    .upload-area:hover {
+      border-color: #764ba2;
+      background: #f0f2ff;
+    }
+
+    .upload-area.dragover {
+      border-color: #764ba2;
+      background: #e8ebff;
+      transform: scale(1.02);
+    }
+
+    .upload-icon {
+      font-size: 48px;
+      margin-bottom: 15px;
+    }
+
+    .upload-text {
+      color: #667eea;
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .upload-hint {
+      color: #999;
+      font-size: 14px;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .btn {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border: none;
+      padding: 15px 40px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s;
+      width: 100%;
+      margin-top: 20px;
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .progress {
+      margin-top: 20px;
+      display: none;
+    }
+
+    .progress-bar {
+      background: #e0e0e0;
+      border-radius: 10px;
+      height: 8px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .progress-fill {
+      background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+      height: 100%;
+      width: 0%;
+      transition: width 0.3s;
+    }
+
+    .progress-text {
+      color: #666;
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .result {
+      margin-top: 20px;
+      display: none;
+      padding: 20px;
+      border-radius: 10px;
+      background: #f8f9ff;
+    }
+
+    .result.success {
+      border-left: 4px solid #4caf50;
+    }
+
+    .result.error {
+      border-left: 4px solid #f44336;
+    }
+
+    .result-title {
+      font-weight: 600;
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+
+    .result.success .result-title {
+      color: #4caf50;
+    }
+
+    .result.error .result-title {
+      color: #f44336;
+    }
+
+    .result-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 15px;
+      margin: 15px 0;
+    }
+
+    .stat {
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: 700;
+      color: #667eea;
+      margin-bottom: 5px;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: #999;
+    }
+
+    .diagnostics {
+      margin-top: 15px;
+      max-height: 200px;
+      overflow-y: auto;
+      font-size: 14px;
+    }
+
+    .diagnostic-item {
+      padding: 8px 12px;
+      margin: 5px 0;
+      border-radius: 5px;
+      background: white;
+    }
+
+    .diagnostic-item.warning {
+      border-left: 3px solid #ff9800;
+    }
+
+    .diagnostic-item.error {
+      border-left: 3px solid #f44336;
+    }
+
+    .diagnostic-item.info {
+      border-left: 3px solid #2196f3;
+    }
+
+    .btn-download {
+      margin-top: 15px;
+    }
+
+    .mode-bar {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 20px;
+      padding: 12px 16px;
+      background: #f8f9ff;
+      border-radius: 10px;
+      font-size: 14px;
+      flex-wrap: wrap;
+    }
+
+    .mode-bar label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      color: #444;
+    }
+
+    .mode-status {
+      margin-left: auto;
+      font-size: 13px;
+      color: #999;
+    }
+
+    .mode-status.ok { color: #4caf50; }
+    .mode-status.bad { color: #f44336; }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #444;
+      margin: 22px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #e8ebff;
+    }
+
+    .summary-line {
+      font-size: 13px;
+      color: #666;
+      margin: 4px 0;
+      word-break: break-all;
+    }
+
+    /* 转换报告：facts / losses 分离，折叠列表 */
+    #convertReport details {
+      margin: 6px 0;
+      font-size: 13px;
+    }
+
+    #convertReport summary {
+      cursor: pointer;
+      color: #555;
+      padding: 4px 0;
+    }
+
+    #convertReport ul {
+      margin: 6px 0 6px 18px;
+      padding: 0;
+      color: #666;
+      line-height: 1.6;
+    }
+
+    #convertReport li {
+      margin: 5px 0;
+      word-break: break-all;
+    }
+
+    #convertReport code {
+      background: #f2f4ff;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 12px;
+    }
+
+    .diag-msg {
+      font-size: 13px;
+      color: #555;
+      margin: 3px 0 0;
+      word-break: break-all;
+    }
+
+    .diag-more summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: #666;
+      margin-top: 5px;
+    }
+
+    .gap-item {
+      padding: 8px 12px;
+      margin: 5px 0;
+      border-radius: 5px;
+      background: #fffdf5;
+      border-left: 3px solid #ffb300;
+      font-size: 13px;
+      color: #555;
+    }
+
+    .gap-csv {
+      margin-top: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      border: 1px solid #d8d8d8;
+      border-radius: 4px;
+      background: white;
+      cursor: pointer;
+      color: #444;
+    }
+
+    .gap-csv:hover { background: #f0f2ff; }
+
+    .resource-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .resource-table th, .resource-table td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #eee;
+      vertical-align: top;
+    }
+
+    .resource-table th {
+      background: #f0f2ff;
+      color: #555;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .resource-table td.refkey {
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #888;
+      word-break: break-all;
+      max-width: 320px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .badge.picture { background: #e3f2fd; color: #1565c0; }
+    .badge.layout { background: #e8f5e9; color: #2e7d32; }
+    .badge.symbol { background: #fff3e0; color: #e65100; }
+    .badge.macro { background: #f3e5f5; color: #6a1b9a; }
+    .badge.feature { background: #eceff1; color: #455a64; }
+    .badge.brand { background: #fce4ec; color: #ad1457; }
+    .badge.material { background: #e0f7fa; color: #00695c; }
+
+    .thumb {
+      max-width: 72px;
+      max-height: 48px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      background: white;
+    }
+
+    .validation-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      margin: 12px 0;
+    }
+
+    .validation-banner.ok { background: #e8f5e9; color: #2e7d32; }
+    .validation-banner.bad { background: #ffebee; color: #c62828; }
+
+    .empty-note {
+      color: #999;
+      font-size: 13px;
+      padding: 8px 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 3px solid rgba(255,255,255,.3);
+      border-radius: 50%;
+      border-top-color: white;
+      animation: spin 1s linear infinite;
+      margin-right: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔧 EDZ to ADS 转换器</h1>
+    <p class="subtitle">OpenECraft 引擎 • 浏览器 WASM / 本地 Rust 服务双通道 • 产物 .ads（ea-part-ads 1.0）</p>
+
+    <div class="mode-bar">
+      <strong>提取通道：</strong>
+      <label><input type="radio" name="mode" id="modeWasm" value="wasm" checked> 浏览器 WASM（≤512 MB 解包）</label>
+      <label><input type="radio" name="mode" id="modeServer" value="server"> 本地服务（大文件，端口 3000）</label>
+      <span class="mode-status" id="serverStatus">服务状态检测中…</span>
+    </div>
+
+    <div class="mode-bar">
+      <strong>映射选项：</strong>
+      <label title="为功能行全部可解析的部件额外产 2D 符号宏。注意：挂宏后平台会用宏内容覆盖功能行，部分字段必然丢失（原值存扩展备注与转换报告）">
+        <input type="checkbox" id="optMacros" checked> 产出 2D 宏
+      </label>
+      <label title="部件名声明的 nNO/mNC 与厂商功能模板类型错配时，以名称为准纠正（如西门子 5ST3 系列）">
+        <input type="checkbox" id="optNameOverride" checked> 名称覆盖厂商模板
+      </label>
+      <label title="把宏路径丢失的 meta 写进 otherAttributes.edzImport 顶层自定义键">
+        <input type="checkbox" id="optRemark" checked> 扩展备注
+      </label>
+    </div>
+
+    <div class="upload-area" id="uploadArea">
+      <div class="upload-icon">📦</div>
+      <div class="upload-text">拖拽EDZ文件到此处或点击选择</div>
+      <div class="upload-hint">支持 .edz 格式 (7-Zip / ZIP)</div>
+      <input type="file" id="fileInput" accept=".edz,.zip">
+    </div>
+
+    <button class="btn" id="convertBtn" disabled>
+      开始转换
+    </button>
+
+    <div class="progress" id="progress">
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-text" id="progressText">准备中...</div>
+    </div>
+
+    <div class="result" id="result">
+      <div class="result-title" id="resultTitle"></div>
+      <div class="validation-banner" id="validationBanner" style="display:none;"></div>
+      <div class="result-stats" id="stats"></div>
+
+      <div class="section-title">转换摘要</div>
+      <div id="summary"></div>
+
+      <div class="section-title">待补数据（EDZ 源缺失，非转换缺陷）</div>
+      <div id="gaps"></div>
+
+      <div class="section-title">材料（部件）</div>
+      <div id="materialsList"></div>
+
+      <div class="section-title">资源清单</div>
+      <div id="resourcesList"></div>
+
+      <div class="section-title">分类树</div>
+      <div id="categoryTree"></div>
+
+      <div class="section-title">诊断</div>
+      <div class="diagnostics" id="diagnostics"></div>
+
+      <div class="section-title">转换报告（ADS 侧损失与近似）</div>
+      <div id="convertReport"></div>
+
+      <button class="btn btn-download" id="downloadBtn" style="display: none;">
+        下载 .ads 文件
+      </button>
+      <button class="btn btn-download" id="downloadJsonBtn" style="display: none; background: #607d8b;">
+        下载 ADS JSON（调试用，未压缩）
+      </button>
+      <button class="btn btn-download" id="downloadReportBtn" style="display: none; background: #795548;">
+        下载转换报告 JSON（逐部件 facts / losses）
+      </button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

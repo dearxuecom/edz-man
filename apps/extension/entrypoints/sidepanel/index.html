@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EDZ 转 ADS</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="title">EDZ → ADS</div>
+      <div id="engine" class="engine">引擎加载中…</div>
+    </header>
+
+    <section id="drop" class="drop">
+      <input id="file" type="file" accept=".edz" hidden />
+      <div class="drop-hint">拖入或点击选择 <b>.edz</b> 文件</div>
+      <div id="fileinfo" class="fileinfo" hidden></div>
+    </section>
+
+    <section class="opts">
+      <label class="inline"><input id="opt-macros" type="checkbox" checked /> 生成 2D 宏</label>
+      <label class="inline"><input id="opt-remark" type="checkbox" checked /> 扩展备注留证</label>
+      <label class="inline"><input id="opt-name" type="checkbox" /> 名称覆盖模板</label>
+      <label class="inline budget" title="浏览器 WASM 解包上限。默认 512 MB；大内存机可提到 2 GB。硬顶 3 GB（wasm32 线性内存 4 GB，再高会崩页）。">
+        解包上限
+        <select id="opt-budget">
+          <option value="512" selected>512 MB（默认）</option>
+          <option value="1024">1 GB</option>
+          <option value="1536">1.5 GB</option>
+          <option value="2048">2 GB</option>
+          <option value="3072">3 GB（硬顶）</option>
+        </select>
+      </label>
+    </section>
+
+    <button id="convert" type="button" disabled>转换</button>
+    <div id="progress" class="progress" hidden>
+      <div id="progress-text">…</div>
+    </div>
+    <div id="error" class="error" hidden></div>
+
+    <section id="result" hidden>
+      <div id="banner" class="banner"></div>
+      <div id="stats" class="stats"></div>
+
+      <div class="row">
+        <button id="dl-ads" type="button">下载 .ads</button>
+        <button id="dl-report" type="button" class="ghost">转换报告</button>
+        <button id="dl-json" type="button" class="ghost">中间 JSON</button>
+      </div>
+      <div class="row">
+        <button id="import-eleace" type="button">导入到 eleace 私库</button>
+        <button id="open-eleace" type="button" class="ghost">打开 eleace ↗</button>
+      </div>
+      <div id="import-status" class="import-status" hidden></div>
+      <p class="hint">
+        「导入到 eleace」把 ADS 送进已打开的 eleace.cn/design 页的私库导入弹窗
+        （AICmd importAds），最终入库仍由你在弹窗里确认。没有打开的 design 页会先帮你开一个。
+      </p>
+
+      <details open>
+        <summary>摘要</summary>
+        <div id="summary" class="mono"></div>
+      </details>
+      <details>
+        <summary>材料清单（<span id="mat-count">0</span>）</summary>
+        <div id="materials" class="list"></div>
+      </details>
+      <details>
+        <summary>资源清单</summary>
+        <div id="resources" class="list"></div>
+      </details>
+      <details>
+        <summary>诊断（<span id="diag-count">0</span>）</summary>
+        <div id="diagnostics" class="list"></div>
+      </details>
+    </section>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

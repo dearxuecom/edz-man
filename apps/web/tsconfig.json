@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","module":"ESNext","lib":["ES2022","DOM","DOM.Iterable"],"moduleResolution":"bundler","resolveJsonModule":true,"strict":true,"noEmit":true,"esModuleInterop":true,"skipLibCheck":true,"forceConsistentCasingInFileNames":true,"types":[],"allowImportingTsExtensions":true},"include":["src/**/*","../../crates/edz-worker/pkg/edz_worker.d.ts"]}

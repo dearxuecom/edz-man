@@ -1,0 +1,362 @@
+use super::*;
+use crate::index::Index;
+use crate::analysis::Analysis;
+use crate::issue::Severity;
+
+fn checked(key: &str) -> (Project, Analysis) {
+    let prj = example(key).unwrap_or_else(|| panic!("example {key}"));
+    let an = Analysis::build(&prj);
+    (prj, an)
+}
+
+#[test]
+fn the_demo_is_simulated_with_a_program_a_part_and_scenarios() {
+    use crate::simulation::{scenario, Circuit, Run};
+    let prj = demo_project();
+    let nl = crate::netlist::Netlist::build(&prj, true);
+    let circuit = Circuit::build(&prj, &nl);
+    assert_eq!(prj.simulation.program, DEMO_PROGRAM);
+    assert!(Run::new(circuit.clone()).plc().error().is_none(), "the program is read");
+    let part = circuit.motion("Part").expect("the part on the conveyor");
+    assert_eq!(circuit.motions[part].cams.len(), 1, "the proximity switch is on its way");
+    let names: Vec<&str> = prj.simulation.scenarios.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Start and stop", "Emergency stop", "Part ejected", "Part stuck"]);
+    for s in &prj.simulation.scenarios {
+        assert!(s.steps.len() > 5, "{}: the steps are read", s.name);
+        let outcome = scenario::play(circuit.clone(), &s.steps);
+        let failed: Vec<String> = outcome.steps.iter().zip(&s.steps).filter(|(p, _)| p.failure.is_some()).map(|(p, step)| format!("{} at {} s", scenario::step_text(step), p.time)).collect();
+        assert!(failed.is_empty(), "{}: {failed:?}", s.name);
+    }
+}
+
+#[test]
+fn examples_are_consistent() {
+    let mut keys: Vec<&str> = EXAMPLES.iter().map(|e| e.key).collect();
+    keys.dedup();
+    assert_eq!(keys.len(), EXAMPLES.len());
+    assert!(EXAMPLES.windows(2).all(|w| w[0].level < w[1].level), "levels rise");
+    for e in &EXAMPLES {
+        let (prj, an) = checked(e.key);
+        let problems: Vec<String> =
+            an.issues.iter().filter(|i| i.severity <= Severity::Warning).map(|i| format!("{:?}: {}", i.severity, i.message())).collect();
+        assert!(problems.is_empty(), "{}: {problems:#?}", e.key);
+        // No wire, cable or tube routed in 3D runs through itself or back alongside
+        // itself closer than it is thick.
+        for it in an.routing.items.iter().filter(|i| i.routed()) {
+            let searched = it.wire.and_then(|wi| an.wiring.get(wi)).is_none_or(|w| crate::routing3d::wire_in_3d(&prj.layout, w));
+            for (_, points) in it.stretches().into_iter().filter(|_| searched) {
+                let at = crate::routing3d::grid::meets_itself(points, it.bend_radius, it.diameter + 0.5, 0);
+                assert_eq!(at, None, "{}: {} comes back to itself: {points:?}", e.key, it.label);
+            }
+        }
+        // Every device with a function in the schematic has a part (fluid ports and
+        // the solenoid coils of the valves aside).
+        let idx = Index::build(&prj);
+        let missing: Vec<&String> = idx
+            .devices
+            .keys()
+            .filter(|t| !prj.devices.get(*t).is_some_and(|d| !d.parts.is_empty()))
+            .filter(|t| !["-BP1", "-GQ1", "-MB1", "-MB2"].contains(&t.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "{}: devices without part {missing:?}", e.key);
+        // Saved and opened again unchanged.
+        let json = serde_json::to_string(&prj).unwrap();
+        let back: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), json, "{}", e.key);
+    }
+}
+
+#[test]
+fn workflow_marks_the_change_since_the_release() {
+    use crate::revision::{pending, status, Status};
+    let (prj, _) = checked("engineering_workflow");
+    assert_eq!(status(&prj, 0), Status::Released);
+    assert_eq!(status(&prj, 1), Status::InReview);
+    let changed: Vec<String> = pending(&prj).into_iter().map(|c| c.name).collect();
+    assert_eq!(changed, ["3"]);
+    assert!(prj.pages.iter().filter(|p| p.name != "3").all(|p| p.locked));
+    assert_eq!(prj.review.requests[0].number, "CR-001");
+    assert_eq!(prj.baselines.len(), 1);
+}
+
+#[test]
+fn electrical_room_holds_the_line_up() {
+    use crate::model::panel::Opening;
+    use crate::panel::{cabinets_in, locate, mount_ok, Face};
+    let (prj, _) = checked("electrical_room");
+    let l = &prj.layout;
+    let r = l.enclosures.iter().position(|e| e.is_room()).expect("room");
+    let room = &l.enclosures[r];
+    assert_eq!((room.outline.len(), room.inner_walls.len()), (6, 1));
+    let openings: Vec<Opening> = room.items.iter().map(|i| i.opening).filter(|o| !o.is_cutout()).collect();
+    assert_eq!(openings, [Opening::Door, Opening::Window]);
+    assert_eq!(cabinets_in(l, r), [0, 1]);
+    assert!(room.items.iter().all(|i| mount_ok(&prj, room, i)));
+    assert!(matches!(locate(&prj, "=SUP+ER1-X2"), Some((e, it)) if e == r && it.face == Face::Wall(5)));
+    assert!(room.items.iter().any(|i| i.part == room::LIGHT && i.tag.is_empty()));
+    assert!(room.items.iter().any(|i| i.part == room::TRAY && i.face == Face::Roof));
+}
+
+#[test]
+fn pump_room_routes_pipes_and_motor_cables() {
+    use crate::panel::{mount_ok, Face};
+    use crate::routing3d::RouteKind;
+    let (prj, an) = checked("pump_room");
+    let l = &prj.layout;
+    let r = l.enclosures.iter().position(|e| e.is_room()).expect("room");
+    let room = &l.enclosures[r];
+    // Vessel, pump and both motors stand on the floor; valves and gauge on the wall.
+    let on = |face: Face| room.items.iter().filter(|i| i.face == face && !i.tag.is_empty()).map(|i| i.tag.as_str()).collect::<Vec<_>>();
+    assert_eq!(on(Face::Bottom), ["=P1+ER1-CM1", "=P1+ER1-GP1", "=P1+FLD-M1", "=P2+FLD-M1"]);
+    assert!(["=P1+ER1-QM1", "=P1+ER1-QM2", "=P1+ER1-BP1"].iter().all(|t| on(Face::Wall(2)).contains(t)));
+    assert!(room.items.iter().all(|i| mount_ok(&prj, room, i)));
+    assert_eq!(room.paths.iter().filter(|p| p.face.is_some()).count(), 1);
+    // The pipes run through the room only, along the pipe runs (the pressure side to
+    // the gauge and on to the vessel are two).
+    let pipes: Vec<_> = an.routing.items.iter().filter(|i| i.kind == RouteKind::Tube).collect();
+    assert_eq!(pipes.len(), 5);
+    assert!(pipes.iter().all(|i| i.routed() && i.legs.is_empty() && i.enclosures == [r] && i.diameter == 25.0), "{pipes:#?}");
+    assert!(an.routing.paths.iter().any(|u| u.enclosure == r && u.items >= 2), "{:?}", an.routing.paths);
+    // The motor cables leave their cabinets through the roof.
+    for tag in ["=P1-W1", "=P2-W1"] {
+        let c = an.routing.item(tag).expect(tag);
+        assert!(c.routed() && c.legs.len() == 2 && c.enclosures.contains(&r), "{tag}: {:?} {:?}", c.status, c.enclosures);
+    }
+    assert!(!an.issues.iter().any(|i| i.message().contains("enters through the roof")));
+}
+
+#[test]
+fn plant_buildings_route_through_the_trench() {
+    use crate::panel::{self, buildings as bld, Face, Via};
+    let (prj, an) = checked("plant_buildings");
+    let l = &prj.layout;
+    let room = |name: &str| l.enclosures.iter().position(|e| e.name == name).unwrap_or_else(|| panic!("{name}"));
+    let (er, cr, ph) = (room("+ER1"), room("+CR1"), room("+PH1"));
+    assert_eq!(l.buildings.len(), 2);
+    assert_eq!(bld::building_rooms(l, 0), [er, cr]);
+    assert_eq!(bld::building_rooms(l, 1), [ph]);
+    // The control room stands on the level above the electrical room.
+    let poses = panel::site_poses(&prj);
+    assert_eq!((poses[er].at[1], poses[cr].at[1]), (0.0, 3500.0));
+    let links = panel::wall_links(&prj);
+    assert!(links.iter().any(|w| w.via == Via::Shaft && (w.from, w.to) == (er, cr)), "{links:?}");
+    assert!(links.iter().any(|w| w.via == Via::Site && (w.from, w.to) == (er, ph)), "{links:?}");
+    // The motor cable of pump 2 runs from its cabinet through the electrical room, the
+    // trench and the pump house to the motor.
+    let c = an.routing.item("=P2-W1").expect("=P2-W1");
+    assert!(c.routed() && c.enclosures.contains(&er) && c.enclosures.contains(&ph), "{:?} {:?}", c.status, c.enclosures);
+    let trench = bld::site_link_length(&prj, &poses, &l.site_links[0]).unwrap();
+    assert!(c.length > trench, "{} {trench}", c.length);
+    // On the outside of the buildings.
+    let outside = |ri: usize, face: Face| l.enclosures[ri].items.iter().filter(|i| i.face == face).map(|i| i.part.as_str()).collect::<Vec<_>>();
+    assert_eq!(outside(er, Face::Outside(0)), [site::FACADE_LIGHT]);
+    assert_eq!(outside(ph, Face::Outside(2)), [site::FACADE_LIGHT]);
+    assert_eq!(outside(cr, Face::RoofTop), [site::WEATHER]);
+}
+
+#[test]
+fn terminal_strips_are_drawn_with_their_models() {
+    use crate::panel::{part_by_number, strip_cells, ItemKind};
+    let mut strips = 0;
+    for ex in &EXAMPLES {
+        let prj = example(ex.key).unwrap();
+        for it in prj.layout.enclosures.iter().flat_map(|e| &e.items).filter(|i| i.kind == ItemKind::Device) {
+            let cells = strip_cells(&prj, it);
+            if cells.is_empty() {
+                continue;
+            }
+            strips += 1;
+            // Every terminal, end plate and end bracket has its 3D model (no plain box).
+            for c in &cells {
+                assert!(part_by_number(&prj, &c.part).is_some_and(|p| p.model_3d.is_some()), "{}: {} {:?}", ex.key, it.tag, c.part);
+            }
+            // Side by side on the rail: the strip is as deep as its deepest part.
+            let deepest = cells.iter().filter_map(|c| part_by_number(&prj, &c.part).and_then(|p| p.size())).map(|s| s[2]).fold(0.0, f32::max);
+            assert!((it.d - deepest).abs() < 0.01, "{}: {} {} deep, parts {}", ex.key, it.tag, it.d, deepest);
+            // Strips on a rail end in end brackets.
+            if part_by_number(&prj, &it.part).is_some_and(|p| p.mounting.starts_with("Mounting rail")) {
+                let bracket = |c: &crate::panel::Cell| part_by_number(&prj, &c.part).is_some_and(|p| p.subgroup == "End bracket");
+                assert!(bracket(&cells[0]) && bracket(&cells[cells.len() - 1]), "{}: {}", ex.key, it.tag);
+            }
+        }
+    }
+    assert!(strips > 20, "{strips}");
+}
+
+#[test]
+fn pumps_and_the_compressor_are_driven_by_their_motors() {
+    use crate::panel::{drives, DriveKind};
+    let kinds = |prj: &Project| -> Vec<DriveKind> { prj.layout.enclosures.iter().flat_map(|e| drives(prj, e)).map(|d| d.kind).collect() };
+    assert_eq!(kinds(&example("pump_room").unwrap()), [DriveKind::Coupling]);
+    let building = kinds(&example("building_services").unwrap());
+    let count = |k: DriveKind| building.iter().filter(|b| **b == k).count();
+    assert_eq!((count(DriveKind::Coupling), count(DriveKind::Belt)), (2, 1), "{building:?}");
+}
+
+#[test]
+fn office_building_has_its_roof_stair_and_installation() {
+    let (prj, _) = checked("office_building");
+    let b = prj.layout.buildings.iter().find(|b| b.name == "+B3").unwrap();
+    assert_eq!((b.levels.len(), b.stairs.len(), b.roofs.len(), b.roofs[0].windows.len()), (2, 1, 1, 2));
+    let g = crate::panel::stairs::geometry(b, &b.stairs[0]).unwrap();
+    assert!(g.pieces.iter().any(|p| p.landing) && (160.0..=190.0).contains(&g.rise));
+    // The attic's ceiling slopes down to the knee wall, the office's stays flat.
+    let room = |n: &str| prj.layout.enclosures.iter().position(|e| e.name == n).unwrap();
+    let (office, attic) = (room("+OF1"), room("+AT1"));
+    assert!(crate::panel::roofs::ceiling(&prj, office).is_none());
+    let c = crate::panel::roofs::ceiling(&prj, attic).unwrap();
+    let (lo, hi) = c.range(&crate::panel::roofs::floor_polys(&prj.layout.enclosures[attic]));
+    assert!((1000.0..1400.0).contains(&lo) && (hi - 2700.0).abs() < 1.0, "{lo} {hi}");
+    // Outlets and switches at their mounting heights, from the shipped catalogs.
+    let e = &prj.layout.enclosures[office];
+    let middle = |part: &str| e.items.iter().find(|i| i.part == part).map(|i| e.height - i.y - i.h / 2.0).unwrap();
+    assert_eq!((middle("GIRA.418803").round(), middle("GIRA.310600").round()), (300.0, 1050.0));
+    for n in ["GIRA.418803", "GIRA.021103", "COSMO.CVS6", "MDT.BE-TA55P4.01"] {
+        assert!(prj.parts.iter().any(|p| p.number == n), "{n} in the project");
+    }
+    assert!(prj.layout.enclosures[attic].items.iter().any(|i| i.part == "COSMO.CBRTLTH"));
+    // The PV array in the rear slope: ten LONGi modules, 4.3 kWp, with its rails and hooks
+    // in the bill of materials.
+    let a = &b.roofs[0].solar[0];
+    assert_eq!((crate::panel::solar::module_count(a), crate::panel::solar::peak_power(&prj, a)), (10, Some(4.3)));
+    let material = crate::panel::layout_material(&prj);
+    for (part, qty) in [("LONGI.LR5-54HTH-430M", 10.0), ("GEN.PV-RAIL-40", 8.0), ("GEN.PV-CLAMP-MID", 16.0)] {
+        assert!(material.iter().any(|(p, q, _)| p == part && *q == qty), "{part} {qty}: {material:?}");
+    }
+    // One string of ten on the inverter: 423 V at -10 °C, within its 1000 V.
+    let strings = crate::panel::solar::strings::all_strings(&prj);
+    let v = strings[0].values.unwrap();
+    assert_eq!((strings.len(), strings[0].string.series, strings[0].string.inverter.as_str()), (1, 10, "=PV-T1"));
+    assert!((v.voc_max - 422.8).abs() < 0.1 && v.vmp_min > 160.0, "{v:?}");
+    // The string runs down to the generator junction box on the attic's gable wall, the
+    // DC main cable on to the inverter beside it, the earthing
+    // conductor of the rails to the bonding busbar under it; each rail has its clamp.
+    let lines = crate::panel::solar::cabling::cabling(&prj, &crate::panel::site_poses(&prj), crate::panel::solar::Support::Roof(b, &b.roofs[0]), a);
+    use crate::panel::solar::cabling::Lead;
+    for (lead, to) in [(Lead::Plus, "=PV-U1"), (Lead::Minus, "=PV-U1"), (Lead::MainPlus, "=PV-T1"), (Lead::MainMinus, "=PV-T1"), (Lead::Earth, "=PV-PE1")] {
+        assert!(lines.iter().any(|l| l.lead == lead && l.to == to && l.reached), "{lead:?} to {to}");
+    }
+    assert_eq!(lines.iter().filter(|l| l.lead == Lead::Connector).count(), 9, "ten modules in series");
+    assert!(material.iter().any(|(p, q, _)| p == "GEN.PV-EARTH-CLAMP" && *q == 4.0));
+    assert!(prj.layout.enclosures[attic].items.iter().any(|i| i.tag == "=PV-T1") && prj.layout.enclosures[attic].items.iter().any(|i| i.tag == "=PV-PE1"));
+    // Earthed by a foundation earth electrode on the main earthing busbar and a ring
+    // earth electrode; the lightning protection (class III) with two down conductors for
+    // its 28 m of walls, ending on the ring, the PV array in its protection.
+    let bi = prj.layout.buildings.iter().position(|x| x.name == "+B3").unwrap();
+    let poses = crate::panel::site_poses(&prj);
+    let kinds: Vec<_> = b.electrodes.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds, vec![crate::panel::ElectrodeKind::Foundation, crate::panel::ElectrodeKind::Ring]);
+    assert!(crate::panel::earthing::busbar_lead(&prj, &poses, bi, &b.electrodes[0]).is_some());
+    let g = crate::panel::lightning::geometry(&prj, &poses, bi).unwrap();
+    use crate::panel::lightning::LpsKind;
+    assert_eq!((g.count(LpsKind::Down), g.count(LpsKind::Entry), g.count(LpsKind::Rod)), (2, 2, 1));
+    assert!(crate::panel::lightning::unprotected_arrays(&prj, &poses, bi).is_empty());
+    for part in ["GEN.ER-STRIP-FE30", "GEN.ER-STRIP-V4A30", "GEN.LP-WIRE-AL8", "GEN.LP-TEST-JOINT", "GEN.LP-ROD-AL16"] {
+        assert!(material.iter().any(|(p, ..)| p == part), "{part}");
+    }
+}
+
+#[test]
+fn office_installation_plans_draw_both_levels() {
+    let prj = example("office_installation_plans").expect("example");
+    let plans: Vec<usize> = (0..prj.pages.len()).filter(|&i| matches!(prj.pages[i].kind, crate::model::PageKind::InstallationPlan(_))).collect();
+    assert_eq!(plans.len(), 2, "one page per level");
+    assert_eq!(prj.pages[plans[1]].scale, 50.0);
+    assert_eq!(prj.pages[plans[1]].plan.legend_at, crate::model::LegendAt::Bottom);
+    // The pages draw the rooms with their identifier and description.
+    #[derive(Default)]
+    struct Texts(Vec<String>);
+    impl crate::render::Draw for Texts {
+        fn line(&mut self, _: crate::geom::P, _: crate::geom::P, _: f32, _: crate::render::Ink, _: bool) {}
+        fn poly(&mut self, _: &[crate::geom::P], _: bool, _: f32, _: crate::render::Ink, _: bool) {}
+        fn circle(&mut self, _: crate::geom::P, _: f32, _: f32, _: crate::render::Ink, _: bool) {}
+        fn text(&mut self, _: crate::geom::P, text: &str, _: f32, _: crate::symbols::Anchor, _: crate::render::VAnchor, _: crate::render::Ink) {
+            self.0.push(text.into());
+        }
+    }
+    let an = Analysis::build(&prj);
+    let idx = crate::index::Index::build(&prj);
+    for (i, room, description) in [(plans[0], "+OF1", "Office"), (plans[1], "+AT1", "Attic")] {
+        let mut t = Texts::default();
+        crate::render::draw_page(&mut t, &prj, &idx, &an, i, &crate::render::Opts::default());
+        assert!(t.0.iter().any(|x| x == room) && t.0.iter().any(|x| x == description), "{room} {description} on page {i}");
+    }
+}
+
+#[test]
+fn star_delta_motor_has_a_custom_quantity_property() {
+    use crate::properties::{self, Object, PropValue};
+    let (prj, an) = checked("star_delta_starter");
+    let motor = Object::Device("-M1".into());
+    // Stored in SI, shown in the display unit of its definition, no check complains.
+    assert_eq!(properties::get(&prj, &motor, "user.drive_power"), "1500");
+    assert_eq!(properties::display(&prj, &motor, "user.drive_power"), "1.5 kW");
+    assert!(matches!(properties::get_value(&prj, &motor, "user.drive_power"), PropValue::Quantity { si, .. } if si == 1500.0));
+    assert!(an.issues.iter().all(|i| i.severity != Severity::Error), "{:#?}", an.issues);
+    // The devices table has a column of it, in any unit of the group.
+    let (nl, open) = (crate::netlist::Netlist::build(&prj, true), crate::netlist::Netlist::build(&prj, false));
+    let column = crate::tables::column_index(&prj, crate::tables::TableKind::Devices, "Drive power").unwrap();
+    let row = |units: &crate::tables::ViewUnits| {
+        crate::tables::rows_in(&prj, &nl, &open, crate::tables::TableKind::Devices, units).into_iter().find(|r| r.key == "-M1").unwrap().cells[column].clone()
+    };
+    assert_eq!(row(&Default::default()), "1.5 kW");
+    assert_eq!(row(&[("user.drive_power".to_string(), "W".to_string())].into()), "1500 W");
+}
+
+#[test]
+fn star_delta_motor_has_a_block_property_with_a_format() {
+    use crate::block_format;
+    use crate::properties::{self, Object};
+    let (mut prj, _) = checked("star_delta_starter");
+    let motor = Object::Device("-M1".into());
+    let def = properties::def(&prj, "user.drive_label").expect("the block property");
+    assert!(!def.format.is_empty() && !def.format.bindings.is_empty(), "the name is bound to the drive power");
+    assert_eq!(properties::get(&prj, &motor, "user.drive_label"), "Drive 1.5 kW");
+    assert_eq!(properties::get(&prj, &Object::Device("-Q0".into()), "user.drive_label"), "no drive");
+    assert_eq!(block_format::error(&prj, &motor, "user.drive_label"), None);
+    // It is cheap, and a rename of the power keeps the label.
+    assert!(block_format::cost(&prj, def).unwrap() < block_format::EXPENSIVE_STEPS / 10);
+    let id = def.format.bindings[0].id;
+    crate::schema::rename(&mut prj, id, "user.rated_drive").unwrap();
+    assert_eq!(properties::get(&prj, &motor, "user.drive_label"), "Drive 1.5 kW");
+    assert!(properties::def(&prj, "user.drive_label").unwrap().format.text.contains("rated_drive"));
+}
+
+#[test]
+fn mounting_planes_example_shows_its_wires_and_sheets() {
+    let (prj, an) = checked("mounting_planes");
+    let e = &prj.layout.enclosures[0];
+    let pl = crate::panel::find_plane(e, planes::PLANE).and_then(|id| crate::panel::plane(e, id)).expect("the plate on stand-offs");
+    use crate::panel::Face;
+    let front = Face::Plane(pl.id, 0);
+    // The relay is on the plate; the wires to it are routed in 3D and clear its sheet.
+    let relay = e.items.iter().find(|i| i.tag == "-K1").unwrap();
+    assert_eq!(relay.face, front);
+    let to_relay: Vec<_> = an.wiring.iter().filter(|w| crate::routing3d::on_plane(&prj.layout, w)).collect();
+    assert!(to_relay.len() >= 4, "{}", to_relay.len());
+    for w in &to_relay {
+        assert!(w.length > 100.0 && w.length < 3000.0, "{} {} {}", w.from, w.to, w.length);
+    }
+    // Those from the mounting plate go round the plate: up to its level and none
+    // through its sheet.
+    let sheet = crate::panel::sheet_box(e, pl);
+    let in_3d: Vec<_> = an.routing.items.iter().filter(|i| i.wire.and_then(|wi| an.wiring.get(wi)).is_some_and(|w| crate::routing3d::wire_in_3d(&prj.layout, w))).collect();
+    assert!(in_3d.len() >= 4, "{}", in_3d.len());
+    for it in &in_3d {
+        assert!(it.routed(), "{} {:?}", it.label, it.status);
+        assert!(it.points.iter().any(|q| q[2] > sheet.1[2]), "{}: {:?}", it.label, it.points);
+        let through = it.points.windows(2).any(|s| {
+            (0..=20).any(|k| {
+                let q: Vec<f32> = (0..3).map(|i| s[0][i] + (s[1][i] - s[0][i]) * k as f32 / 20.0).collect();
+                (0..3).all(|i| q[i] > sheet.0[i] + 0.5 && q[i] < sheet.1[i] - 0.5)
+            })
+        });
+        assert!(!through, "{}: {:?}", it.label, it.points);
+    }
+    // The plate is a sheet of its own in the drilling patterns; its stand-offs are in
+    // the mounting plate.
+    let patterns = crate::production::drilling(e, &prj.parts);
+    assert!(patterns.iter().any(|f| f.face == front));
+    assert_eq!(crate::production::holes_on(e, &prj.parts, Face::Plate).iter().filter(|h| h.item == pl.id).count(), 4);
+    assert!(crate::panel::validate(&prj, e).is_empty(), "{:#?}", crate::panel::validate(&prj, e));
+}

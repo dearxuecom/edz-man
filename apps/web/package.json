@@ -1,0 +1,22 @@
+{
+  "name": "@edz/web",
+  "version": "0.1.0",
+  "description": "EDZ to ADS Converter Web界面",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "ads-mapper": "workspace:*",
+    "pako": "^2.1.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0.8",
+    "vite-plugin-wasm": "^3.3.0",
+    "vite-plugin-top-level-await": "^1.4.1",
+    "typescript": "^5.3.3"
+  },
+  "packageManager": "pnpm@10.33.4"
+}

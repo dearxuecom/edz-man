@@ -1,0 +1,29 @@
+[package]
+name = "openecraft-core"
+version = "0.1.5"
+edition = "2021"
+description = "Headless project model of OpenECraft (pages, devices, checks, reports, SVG / DXF export)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["raw_value"] }
+serde_path_to_error = "0.1"
+openecraft-parts = { path = "../openecraft-parts" }
+openecraft-base = { path = "../openecraft-base" }
+openecraft-i18n = { path = "../openecraft-i18n" }
+openecraft-query = { path = "../openecraft-query" }
+rstar = "0.12"
+miniz_oxide = "0.8"
+sha2 = "0.10"
+
+[features]
+# The test kit (`testkit`) for the tests of crates above core that build projects the way core tests do.
+testkit = []
+
+[dev-dependencies]
+png = "0.18"
+
+[[bench]]
+name = "storage"
+harness = false

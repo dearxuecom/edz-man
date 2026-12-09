@@ -1,0 +1,67 @@
+[package]
+name = "edz-worker"
+version = "0.1.0"
+edition = "2021"
+default-run = "edz-worker"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# native 服务端（WASM 构建不需要，可用 --no-default-features 关掉 tokio/axum 依赖树）
+[[bin]]
+name = "edz-worker"
+path = "src/main.rs"
+required-features = ["server"]
+
+[features]
+default = ["server"]
+server = ["tokio", "tracing", "tracing-subscriber", "axum", "tower", "tower-http", "tempfile", "walkdir"]
+
+[dependencies]
+# WASM绑定
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+
+# 序列化
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# 资产字节的 JSON 表示（避免 Vec<u8> → number[] 的 4x 膨胀）
+base64 = "0.22"
+
+# 错误处理
+anyhow = "1.0"
+thiserror = "1.0"
+
+# UUID生成
+uuid = { version = "1.6", features = ["v4", "serde", "js"] }
+
+# 时间处理
+chrono = { version = "0.4", features = ["serde", "wasmbind"] }
+
+# EDZ 解析引擎（OpenECraft，只读 path 引用，不修改上游代码）
+# 依赖链全为纯 Rust：openecraft-{core,base,i18n,query,parts} + sevenz-rust2 + image，
+# 无 native-only crate，可编译到 wasm32-unknown-unknown。
+openecraft-edz = { path = "../vendor/openecraft/crates/openecraft-edz" }
+openecraft-parts = { path = "../vendor/openecraft/crates/openecraft-parts" }
+# 只用于取归档内原始 partxml（引擎不暴露原始 XML），核对变体级功能模板归属。
+# 已在依赖树内（openecraft-edz → openecraft-core），不新增编译单元。
+openecraft-core = { path = "../vendor/openecraft/crates/openecraft-core" }
+sevenz-rust2 = { version = "0.24", default-features = false }
+
+# WASM特定
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3", features = ["console"] }
+console_error_panic_hook = "0.1"
+
+# 服务器模式（可选，native 专用；WASM 构建自动不参与）
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.0", features = ["full"], optional = true }
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+axum = { version = "0.7", features = ["multipart"], optional = true }
+tower = { version = "0.4", features = ["util"], optional = true }
+tower-http = { version = "0.5", features = ["fs", "cors", "trace"], optional = true }
+tempfile = { version = "3.8", optional = true }
+walkdir = { version = "2.4", optional = true }
+
+[dev-dependencies]

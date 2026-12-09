@@ -1,0 +1,34 @@
+{
+  "name": "edz-to-ads",
+  "version": "0.2.0",
+  "description": "EDZ → ADS monorepo：Rust 引擎（WASM/server/CLI）+ TS 映射库 + Web + Chrome 扩展",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,green \"pnpm dev:server\" \"pnpm dev:web\"",
+    "dev:server": "cargo run --release --manifest-path crates/edz-worker/Cargo.toml --bin edz-worker",
+    "dev:web": "pnpm --filter @edz/web dev",
+    "dev:ext": "pnpm --filter @edz/extension dev",
+    "build": "pnpm build:wasm && pnpm build:mapper && pnpm sync:wasm && pnpm build:web && pnpm build:ext",
+    "build:wasm": "cd crates/edz-worker && wasm-pack build --target web --out-dir pkg --release -- --no-default-features",
+    "build:mapper": "pnpm --filter ads-mapper build",
+    "build:web": "pnpm --filter @edz/web build",
+    "build:ext": "pnpm --filter @edz/extension build",
+    "sync:wasm": "node scripts/sync-wasm.mjs",
+    "package:ext": "node scripts/package-extension.mjs",
+    "test": "pnpm test:rust && pnpm test:mapper",
+    "test:rust": "cargo test --manifest-path crates/edz-worker/Cargo.toml",
+    "test:mapper": "pnpm --filter ads-mapper test"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "playwright-core": "^1.65.2"
+  },
+  "packageManager": "pnpm@10.33.4",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@swc/core"
+    ]
+  }
+}

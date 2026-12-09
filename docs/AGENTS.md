@@ -1,0 +1,34 @@
+# AGENTS.md — docs/（文档库）
+
+## 权威层级
+
+1. **`development.md` = 权威开发指南**（真链实测为准）。任何文档与它冲突，以它为准。
+2. `spec/ea-part-structure.types.ts` = ADS 结构权威副本（与 `packages/ads-mapper/src/types/ads-schema.ts` 对齐）。
+3. 其余为专题/史料。
+
+## 活文档（可照做）
+
+| 文件 | 内容 |
+|---|---|
+| `development.md` | 环境/跑起来/CLI/测试/构建/15 条开发约定/诚实边界/故障排查/关键文件速查 |
+| `architecture.md` | 系统总览（Rust worker + mapper + 前端） |
+| `architecture-extension.md` | 扩展架构，4 mermaid：运行时数据流 / 导入时序 / monorepo 依赖地图 / 更新流水线 |
+| `api-map.md` | eleace REST + AICmd 逆向地图（线上 bundle 取证；导入侧唯一依据） |
+| `wasm-guide.md` | WASM 构建/API/部署/故障排除 |
+| `changelog.md` | 变更史（0.8.0 = monorepo 收敛 + 扩展导入打通） |
+
+## spec/（规格 + 史料）
+
+| 文件 | 性质 |
+|---|---|
+| `edz-converter-specification.md` / `edz-converter-plan.md` | 规格/计划（历史设计依据） |
+| `ea-part-structure.types.ts` | **ADS 结构权威**（活） |
+| `symbol-macro-ads.md` | 符号宏 → ADS 语义说明（活，原「符号宏导出ADS.md」） |
+| `*-legacy.md`（quickstart/usage/testing/architecture-web/development/installation/local-setup/stage1） | **gen-1 史料**：描述的 `createStage3AdvancedConverter` 等 API 已删除（git 历史 60aa033 可查）。**勿照做** |
+
+## 维护规矩
+
+1. 改架构/路径/命令 → 同步更新对应活文档 + 相关 AGENTS.md；changelog 记条目。
+2. 文档内路径一律 monorepo 相对路径（`crates/…`、`packages/…`、`apps/…`）；勿再引用 eleace-MCP / draft / junction / pako-shim（已废除）。
+3. mermaid 图与文字描述同步改，勿只改一处。
+4. 历史文档不删（git mv 进 spec/ 加 -legacy 后缀），保留可追溯性。

@@ -1,0 +1,47 @@
+# === 构建产物（全部可由源码重建）===
+**/target/
+**/node_modules/
+**/dist/
+**/dist-tests/
+**/pkg/
+**/.output/
+**/.wxt/
+*.tsbuildinfo
+
+# === 包管理 ===
+.pnpm-store/
+package-lock.json
+
+# === 环境/日志/临时 ===
+.env
+.env.local
+.env.*.local
+*.log
+*.tmp
+*.temp
+*.bak
+.DS_Store
+Thumbs.db
+
+# === IDE ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# === 测试/大二进制样本（来源见 samples/README.md）===
+coverage/
+.nyc_output/
+*.edz
+*.ads
+*.zip
+
+# 分发产物
+dist-release/
+
+# 仓内临时工作区（探针/冒烟 profile/中间产物）
+.scratch/
+
+# === 例外：e2e 回归基准（小文件必须入库）===
+!scripts/e2e/baselines/*.ads

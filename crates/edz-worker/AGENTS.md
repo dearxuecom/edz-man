@@ -1,0 +1,73 @@
+# AGENTS.md — crates/edz-worker（Rust 解包提取引擎）
+
+EDZ（ZIP/7z）→ IntermediatePackage JSON。解析引擎复用 `../vendor/openecraft`（只读），本 crate 是**适配层 + 三出口**。
+
+## 文件职责
+
+| 文件 | 职责 |
+|---|---|
+| `src/lib.rs` | WASM 入口（wasm-bindgen 导出，见下表） |
+| `src/extractor.rs` | 核心：EDZ → 中间模型 + `AssetStore`（内容去重/双预算/跳过原因）。**修 bug 首选这里** |
+| `src/intermediate.rs` | 中间模型数据结构（与 mapper `types/intermediate.ts` 契约对齐） |
+| `src/limits.rs` | 资源分档：wasm 512MB / native 2GB / meta 仅元数据；3D 独立子预算 |
+| `src/b64.rs` | 资产字节 base64 表示（**禁止 number[]**，4x 膨胀曾写爆磁盘） |
+| `src/main.rs` | native HTTP 服务（axum，`required-features = ["server"]`） |
+| `examples/*.rs` | CLI：convert / probe / partxml / macroinspect / macrogeom / macroassets / layoutaudit |
+| `tests/integration_test.rs` | 8 集成用例（去重/预算/悬空引用回归） |
+| `pkg/` | wasm-pack 产物（gitignored，`pnpm build:wasm` 生成） |
+
+## WASM 导出（lib.rs）
+
+| 函数 | 签名 | 用途 |
+|---|---|---|
+| `convert_edz` | `(bytes, filename) → JSON string` | 默认 wasm 档（512MB） |
+| `convert_edz_with_profile` | `(bytes, filename, "wasm"\|"native"\|"meta")` | 命名档 |
+| `convert_edz_with_limit` | `(bytes, filename, mb)` | 自定义解包档，硬顶 3072MB |
+| `validate_edz` | `(bytes) → bool` | ZIP/7z 魔数快检 |
+| `probe_edz` | `(bytes, filename) → JSON` | 不解全包估 expandedBytes/fileCount/parts，判预算 |
+| `summarize_edz` | `(bytes, filename) → JSON` | 快速清单 |
+| `get_version` | `() → string` | 引擎版本 |
+
+JS init **必须对象参数**：`mod.default({ module_or_path: url })`。旧位置参数已弃用（会打 deprecated 警告）。
+
+## HTTP 路由（main.rs，默认 :3000，`EDZ_WORKER_PORT` 可改）
+
+- `GET /` 健康检查
+- `POST /convert` multipart file → IntermediatePackage JSON
+- `POST /summary` multipart file → 摘要
+
+## 命令
+
+```bash
+# 本目录内
+cargo test -- --nocapture            # 必看 SAMPLES DIR 行 + 耗时非 0（防假绿）
+cargo run --release --bin edz-worker # native 服务（default feature 含 server）
+cargo run --example probe -- <file.edz>
+cargo run --release --example convert -- <file.edz> -o out.json
+cargo run --release --example partxml -- <file.edz>   # 直读原始 EPLAN XML 取证
+# 根目录
+pnpm build:wasm   # wasm-pack --target web --release -- --no-default-features（关 server 依赖树）
+pnpm sync:wasm    # pkg → apps/extension/public/wasm（改 WASM 后必跑）
+```
+
+## 限额（limits.rs）
+
+| 字段 | wasm | native | 说明 |
+|---|---|---|---|
+| max_expanded_size | 512MB | 2GB | 解包红线（压缩炸弹防护，压缩比 ≤100:1） |
+| max_inline_asset_bytes | 48MB | 256MB | 内联总资产预算 |
+| max_inline_mesh_bytes | 24MB | 128MB | 3D 子预算 |
+| max_asset_bytes / max_mesh_bytes | 2/4MB | 8/24MB | 单文件上限 |
+
+- `wasm_with_expanded_mb(mb)` 只放宽解包档（硬顶 3072MB，wasm32 线性内存 4GB、JSON 峰值翻倍）；**内联 48MB 不随档变**。
+- 超限跳过资产记 WARNING（`Skip::{TooLarge, TotalBudget, MeshBudget}` 三态，文案必须带具体阈值 + 该调哪个参数），不让整次转换失败。
+
+## 硬约束
+
+1. **资产去重**：`by_content` 键 `(len, fnv1a64)`，命中后**仍逐字节比对**才复用（防哈希碰撞）；复用方 `metadata.sharedBy` 追加归属；部件引用必须回填 `register` 返回的 **effective id**（否则悬空引用，集成测试有断言）。
+2. **新增内联资产必须走 `AssetStore::register`**，勿直接 push `pkg.assets`（绕过去重与预算）。
+3. **3D 判定**：`.ema` 文件名含 `3d`（不区分大小写）→ Macro3d，否则 Macro2d；判错套错单文件上限。
+4. **中间模型契约**：改 `intermediate.rs` 字段必须同步 `packages/ads-mapper/src/types/intermediate.ts` + 测试。
+5. vendor 只读；上游升级 = 整体替换 `crates/vendor/openecraft` + 全链回归。
+6. 编译环境：D 盘余量 >5GB；LNK1102/1180 → `CARGO_INCREMENTAL=0` + `-j 2`。首次全量 ~5-12min 正常。
+7. `partxml` example 是「功能行不对」的取证工具：绕开引擎直读 7z 内 XML，判厂商源数据 vs 引擎丢数据。
