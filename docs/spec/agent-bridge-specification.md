@@ -24,7 +24,7 @@
 
 - F1+F2+F3 ⇒ 必须有扩展（页面之手）。
 - F5 ⇒ agent 不能直连扩展 ⇒ 需要本地中间人。
-- F4 ⇒ 中间人顺便把转换也干了（它本来就要常驻/被调用，转换是纯计算放哪都行，放这里 agent 一条命令搞定"转换+导入"）。
+- F4 ⇒ 转换与桥接解耦：转换主链留在扩展 WASM（已验证），中间人负责把 agent 的"转换+导入"意图路由过去；exe native 转换是可选增强（见 §0.3 第 4 条拷问）。
 - F6 ⇒ 链路终点是"弹窗+人工点确定"，不是"自动入库"。
 - F7 ⇒ 中间人↔扩展用本地 ws，不用 NM。
 
@@ -63,9 +63,9 @@
   ↕
 Desktop Agent（WorkBuddy / Claude Desktop / Cursor …）
   ↕  ① skill（SKILL.md 教 agent 怎么用 CLI）+ MCP/stdio 或 shell
-apps/cli —— edz 单一可执行（Rust）
-  │   ├─ 本地能力：EDZ→ADS 转换（复用 crates/edz-worker + ads-mapper 逻辑）
-  │   └─ ② 桥接通道（WebSocket / Native Messaging）
+apps/cli —— edz 单一可执行（Rust，无 JS 引擎）
+  │   ├─ 本地能力：probe / extract（复用 crates/edz-worker native 档）
+  │   └─ ② 桥接通道（本地 WebSocket，127.0.0.1）
   ↕
 apps/extension —— Chrome MV3（已存在，持有 eleace 登录态 + 页面上下文）
   ↕  ③ MAIN world 注入（已有 ea-import.ts 机制）
@@ -86,8 +86,8 @@ eleace.cn/design —— AICmd.run(...) / REST 读上下文
 | 角色 | 是什么 | 负责 | 绝不负责 |
 |---|---|---|---|
 | **apps/skills** | 纯文本能力包（SKILL.md + 参考文档），可安装进 WorkBuddy 等 | 教 agent：CLI 命令面、参数、典型工作流、错误处置、安全规矩 | 不含可执行逻辑；不存凭据 |
-| **apps/cli** | 单一可执行 `edz.exe`（Rust，复用现有 crates） | 转换（edz→ads）、探测/校验、桥接会话管理、命令路由、结果/事件回传 | 不直连 eleace 服务器；不代用户确认入库；不存用户密码 |
-| **apps/extension** | 现有 MV3 扩展（演进） | 页面侧执行（AICmd/REST 读）、登录态持有、人工确认 UI、事件上报 | 不做转换重活（已有 WASM 可保留为离线兜底）；不主动连外网 |
+| **apps/cli** | 单一可执行 `edz.exe`（Rust，复用现有 crates） | 探测/提取（probe/extract）、桥接会话管理、命令路由、结果/事件回传；native 转换为 M4 可选 | 不直连 eleace 服务器；不代用户确认入库；不存用户密码；不内嵌 JS 引擎 |
+| **apps/extension** | 现有 MV3 扩展（演进） | **转换主链（WASM，已验证）** + 页面侧执行（AICmd/REST 读）、登录态持有、人工确认 UI、事件上报 | 不主动连外网；桥未连时离线转换照常 |
 
 **未来 EPLAN 桥**（占位，见 §8）：同一 CLI 增加 EPLAN 侧适配器（EPLAN API / eplan-scripting），形成 EPLAN ↔ EDZ/ADS ↔ eleace 双向管道。本期不实现，只在命令面预留命名空间。
 
@@ -137,11 +137,11 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 
 | 方案 | 机制 | 优点 | 缺点 |
 |---|---|---|---|
-| **A. 本地 WebSocket**（草案倾向） | CLI `bridge serve` 监听 `127.0.0.1:8765`；扩展 background/service worker 连 ws | 实现简单；双向天然；CLI 可多客户端（未来 EPLAN 适配器同接） | MV3 service worker 休眠断连需心跳重连；端口占用处理 |
+| **A. 本地 WebSocket**（✅ 已裁决） | CLI `bridge serve` 监听 `127.0.0.1:8765`；扩展 background/service worker 连 ws | 实现简单；双向天然；CLI 可多客户端（未来 EPLAN 适配器同接） | MV3 service worker 休眠断连需心跳重连；端口占用处理 |
 | B. Chrome Native Messaging | 扩展 `connectNative` 直连 CLI 进程（注册表/host manifest） | Chrome 原生、无端口、随扩展拉起 CLI | 每消息 1MB 上限（ADS 包可达 10MB+，需分片）；Windows 注册表安装步骤；CLI 生命周期绑扩展 |
 | C. 两者混合 | NM 做控制面 + ws 做大载荷 | 兼顾 | 复杂度最高，本期不取 |
 
-**草案取 A**，理由：ADS 载荷大（西门子 10.5MB）、未来多端接入、免注册表。NM 留作备选。
+**取 A**，理由：ADS 载荷大（西门子 10.5MB）、未来多端接入、免注册表。NM 留作备选。
 
 ### 4.2 协议（JSON 帧，ws text message）
 
@@ -161,7 +161,7 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 ```
 
 - `id` 关联请求/响应；超时默认 30s（转换类 300s）。
-- **大载荷**：>1MB 的 args（如 adsJson）走分片帧 `{"type":"chunk","id","seq","total","data"}` 或 CLI 落临时文件传路径（扩展 fetch 本地 http 端点取）。细节实现期定。
+- **大载荷（Q6 已裁决）**：>1MB 的 args（如 adsJson）不走 ws 分片——CLI 起临时 http 端点（127.0.0.1，一次性 token URL），帧里只传 URL，扩展 fetch 取，**取后即焚**。
 - 命令白名单（v1，M2）：`getStatus`、`convertFile`（扩展 WASM 转换，产物回传）、`importAds`（开弹窗）、`convertAndImport`（前两者组合）。`readContext`（REST 只读）M4 进。**AICmd 其余 27 条写入命令 v1 不开放**，逐条评审后加（每条都要过 §6 确认策略）。
 - 事件面收窄（v0.2）：M2 只回 `import.result`（弹窗开成功/失败+材料数）；`import.confirmed`（入库数，需页面监听确定按钮）M4 再做。
 
