@@ -12,6 +12,10 @@ use std::process::ExitCode;
 use edz_worker::limits::ResourceLimits;
 use serde_json::json;
 
+mod embed;
+#[cfg(feature = "bridge")]
+mod bridge;
+
 const PROTOCOL: u32 = 1;
 
 fn main() -> ExitCode {
@@ -21,6 +25,12 @@ fn main() -> ExitCode {
         "info" => cmd_info(),
         "probe" => cmd_file_op(&args, Op::Probe),
         "extract" => cmd_file_op(&args, Op::Extract),
+        "convert" => cmd_convert(&args),
+        "validate" => cmd_validate(&args),
+        #[cfg(feature = "bridge")]
+        "bridge" => cmd_bridge(&args),
+        #[cfg(feature = "bridge")]
+        "import" => cmd_import(&args),
         "" | "help" | "--help" | "-h" => {
             eprintln!("{}", USAGE);
             ExitCode::from(2)
@@ -34,6 +44,9 @@ edz <command> [args]
   info                          版本/能力/protocol
   probe <file.edz>              容器/部件数/预算判定（元数据档，不内联资产）
   extract <file.edz> [-o out.json]  完整提取中间模型（native 档 2GB；缺省 stdout）
+  convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark]
+                                完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
+  validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
 所有命令 stdout 输出 JSON。退出码 0/1/2/3/4/5 见设计规格 §3.2。";
 
 enum Op {
@@ -62,7 +75,11 @@ fn cmd_info() -> ExitCode {
         "engine": {
             "edzWorker": edz_worker::get_version(),
         },
-        "commands": ["info", "probe", "extract"],
+        "commands": ["info", "probe", "extract", "convert", "validate"],
+        "mapper": {
+            "embedded": true,
+            "sha256": embed::MAPPER_SHA.lines().next().unwrap_or("").split(' ').next().unwrap_or(""),
+        },
         "limits": {
             "native": {
                 "maxCompressedBytes": ResourceLimits::default().max_compressed_size,
@@ -73,7 +90,7 @@ fn cmd_info() -> ExitCode {
                 "maxExpandedBytes": ResourceLimits::wasm().max_expanded_size,
             }
         },
-        "milestone": "M1-a"
+        "milestone": "M1-b"
     }))
 }
 
@@ -88,6 +105,251 @@ fn read_edz(path: &str) -> Result<(Vec<u8>, String), (u8, &'static str, String)>
         .and_then(|mut f| f.read_to_end(&mut buf))
         .map_err(|e| (1u8, "input.unreadable", format!("无法读取 {path}: {e}")))?;
     Ok((buf, filename))
+}
+
+#[cfg(feature = "bridge")]
+fn rt() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime")
+}
+
+#[cfg(feature = "bridge")]
+fn cmd_bridge(args: &[String]) -> ExitCode {
+    let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    match sub {
+        "serve" => {
+            let mut port: Option<u16> = None;
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--port" {
+                    i += 1;
+                    port = args.get(i).and_then(|s| s.parse().ok());
+                    if port.is_none() { return fail(2, "usage.missingValue", "--port 需要数字"); }
+                } else { return fail(2, "usage.unknownFlag", &format!("未知参数: {}", args[i])); }
+                i += 1;
+            }
+            match rt().block_on(bridge::serve(port)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    let msg = format!("{e}");
+                    let code = if msg.contains("portExhausted") { "bridge.portExhausted" } else { "bridge.serveFailed" };
+                    fail(1, code, &msg)
+                }
+            }
+        }
+        "status" => match rt().block_on(bridge::status()) {
+            Ok(v) => ok(v),
+            Err(e) => fail(3, "bridge.down", &format!("{e}")),
+        },
+        "send" => {
+            let cmd = match args.get(2) { Some(c) => c.clone(), None => return fail(2, "usage.missingInput", "bridge send <command> [--args JSON] [--wait]") };
+            let mut args_json = json!({});
+            let mut wait = false;
+            let mut i = 3;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--args" => {
+                        i += 1;
+                        match args.get(i).and_then(|s| serde_json::from_str(s).ok()) {
+                            Some(v) => args_json = v,
+                            None => return fail(2, "usage.badJson", "--args 需要合法 JSON"),
+                        }
+                    }
+                    "--wait" => wait = true,
+                    a => return fail(2, "usage.unknownFlag", &format!("未知参数: {a}")),
+                }
+                i += 1;
+            }
+            match rt().block_on(bridge::send(&cmd, args_json, wait, 300)) {
+                Ok(v) => {
+                    if v["ok"].as_bool() == Some(false) {
+                        println!("{}", json!({"ok":false,"error":v["error"],"data":v["data"]}));
+                        ExitCode::from(1)
+                    } else { ok(v) }
+                }
+                Err(e) => fail(3, "bridge.down", &format!("{e}")),
+            }
+        }
+        _ => fail(2, "usage.unknownCommand", "bridge serve|status|send"),
+    }
+}
+
+#[cfg(feature = "bridge")]
+fn cmd_import(args: &[String]) -> ExitCode {
+    // edz import <file.edz|file.ads> [--wait]：convert（若 edz）→ putPayload → send importAds → 等结果
+    let input = match args.get(1) { Some(p) if !p.starts_with('-') => p.clone(), _ => return fail(2, "usage.missingInput", "import <file.edz|file.ads>") };
+    let wait = args.iter().any(|a| a == "--wait");
+    let r = rt();
+
+    // P2: 桥可达 + P3-P6 快照
+    let snap = match r.block_on(bridge::status()) {
+        Ok(v) => v,
+        Err(e) => return fail(3, "bridge.down", &format!("{e}")),
+    };
+    if snap["ext"]["ok"].as_bool() != Some(true) {
+        return fail(5, "ext.offline", "扩展未连接：开浏览器并启用扩展（doctor 可详查）");
+    }
+
+    // ads 字节：.ads 直接读；.edz 先 convert
+    let ads_bytes: Vec<u8> = if input.ends_with(".ads") {
+        match std::fs::read(&input) { Ok(b) => b, Err(e) => return fail(1, "input.unreadable", &format!("{e}")) }
+    } else {
+        let (bytes, filename) = match read_edz(&input) { Ok(v) => v, Err((c, code, msg)) => return fail(c, code, &msg) };
+        let pkg = match edz_worker::convert_bytes(&bytes, &filename, &ResourceLimits::default()) {
+            Ok(p) => p, Err(e) => return fail(1, "extract.failed", &format!("{e}")),
+        };
+        let inter = match serde_json::to_string(&pkg) { Ok(s) => s, Err(e) => return fail(1, "extract.serialize", &format!("{e}")) };
+        drop(pkg); drop(bytes);
+        let options = json!({"emitMacros": false, "nameOverride": "off", "emitExtensionRemark": true});
+        match embed::convert_intermediate(&inter, &options.to_string()) {
+            Ok((_, b)) => b,
+            Err(e) => return fail(1, "convert.failed", &format!("{e}")),
+        }
+    };
+
+    // 大载荷 → 一次性 URL → importAds
+    let url = match r.block_on(bridge::put_payload(&ads_bytes)) {
+        Ok(u) => u, Err(e) => return fail(3, "bridge.payloadFailed", &format!("{e}")),
+    };
+    let res = match r.block_on(bridge::send("importAds", json!({"adsUrl": url}), wait, 300)) {
+        Ok(v) => v, Err(e) => return fail(3, "bridge.sendFailed", &format!("{e}")),
+    };
+    if res["ok"].as_bool() == Some(false) {
+        let code = res["error"]["code"].as_str().unwrap_or("import.failed");
+        let exit = if code.starts_with("eleace.") || code.starts_with("design.") || code.starts_with("cap.") { 5 } else { 1 };
+        println!("{}", json!({"ok":false,"error":res["error"],"data":res["data"]}));
+        return ExitCode::from(exit);
+    }
+    ok(json!({"import": res["data"], "reminder": "弹窗已开：请去浏览器勾选并人工点确定（入库永远人工）"}))
+}
+
+fn cmd_convert(args: &[String]) -> ExitCode {
+    let mut input: Option<&str> = None;
+    let mut output: Option<String> = None;
+    let mut macros = false;
+    let mut name_wins = false;
+    let mut remark = true;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--output" => {
+                i += 1;
+                match args.get(i) {
+                    Some(p) => output = Some(p.clone()),
+                    None => return fail(2, "usage.missingValue", "-o 需要输出路径"),
+                }
+            }
+            "--macros" => macros = true,
+            "--name-wins" => name_wins = true,
+            "--remark" => remark = true,
+            "--no-remark" => remark = false,
+            a if a.starts_with('-') => {
+                return fail(2, "usage.unknownFlag", &format!("未知参数: {a}"));
+            }
+            a => {
+                if input.is_some() {
+                    return fail(2, "usage.extraArg", &format!("多余参数: {a}"));
+                }
+                input = Some(a);
+            }
+        }
+        i += 1;
+    }
+    let input = match input {
+        Some(p) => p,
+        None => return fail(2, "usage.missingInput", USAGE),
+    };
+    let output = output.unwrap_or_else(|| {
+        let p = Path::new(input);
+        p.with_extension("ads").to_string_lossy().to_string()
+    });
+
+    let (bytes, filename) = match read_edz(input) {
+        Ok(v) => v,
+        Err((c, code, msg)) => return fail(c, code, &msg),
+    };
+
+    // native 档提取（大文件唯一活路，F4）
+    let pkg = match edz_worker::convert_bytes(&bytes, &filename, &ResourceLimits::default()) {
+        Ok(p) => p,
+        Err(e) => {
+            let msg = format!("{e}");
+            let code = if msg.contains("超") || msg.contains("过大") { "input.tooLarge" } else { "extract.failed" };
+            return fail(1, code, &format!("提取失败: {msg}"));
+        }
+    };
+    let inter_json = match serde_json::to_string(&pkg) {
+        Ok(s) => s,
+        Err(e) => return fail(1, "extract.serialize", &format!("序列化失败: {e}")),
+    };
+    drop(pkg);
+    drop(bytes);
+
+    let options = json!({
+        "emitMacros": macros,
+        "nameOverride": if name_wins { "name-wins" } else { "off" },
+        "emitExtensionRemark": remark,
+    });
+    let (result_json, ads_bytes) = match embed::convert_intermediate(&inter_json, &options.to_string()) {
+        Ok(v) => v,
+        Err(e) => return fail(1, "convert.failed", &format!("映射失败: {e}")),
+    };
+    drop(inter_json);
+
+    let result: serde_json::Value = match serde_json::from_str(&result_json) {
+        Ok(v) => v,
+        Err(e) => return fail(1, "convert.serialize", &format!("结果解析失败: {e}")),
+    };
+    let valid = result["validation"]["valid"].as_bool().unwrap_or(false);
+
+    if let Err(e) = std::fs::write(&output, &ads_bytes) {
+        return fail(1, "output.unwritable", &format!("无法写 {output}: {e}"));
+    }
+
+    let data = json!({
+        "output": output,
+        "adsBytes": ads_bytes.len(),
+        "materials": result["ads"]["materials"].as_array().map(|a| a.len()).unwrap_or(0),
+        "validation": result["validation"],
+        "diagnostics": result["diagnostics"],
+        "report": result["report"],
+    });
+    if valid {
+        ok(data)
+    } else {
+        // 校验不过：产物已落盘供诊断，但 exit 1（与 mapper 语义一致：不 throw，交调用方裁决）
+        println!("{}", json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过，产物已落盘供诊断" }, "data": data }));
+        ExitCode::from(1)
+    }
+}
+
+fn cmd_validate(args: &[String]) -> ExitCode {
+    let input = match args.get(1) {
+        Some(p) if !p.starts_with('-') => p,
+        _ => return fail(2, "usage.missingInput", "validate <file.ads>"),
+    };
+    if args.len() > 2 {
+        return fail(2, "usage.extraArg", "validate 只接受一个文件参数");
+    }
+    let bytes = match std::fs::read(input) {
+        Ok(b) => b,
+        Err(e) => return fail(1, "input.unreadable", &format!("无法读取 {input}: {e}")),
+    };
+    let ads_json = match embed::unpack_ads(&bytes) {
+        Ok(s) => s,
+        Err(e) => return fail(1, "ads.unpackFailed", &format!("ADS 解包失败: {e}")),
+    };
+    let validation = match embed::validate_ads(&ads_json) {
+        Ok(s) => s,
+        Err(e) => return fail(1, "ads.validateFailed", &format!("校验执行失败: {e}")),
+    };
+    let v: serde_json::Value = serde_json::from_str(&validation).unwrap_or(json!({"valid":false}));
+    let valid = v["valid"].as_bool().unwrap_or(false);
+    if valid {
+        ok(json!({ "file": input, "validation": v }))
+    } else {
+        println!("{}", json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过" }, "data": { "file": input, "validation": v } }));
+        ExitCode::from(1)
+    }
 }
 
 fn cmd_file_op(args: &[String], op: Op) -> ExitCode {

@@ -415,3 +415,69 @@ importBtn.addEventListener('click', async () => {
     importBtn.disabled = false;
   }
 });
+// ---- M2 桥状态灯（四态：disconnected/handshaking/connected/stale） ----
+const bridgeLamp = $<HTMLSpanElement>('bridge-lamp');
+const bridgeText = $<HTMLSpanElement>('bridge-text');
+const bridgePairRow = $<HTMLDivElement>('bridge-pair-row');
+const bridgeCode = $<HTMLInputElement>('bridge-code');
+const bridgeHint = $<HTMLDivElement>('bridge-hint');
+
+interface BridgeStatusView {
+  state: 'disconnected' | 'handshaking' | 'connected' | 'stale';
+  port: number | null;
+  paired: boolean;
+  lastError: string | null;
+}
+
+function renderBridge(s: BridgeStatusView | undefined) {
+  const st = s?.state ?? 'disconnected';
+  bridgeLamp.className = 'lamp ' + (
+    st === 'connected' ? 'lamp-green' :
+    st === 'handshaking' ? 'lamp-yellow' :
+    st === 'stale' ? 'lamp-yellow' : 'lamp-gray'
+  );
+  if (st === 'connected') {
+    bridgeText.textContent = `CLI 已连接（端口 ${s?.port ?? '?'}）`;
+    bridgePairRow.hidden = true;
+    bridgeHint.hidden = true;
+  } else if (st === 'handshaking') {
+    bridgeText.textContent = '配对中…';
+    bridgePairRow.hidden = true;
+    bridgeHint.hidden = true;
+  } else if (st === 'stale') {
+    bridgeText.textContent = '连接疑似断开，重连中…';
+    bridgePairRow.hidden = true;
+    bridgeHint.hidden = true;
+  } else {
+    // disconnected：未配对显示贴码行；已配对显示启动指引
+    if (s?.paired) {
+      bridgeText.textContent = 'CLI 未连接';
+      bridgePairRow.hidden = true;
+      bridgeHint.hidden = false;
+      bridgeHint.textContent = '启动桥：终端跑 edz bridge serve（或双击 scripts\\bridge.bat），扩展会自动重连。离线转换不受影响。';
+    } else {
+      bridgeText.textContent = 'CLI 未配对';
+      bridgePairRow.hidden = false;
+      bridgeHint.hidden = false;
+      bridgeHint.textContent = '先启动 edz bridge serve，把终端打印的 6 位配对码贴到上面。';
+    }
+  }
+}
+
+void chrome.storage.local.get('bridgeStatus').then((s) => renderBridge(s.bridgeStatus as BridgeStatusView | undefined));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.bridgeStatus) {
+    renderBridge(changes.bridgeStatus.newValue as BridgeStatusView | undefined);
+  }
+});
+
+$<HTMLButtonElement>('bridge-reconnect').addEventListener('click', () => {
+  void chrome.runtime.sendMessage({ type: 'bridge-reconnect' });
+});
+$<HTMLButtonElement>('bridge-pair').addEventListener('click', () => {
+  const code = bridgeCode.value.trim();
+  if (code.length !== 6) { bridgeHint.hidden = false; bridgeHint.textContent = '配对码是 6 位'; return; }
+  void chrome.runtime.sendMessage({ type: 'bridge-pair', code }).then((r) => {
+    if (!r?.ok) { bridgeHint.hidden = false; bridgeHint.textContent = '配对失败：确认 serve 在跑且码正确（码区分大小写，重启 serve 会换新码）'; }
+  });
+});
