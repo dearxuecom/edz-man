@@ -6,6 +6,72 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0] - 2026-12-10
+
+### Agent 桥接架构（apps/cli + apps/skills）：自然语言 → exe → 桥 → 扩展 → eleace 弹窗
+
+设计契约 `docs/spec/agent-bridge-specification.md`。desktop agent（WorkBuddy 等）用自然语言驱动
+单文件 `edz.exe` 完成 EDZ→ADS 转换，经本地 ws 桥让 Chrome 扩展在 eleace 开导入弹窗。**入库永远人工点确定。**
+
+#### M1 — CLI 转换核心（apps/cli，Rust）
+- `info/probe/extract/convert/validate`：复用 `crates/edz-worker` 引擎 + 内嵌 mapper IIFE（QuickJS）。
+  mapper 与扩展/web **同源**（`scripts/build-mapper-iife.mjs` 从 `packages/ads-mapper/dist` 打包，sha256 校验）。
+- **西门子 131MB ads 两次 OOM 根治**：QuickJS 整包 `JSON.stringify`（UTF-16 ~232MB）+ encode 副本 + 对象树超 2GB。
+  改 **资源级分段序列化**（`approx_size` 估算 + 64KB 阈值：小值整体拷、大数组逐条/大对象逐键递归），
+  FFI 次数 ≈ 资源总数（~800，非逐标量的 4 万次），峰值 JS 堆增量 = 最大单条 layout（~915KB）。
+  gzip 移 Rust（flate2/zlib-rs，level 6 = pako 默认）；ads 树序列化后 `drop+run_gc` 再压缩；结果只回小元数据。
+- **回归**：ABB convert 37s / validate 2s，西门子 convert 产物与 Node 基准**除 exportedAt 逐字段一致**（276 材料/235 布局/275 图片）。
+  ⚠️ `validate <大.ads>` 把整包重新 parse 进 QuickJS 做深度 zod 遍历，debug 档分钟级（convert 内嵌 validateAds 才是快路径）。
+
+#### M2 — 零配对桥（傻瓜式，用户裁决：不贴任何配对码）
+- **删 6 位配对码 / 40 位 token / token 文件 / 侧栏贴码框**。身份靠**浏览器强制的 Origin 头**：
+  extension 角色 Origin 必须 `chrome-extension://`（网页 JS 无法伪造）；cli 角色必须无 Origin；外加 protocol 匹配。
+- serve 默认 47632，占用顺延候选段 47632-47641；发现文件 `%LOCALAPPDATA%\edz\bridge.json`（原子写 `{port,pid,protocol}`）。
+- 扩展自动扫候选段握手即连；四态状态卡（disconnected/handshaking/connected/stale）**对齐 WorkBuddy 官方扩展 UI**
+  （圆点 + 粗体状态 + 一句人话指引 + 刷新按钮）。
+- **connect() 重入守卫**（本轮修复）：扫描异步期间再来 connect() 合并同一 promise，杜绝并发扫描互踢；
+  kicked/onclose 只处理「仍是当前 socket」，防旧 socket 迟到回调把新会话打回 disconnected。
+- **大载荷两处修复**（本轮）：① `ws_config()` 帧上限放宽到 256MiB（putPayload 整包 base64 单帧，默认 16MiB 拒大帧）；
+  ② `serve_payload` 写完半关写侧（FIN）+ drain 到 EOF，修大响应体被 RST 截断（fetch terminated）。
+  合成 24MB base64 往返测试 5/0（接受/200/字节一致/取后即焚 404）。
+- 白名单 v1：`getStatus/importAds/readContext`；大载荷同端口 `GET /payload/<token>` 取后即焚。
+
+#### M3 — skills + MCP
+- `apps/skills/edz-eleace`：SKILL.md（硬规矩/人话→命令/错误处置表/先决条件链 P1-P6/安全模型）+ commands.md + workflows.md（7 端到端场景）。
+- `edz mcp`：stdio MCP server，9 个 tools（info/probe/convert/validate/doctor/bridge_status/bridge_serve/import/read_context）。
+  冒烟 10/0（initialize/安全提醒/tools 9/ping/未知 method -32601/未知 tool isError）。
+
+#### M4 — import.confirmed + readContext
+- `readContext` 只读白名单（loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials，L1 免确认）。
+- **F2 凭据泄露修复（真机发现的真 bug）**：`query-login-info` 响应 data 夹带 `token` 明文，只读白名单会把凭据顺桥送到 agent。
+  新增 `stripCredentials` 递归剔除凭据键（token/authorization/accessToken/refreshToken/jwt/password/secret/sessionToken，大小写不敏感）。
+- `import.confirmed` 观察：弹窗开成功后 alarms 周期 pollConfirm，服务端 create-material code 200 → 发事件；失败/取消如实上报。
+  **两处真 bug 修复**：① Ant Design 两汉字按钮文案带空格（「确 定」「取 消」），原正则失配 → 匹配前 `replace(/\s+/g,'')`；
+  ② 观察器只记 `clicked` 不记取消，点取消被当成「什么都没发生」永不上报 → 新增 `cancelled/cancelledAt` 标志 +
+  pollConfirm `reason:'cancelled'` 分支（agent 收到即如实转告，绝不重发导入）。
+
+#### 真机验收（playwright 独立 chromium，headed 人工登录一次）
+- **全断言 11 pass / 0 fail**：零配对自动连、capabilities（aicmd bundle=index.745c08ca.js）、login.ok（org=1299）、designTab、
+  import ok、modalFound、DOM 弹窗 1280x720、readContext 4 个符号库、loginInfo org 正确、**F2 凭据键 0 个**、非白名单命令被拒。
+- **M4 取消路径 6 pass / 0 fail**：观察器 arm → 弹窗在 DOM → Playwright 真实点击「取 消」→ 1s 内弹窗消失 → 收到
+  `import.confirmed{ok:false,reason:'cancelled',materialCount:1}`。**全程未点入库确定**（L3 硬规矩）。
+- headless 零配对 7/0；24MB 大载荷往返 5/0；MCP 冒烟 10/0；ABB convert 37.076s + validate 2.011s；ABB/西门子双样本与 Node 基准 IDENTICAL。
+- **测试脚本坑**：`bridge send` 返回是双层 data（`{ok,data:{type,id,ok,data:<扩展返回值>}}`），断言须走 `gs.data.data`；
+  F2 断言不能用 `JSON.stringify().includes('"token"')` 子串匹配（业务字段 `tokenStatus` 会误报），须精确凭据键集合。
+
+#### doctor D1-D10 + 文档
+- `edz doctor [--json] [--fix]`：D1 CLI/D2 serve/D3 浏览器/D4 扩展 ws/D5 扩展身份（Origin）/D6 登录/D7 design 页/D8 AICmd 能力/D9 QuickJS 冒烟/D10 工作目录可写。
+  `--fix` 只修自有组件（拉起 serve/清自有临时文件）。**D10 探针写仓内 `.scratch/`，绝不落 C: 系统 temp**（用户硬规则）。
+- **CDP 真相修正**（实测）：用户 Chrome 158 `/json/*` 全 404；ws 带 Origin→403、无 Origin→静默挂起，需重启加 `--remote-allow-origins=*`。
+  真机验证改用 **playwright 独立 chromium**（headless 全新 profile / headed 持久 profile 复用登录态）。
+  `developerPrivate.reload(extensionId)` 重载；`updateExtensionConfiguration` 只收 extensionId 不收 path。
+- 新增 `apps/cli/AGENTS.md`、`apps/skills/AGENTS.md`；根 AGENTS.md 补 cli/skills 模块地图 + CDP 规则；`scripts/bridge.bat` 双击起桥。
+- **真机 e2e 收编 `scripts/e2e/`**（原 `.scratch/` 一次性脚本，去硬编码路径改相对推导 + 公共 `lib/bridge-env.mjs`）：
+  `bridge-e2e`（headless 5/0 / headed 全断言）、`bridge-login-e2e`（11/0）、`import-confirm-e2e`（6/0）、
+  `bridge-payload-e2e`（5/0）、`mcp-smoke`（10/0）、`ads-compare`（逐字段比对）。收编后全部复跑通过。
+- **回归口径修正**：`baselines/final-*.ads` 是 0.8.0 快照，0.9.0 宏链/功能映射改动后与现产产物已不逐字段一致；
+  回归改为「CLI 产物 vs **同版本 Node 通道现产** ads」比对（ABB/西门子均 IDENTICAL），旧基准不再作判据。
+
 ## [0.8.0] - 2026-12-09
 
 ### Monorepo 收敛 + Chrome 扩展导入打通

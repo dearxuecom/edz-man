@@ -1,9 +1,11 @@
 # EDZ → ADS 浏览器扩展 — 架构与库引用
 
-> 对象：`apps/extension/`（Chrome MV3 侧栏扩展「EDZ 转 ADS 助手」v0.1.0）。
-> 状态：2026-12-09 真机端到端验证通过（ABB 19MB .edz → 转换 4.8s → 导入弹窗渲染）；
-> 同日迁入 cursor-ws monorepo，vendor 复制废除 → pnpm workspace 真依赖。
+> 对象：`apps/extension/`（Chrome MV3 侧栏扩展「EDZ 转 ADS 助手」v0.1.0）。  
+> 状态：2026-12-09 真机端到端验证通过（ABB 19MB .edz → 转换 4.8s → 导入弹窗渲染）；  
+> 同日迁入 cursor-ws monorepo，vendor 复制废除 → pnpm workspace 真依赖。  
 > 分享包：`pnpm package:ext` → `dist-release/edz-ads-extension-v0.1.0-chrome.zip`。
+
+
 
 ---
 
@@ -76,7 +78,7 @@ sequenceDiagram
 
 ## 2. Monorepo 引用地图（源码在哪、怎么流到扩展）
 
-单仓库：`D:/Aaron/workspace/projects/2026/opc/edz-man/cursor-ws/`。
+单仓库：`D:/Aaron/workspace/projects/2026/opc/edz-man/cursor-ws/`。  
 历史两工作区（eleace-MCP + cursor-ws）/ vendor 复制 / NTFS junction / pako-shim 手补丁 **已于 2026-12-09 全部废除**。
 
 ```mermaid
@@ -119,25 +121,25 @@ flowchart LR
 
 **引用机制三种，性质不同：**
 
-| 机制 | 方向 | 性质 | 断链后果 |
-|---|---|---|---|
-| **pnpm workspace 依赖**（`"ads-mapper": "workspace:*"`） | packages → apps | 源码级真依赖，vite 直接 bundle dist；pako/zod/uuid 由 pnpm 正常解析 | `pnpm install` 即修复；**不再需要任何手补丁** |
-| **sync-wasm 脚本**（pkg → public/wasm） | crates → apps/extension | 构建期同步（WASM 是静态资产，wxt public 目录约定），`--check` 验一致性 | `pnpm sync:wasm` 即修复；扩展产物仍自包含可独立分发 |
-| **Cargo path 依赖**（edz-worker → crates/vendor/openecraft） | crates 内部 | 源码级，6 crate 独立闭包 | 无外部引用——OpenECraft 原仓库不需要在场 |
+| 机制                                                       | 方向                      | 性质                                                   | 断链后果                               |
+| -------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ---------------------------------- |
+| **pnpm workspace 依赖**（`"ads-mapper": "workspace:*"`）     | packages → apps         | 源码级真依赖，vite 直接 bundle dist；pako/zod/uuid 由 pnpm 正常解析 | `pnpm install` 即修复；**不再需要任何手补丁**   |
+| **sync-wasm 脚本**（pkg → public/wasm）                      | crates → apps/extension | 构建期同步（WASM 是静态资产，wxt public 目录约定），`--check` 验一致性     | `pnpm sync:wasm` 即修复；扩展产物仍自包含可独立分发 |
+| **Cargo path 依赖**（edz-worker → crates/vendor/openecraft） | crates 内部               | 源码级，6 crate 独立闭包                                     | 无外部引用——OpenECraft 原仓库不需要在场         |
 
 ### 位置速查
 
-| 位置 | 角色 |
-|---|---|
-| `apps/extension/` | **扩展本体**（WXT + sidepanel + ea-import 桥） |
-| `apps/web/` | 本地网页版（同源 WASM，直连 pkg） |
-| `crates/edz-worker/` | Rust 解包提取器源码 + wasm-pack 产物 `pkg/` |
-| `crates/vendor/openecraft/crates/` | OpenECraft Rust crate 闭包（6 个，独立可构建） |
-| `crates/samples/` | 测试样本（ABB / 西门子 5SY .edz） |
-| `packages/ads-mapper/` | TS 映射器源码 `src/` + tsc 产物 `dist/` |
-| `scripts/` | sync-wasm / package-extension + 4 个 .bat 双击入口 |
-| `docs/api-map.md` | eleace REST + AICmd 逆向地图（导入侧依据） |
-| `docs/spec/symbol-macro-ads.md` | 符号宏 → ADS 语义说明 |
+| 位置                                 | 角色                                            |
+| ---------------------------------- | --------------------------------------------- |
+| `apps/extension/`                  | **扩展本体**（WXT + sidepanel + ea-import 桥）       |
+| `apps/web/`                        | 本地网页版（同源 WASM，直连 pkg）                         |
+| `crates/edz-worker/`               | Rust 解包提取器源码 + wasm-pack 产物 `pkg/`            |
+| `crates/vendor/openecraft/crates/` | OpenECraft Rust crate 闭包（6 个，独立可构建）           |
+| `crates/samples/`                  | 测试样本（ABB / 西门子 5SY .edz）                      |
+| `packages/ads-mapper/`             | TS 映射器源码 `src/` + tsc 产物 `dist/`              |
+| `scripts/`                         | sync-wasm / package-extension + 4 个 .bat 双击入口 |
+| `docs/api-map.md`                  | eleace REST + AICmd 逆向地图（导入侧依据）               |
+| `docs/spec/symbol-macro-ads.md`    | 符号宏 → ADS 语义说明                                |
 
 ### 扩展目录
 
@@ -166,23 +168,25 @@ apps/extension/
 
 Rust crate `edz-worker`，wasm-bindgen 导出：
 
-| 导出 | 签名 | 用途 |
-|---|---|---|
-| `default(init)` | `({ module_or_path: URL }) => Promise` | **必须对象参数**（新胶水；旧位置参数已弃用） |
-| `validate_edz` | `(Uint8Array) => boolean` | ZIP/7z 魔数快检 |
-| `probe_edz` | `(Uint8Array, filename) => string(JSON)` | 不解全包估 expandedBytes / 文件数，判预算 |
-| `convert_edz_with_limit` | `(Uint8Array, filename, mb) => string(JSON)` | 解包提取 → IntermediatePackage JSON |
-| `convert_edz` / `convert_edz_with_profile` | 同上，默认 512MB / 命名档 | 兼容旧调用 |
-| `summarize_edz` | `(Uint8Array, filename) => string` | 快速清单 |
-| `get_version` | `() => string` | 引擎版本（侧栏显示「引擎就绪 v0.1.0」） |
+| 导出                                         | 签名                                           | 用途                              |
+| ------------------------------------------ | -------------------------------------------- | ------------------------------- |
+| `default(init)`                            | `({ module_or_path: URL }) => Promise`       | **必须对象参数**（新胶水；旧位置参数已弃用）        |
+| `validate_edz`                             | `(Uint8Array) => boolean`                    | ZIP/7z 魔数快检                     |
+| `probe_edz`                                | `(Uint8Array, filename) => string(JSON)`     | 不解全包估 expandedBytes / 文件数，判预算   |
+| `convert_edz_with_limit`                   | `(Uint8Array, filename, mb) => string(JSON)` | 解包提取 → IntermediatePackage JSON |
+| `convert_edz` / `convert_edz_with_profile` | 同上，默认 512MB / 命名档                            | 兼容旧调用                           |
+| `summarize_edz`                            | `(Uint8Array, filename) => string`           | 快速清单                            |
+| `get_version`                              | `() => string`                               | 引擎版本（侧栏显示「引擎就绪 v0.1.0」）         |
 
 初始化（main.ts）：
+
 ```ts
 const mod = await import(chrome.runtime.getURL('wasm/edz_worker.js'));
 await mod.default({ module_or_path: new URL(chrome.runtime.getURL('wasm/edz_worker_bg.wasm')) });
 ```
 
 **限额（`crates/edz-worker/src/limits.rs`）**：
+
 - 默认 wasm 档：解包 512MB、压缩包 64MB、5000 文件、120s、内联资产 48MB（单附件 2MB / 单网格 4MB / 3D 子预算 24MB）、压缩比 ≤100:1 防炸弹。
 - `wasm_with_expanded_mb(mb)`：解包档可调，**硬顶 3072MB**（wasm32 线性内存 4GB，JSON 峰值翻倍）；随档放宽压缩包 500MB / 10000 文件 / 300s。**内联资产 48MB 不随档变**——超出只登记元数据 + INLINE_BUDGET 诊断。
 - 超预算 → 如实报错，提示调档或走本地服务/CLI，不静默失败。
@@ -202,35 +206,36 @@ convertToAds(intermediate, options?): Uint8Array   // 严格版，校验失败�
 
 `MapOptions`（侧栏实际传 3 项，其余用默认）：
 
-| 选项 | 默认 | 侧栏 UI |
-|---|---|---|
-| `emitMacros` | false | 「生成 2D 宏」checkbox（默认勾） |
-| `emitExtensionRemark` | true | 「扩展备注留证」checkbox（默认勾） |
-| `nameOverride` | 'off' | 「名称覆盖模板」checkbox → 'name-wins' |
-| `rootFolder` | 'EDZ 导入' | — |
-| `emitSymbols` / `emitLayouts` / `emitPictures` | true | — |
-| `allowUnmappedFeatures` | false | — |
-| `macroSymbolPolicy` | 'shortest' | — |
-| `macroPinPolicy` | 'override-verified' | — |
+| 选项                                             | 默认                  | 侧栏 UI                          |
+| ---------------------------------------------- | ------------------- | ------------------------------ |
+| `emitMacros`                                   | false               | 「生成 2D 宏」checkbox（默认勾）         |
+| `emitExtensionRemark`                          | true                | 「扩展备注留证」checkbox（默认勾）          |
+| `nameOverride`                                 | 'off'               | 「名称覆盖模板」checkbox → 'name-wins' |
+| `rootFolder`                                   | 'EDZ 导入'            | —                              |
+| `emitSymbols` / `emitLayouts` / `emitPictures` | true                | —                              |
+| `allowUnmappedFeatures`                        | false               | —                              |
+| `macroSymbolPolicy`                            | 'shortest'          | —                              |
+| `macroPinPolicy`                               | 'override-verified' | —                              |
 
 模块职责（源码 `packages/ads-mapper/src/`）：
 
-| 模块 | 职责 |
-|---|---|
-| `mapper.ts` | 主编排：IntermediatePackage → AdsPackage（材料/资源/属性白名单） |
-| `packager.ts` | 校验 + gzip 打包（`import * as pako from 'pako'`，pnpm 正常解析，shim 已废除） |
-| `refkeys.ts` | refKey 生成（`mat::` / 资源键，导入去重依据） |
-| `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
-| `geometry.ts` | 2D 几何 → 占位 SVG（黑盒/PLC 盒矩形） |
-| `feature-map.ts` + `feature-map-data.ts` | 功能定义映射表（EPLAN → eleace 功能路径） |
-| `macro-map.ts` + `macro-map-data.ts` | 宏内符号白名单（203 目标 / 740 符号引用） |
-| `macro-content.ts` / `macro-category.ts` | 宏变量 content JSON / WINDOW vs SYMBOL 分类 |
-| `symbol-rename.ts` / `symbol-number.ts` + data | 符号库名归一（IEC_symbol→IEC_SYS_Symbol）/ 连接点编号 |
-| `pin-codes.ts` | 连接点代号策略（仅实测 pin 数符号覆盖） |
-| `representation.ts` / `connection-fold.ts` | 表示类型 / 连接折叠 |
-| `product-shapes.ts` / `name-override.ts` | 产品形状 / 名称覆盖裁决 |
-| `report.ts` | 逐部件 facts/losses/notes 审计报告 |
-| `types/` | `intermediate.ts`（Rust 出参契约）/ `ads.ts` + `ads-schema.ts`（zod） |
+| 模块                                             | 职责                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------- |
+| `mapper.ts`                                    | 主编排：IntermediatePackage → AdsPackage（材料/资源/属性白名单）               |
+| `packager.ts`                                  | 校验 + gzip 打包（`import * as pako from 'pako'`，pnpm 正常解析，shim 已废除） |
+| `refkeys.ts`                                   | refKey 生成（`mat::` / 资源键，导入去重依据）                                 |
+| `content.ts`                                   | 主图/图片内容（`_de(uuid)` 固定 offset、800×800）                          |
+| `geometry.ts`                                  | 2D 几何 → 占位 SVG（黑盒/PLC 盒矩形）                                      |
+| `feature-map.ts` + `feature-map-data.ts`       | 功能定义映射表（EPLAN → eleace 功能路径）                                    |
+| `macro-map.ts` + `macro-map-data.ts`           | 宏内符号白名单（203 目标 / 740 符号引用）                                      |
+| `macro-content.ts` / `macro-category.ts`       | 宏变量 content JSON / WINDOW vs SYMBOL 分类                          |
+| `symbol-rename.ts` / `symbol-number.ts` + data | 符号库名归一（IEC_symbol→IEC_SYS_Symbol）/ 连接点编号                        |
+| `pin-codes.ts`                                 | 连接点代号策略（仅实测 pin 数符号覆盖）                                          |
+| `representation.ts` / `connection-fold.ts`     | 表示类型 / 连接折叠                                                     |
+| `product-shapes.ts` / `name-override.ts`       | 产品形状 / 名称覆盖裁决                                                   |
+| `report.ts`                                    | 逐部件 facts/losses/notes 审计报告                                     |
+| `types/`                                       | `intermediate.ts`（Rust 出参契约）/ `ads.ts` + `ads-schema.ts`（zod）   |
+
 
 ### 3.3 eleace 导入桥（`lib/ea-import.ts`）
 

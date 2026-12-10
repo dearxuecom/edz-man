@@ -21,8 +21,10 @@
 | `crates/samples/` | 测试样本 | .edz 大文件，gitignored |
 | `packages/ads-mapper/` | TS 映射库 | 中间模型 → ADS：映射/zod 校验/pako gzip/审计报告 |
 | `apps/web/` | 网页版 | Vite 单页，WASM/server 双通道（`@edz/web`） |
-| `apps/extension/` | Chrome 扩展 | MV3 侧栏，转换 + 一键导入 eleace 弹窗（`@edz/extension`） |
-| `scripts/` | 工具脚本 | bat 入口 / sync-wasm / package-extension / e2e |
+| `apps/extension/` | Chrome 扩展 | MV3 侧栏，转换 + 一键导入 eleace 弹窗 + M2 桥客户端（`@edz/extension`） |
+| `apps/cli/` | edz 单文件 CLI | Rust exe：info/probe/extract/convert/validate/bridge/import/doctor/mcp（agent 桥接核心） |
+| `apps/skills/` | desktop agent 技能 | `edz-eleace`：自然语言→CLI 指令 + MCP 接入（prompt 包，非代码） |
+| `scripts/` | 工具脚本 | bat 入口 / sync-wasm / package-extension / e2e / bridge.bat |
 | `docs/` | 文档 | development.md 为权威；spec/*-legacy.md 是史料勿照做 |
 
 ## 命令（全部在根目录跑）
@@ -36,7 +38,16 @@ pnpm package:ext      # 扩展分发 zip → dist-release/
 ```
 
 细分：`dev:server` / `dev:web` / `dev:ext` / `build:wasm` / `build:mapper` / `sync:wasm` / `build:web` / `build:ext` / `test:rust` / `test:mapper`。
-Windows 双击等价物：`scripts\{dev,build-all,test-all,package-extension}.bat`。
+Windows 双击等价物：`scripts\{dev,build-all,test-all,package-extension,bridge}.bat`。
+
+CLI（agent 桥接核心，详见 `apps/cli/AGENTS.md`）：
+```bash
+cargo build -p edz-cli            # → target/debug/edz.exe（release 加 --release）
+edz convert <file.edz> -o out.ads # 大文件照转（QuickJS 分段序列化，西门子 131MB 不 OOM）
+edz bridge serve                  # 零配对桥（47632-47641），扩展自动扫端口连
+edz doctor --json                 # D1-D10 全链体检
+edz mcp                           # stdio MCP server（9 tools）
+```
 
 前置：Node ≥20、pnpm ≥10、Rust stable + wasm32 target + wasm-pack（仅重建 WASM 需要）。
 
@@ -63,7 +74,7 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
 5. **cargo test 防假绿**：样本缺失时集成测试静默跳过。验收必看 `SAMPLES DIR =` 行 + 耗时非 0（真跑 ~170s）。可用 `EDZ_SAMPLES_DIR` 显式指定。
 6. **vendor 只读**：修 bug 优先在 `edz-worker/src/extractor.rs` 适配层或 mapper 侧；确需改引擎 → 改 vendor 副本并记 changelog diff。
 7. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。
-8. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。
+8. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。**用户 Chrome 的 CDP 当前不可用**（Chrome 158 `/json/*` 全 404；ws 带 Origin→403、无 Origin→静默挂起，需用户重启加 `--remote-allow-origins=*`）。真机验证用 **playwright 独立 chromium**（`ms-playwright/chromium-1243`，headless 全新 profile / headed 持久 profile 复用登录态），别反复试用户 Chrome CDP。详见 `apps/extension/AGENTS.md`。
 9. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
 10. **zip 分发用 bsdtar**（`C:/Windows/System32/tar.exe -a -cf`），勿用 Compress-Archive（反斜杠路径 Chrome 不认）。
 11. **extension 的 vite 锁 ^8.4.2**：vite 5.x 下 wxt download 插件 filter 失效 → 构建报 `fetch failed`。勿降级。
@@ -78,9 +89,14 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
 | `docs/api-map.md` | eleace REST + AICmd 逆向地图（导入侧依据） |
 | `docs/wasm-guide.md` | WASM 构建/API/部署 |
 | `docs/changelog.md` | 变更史（0.8.0 = monorepo 收敛） |
+| `docs/spec/agent-bridge-specification.md` | **agent 桥接设计契约**（CLI/桥/扩展/skill 的权威规格，零配对 Origin 校验） |
 | `docs/spec/` | ADS 规格 + `ea-part-structure.types.ts`（结构权威副本）+ gen-1 史料 |
 
 ## 回归基准
 
-`scripts/e2e/baselines/final-{abb,sie}.ads` 已入库。UI/CLI 产物与基准**除 exportedAt 外逐字段一致**才算过（gzip 时间戳致 ±1B 正常）。
-e2e 用法见 `scripts/AGENTS.md` 与 development.md §5-6。
+`scripts/e2e/baselines/final-{abb,sie}.ads` 已入库，但它们是 **0.8.0 期快照**；0.9.0 宏链/功能映射改动后与现产产物**不再逐字段一致**。
+**回归口径**：CLI/WASM 产物与**同版本 Node 通道现产**的 ads 比对（`node scripts/e2e/ads-compare.mjs a.ads b.ads` → IDENTICAL），
+外加 `validate valid=true errors=0` + `roundTrip=true`（gzip 时间戳致 ±1B 正常）。别拿旧基准判失败。
+
+桥接真机 e2e（`bridge-e2e` / `bridge-login-e2e` / `import-confirm-e2e` / `bridge-payload-e2e` / `mcp-smoke`）用法与前置见 `scripts/AGENTS.md`；
+**入库确定永远人工点，e2e 只走取消路径**。e2e 其余用法见 development.md §5-6。

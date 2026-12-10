@@ -1,6 +1,9 @@
-# Agent ↔ CLI ↔ eleace 桥接设计（v1.0）
+# Agent ↔ CLI ↔ eleace 桥接设计（v1.2）
 
-> 状态：**设计定稿，未实现**（2026-12-10）。对应目录 `apps/cli/`、`apps/skills/`（当前为空）。
+> 状态：**M1-M4 已实现并验收**（2026-12-10）。`apps/cli/`（edz.exe：info/probe/extract/convert/validate/bridge/import/doctor/mcp）、
+> `apps/skills/edz-eleace/`（SKILL + commands + workflows）、扩展零配对桥客户端 + 四态状态卡均落地。
+> 验收：ABB/西门子 convert 与 Node 基准除 exportedAt 逐字段一致；MCP 冒烟 10/0；零配对 headless 7/0；大载荷 24MB 往返 5/0。
+> 真机登录态断言（capabilities/login/import/readContext）需 headed 人工登录 eleace 一次（profile 持久化复用）。
 > 目标读者：实现者 + desktop agent（WorkBuddy 等）。与 `development.md` 冲突时以实测为准并回写本文。
 > 术语：NL=自然语言；MCP=Model Context Protocol（agent 调外部工具的标准接口）；ws=WebSocket；NM=Chrome Native Messaging（扩展↔本地 exe 官方通道，单消息 1MB 上限）。
 
@@ -117,10 +120,10 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 | # | 检查 | 怎么查 | ❌ 时的报告与指引 |
 |---|---|---|---|
 | D1 CLI 自身 | 版本/protocol/内嵌 mapper dist hash 与扩展侧声明一致性 | `edz info` 内部 | 版本漂移 → 指引更新哪一侧 |
-| D2 端口/serve | 发现文件 `bridge.json` 存在？端口在听？**hello+token 握手成功**（防假桥）；被别的进程占用则识别 PID | 读发现文件 + ws 试连握手 | `--fix` 可拉起 serve；他人占 port → serve 自动顺延候选段（§4.1），全占则报 PID |
+| D2 端口/serve | 发现文件 `bridge.json` 存在？端口在听？**hello 握手成功**（防假桥）；被别的进程占用则识别 PID | 读发现文件 + ws 试连握手 | `--fix` 可拉起 serve；他人占 port → serve 自动顺延候选段（§4.1），全占则报 PID |
 | D3 浏览器进程 | Chrome/Edge 是否在跑（Windows：进程枚举，只读） | 进程表 | 指引开浏览器 |
 | D4 扩展连接 | ws 握手完成？心跳新鲜（<60s）？extVersion？ | serve 会话表 | 未连 → 指引检查扩展已启用/重载扩展；已连但心跳旧 → MV3 休眠，alarms 自愈或点侧栏唤醒 |
-| D5 配对/token | 扩展是否已完成配对（长效 token 有效） | 握手记录 | 未配对 → 打印当前配对码 + 指引贴进侧栏设置 |
+| D5 扩展身份 | 握手 Origin 校验通过（chrome-extension://，零配对） | 握手记录 | 失败 → 指引重载扩展/确认扩展来源 |
 | D6 eleace 登录 | 只读 REST 探针（同 P4） | 扩展执行 | **只提醒用户登录，绝不代登录**；附登录页 URL |
 | D7 design 页 | 可见 design 标签清单 + 页面 JS 就绪（同 P5） | 扩展查 tabs+探针 | 列出已开标签；无 → 指引打开目标页 |
 | D8 能力完整 | capabilities vs 命令白名单依赖表（同 P6/§4.5）；bundle 指纹 vs 上次快照 | hello 数据+细探 | 缺失清单 + bundle 变了则明示"页面已更新，X 命令暂禁用" |
@@ -129,7 +132,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 
 **输出**：人读表格（默认）或 `--json`：`{ok, checks:[{id, name, status:"pass|fail|warn|skip", detail, remedy, fixable}], summary}`。exit 0 全过 / 1 有 fail / 5 仅先决条件类 fail（与 §4.4 语义一致）。
 
-**`--fix` 边界（硬）**：只自动修**本机自有组件**——拉起 serve（D2）、清理过期临时文件（D10）。**绝不**：代登录（D6）、替用户开/关浏览器或标签（D3/D7 只指引）、改扩展设置（D5 只打印配对码）、碰用户文件。写操作相关修复一律停在"指引"，与三级闸门一致。
+**`--fix` 边界（硬）**：只自动修**本机自有组件**——拉起 serve（D2）、清理过期临时文件（D10）。**绝不**：代登录（D6）、替用户开/关浏览器或标签（D3/D7 只指引）、改扩展设置（D5 只指引重载）、碰用户文件。写操作相关修复一律停在"指引"，与三级闸门一致。
 
 ### 3.4 转换基线与引擎路由
 
@@ -137,7 +140,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 - **产物契约唯一**：与 `scripts/e2e/baselines/` 除 exportedAt 逐字段一致 = 回归通过。诊断/报告/待补清单语义不变（FEATURE_APPROX、NAME_OVERRIDE、edzImport 留证）。
 - **agent 链一律 exe 转换**（单一路径，大文件天然覆盖）；扩展 WASM 链保留给无 CLI 场景的人类离线使用，两侧产物契约相同。
 - **无 CLI 时的大文件（人类离线场景，不留死路）**：扩展侧栏 `probe` 判定超 WASM 预算 → **不硬转**（OOM 假死是最差体验），明确提示「此文件 X MB 超浏览器上限，请用 edz CLI 转换（获取指引）或换小文件」；侧栏提供「CLI 已转好的 .ads 直接导入」入口（ads 不经 WASM 转换，只走弹窗链，大 ads 受 ③④⑤ 跳预算约束）。
-- `edz import` 内部路由：入参是 .edz → 先 convert；是 .ads → validate 后直接过桥。ads 载荷经临时 http 端点给扩展（§4.2），不走 ws 大帧。
+- `edz import` 内部路由：入参是 .edz → 先 convert；是 .ads → 直接过桥。ads 载荷两段（§4.2 实测）：CLI→桥 putPayload 走 ws 单帧（base64，帧上限 256MiB）；桥→扩展走临时 http 端点（一次性 URL，取后即焚）。
 
 **大文件全链闭环（每一跳的预算与超限处置，不留断头路）**：
 
@@ -153,7 +156,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 | 跳 | 预算/风险 | 超限处置（必须实现，不是"以后再说"） |
 |---|---|---|
 | ① edz→ads | native 解包 ≤2GB；超 2GB 的 edz | `probe` 预判 → exit 1 `input.tooLarge`，报告实际大小与上限，**不进转换** |
-| ② ads 过桥 | http 端点无 1MB 限（这正是弃 ws 大帧/NM 的原因）；磁盘余量 | doctor D10 预检；端点流式写盘，不全量驻内存 |
+| ② ads 过桥 | ws 帧上限 256MiB（putPayload base64 单帧）+ http 端点无 NM 1MB 限；内存（payload 全量驻桥内存 HashMap） | doctor D10 预检；西门子级 gzip ~15MB→base64 ~20MB 在限内；24MB 合成往返实测 5/0。超大包（>256MiB base64）需分块（当前样本未触及） |
 | ③ 扩展取 ads | service worker 内存（Chrome 无硬顶但几百 MB 级会卡）；**页面 JS 堆才是真瓶颈** | 扩展侧 `probe` 报告 ads 字节数；>50MB 走 IndexedDB 暂存分块读；弹窗构建按需流式，不整包 JSON.parse 驻页面堆 |
 | ④ 弹窗渲染 | 材料数极大时 DOM 卡顿（现有弹窗为数百材料设计） | 材料数 >2000 → 弹窗分页/虚拟列表（M2 实测 ABB 276 无虞；上限阈值实现期实测定） |
 | ⑤ 入库上传 | eleace 服务端自身的请求体上限（**未知，第三方黑盒**） | 实测探明（用递增样本试到拒绝为止，只读性质试探不算写）；探明前 `importAds` 对超限 ads 先警告；服务端拒 → 如实报错，不重试轰炸 |
@@ -172,9 +175,12 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 **端口策略（v1.1 裁决）**：
 - **不用 8765**：虽非 IANA 知名服务，但它是本地开发工具的"顺手默认值"重灾区（Home Assistant 旧版、各类 ws demo/教程/脚手架），开发机上撞车概率不低。
 - **默认 47632**：>32768 的高位注册段、无知名服务绑定、非常见教程默认值。**本机实测** Windows 临时端口范围 1024 起（`netsh int ipv4 show dynamicport tcp`），任何固定端口都可能被出站连接临时占用 → 端口"特别"只降低撞车概率，**不能消除**，必须配下面的机制。
-- **绑定失败自动让位**：serve 启动若 47632 被占 → 顺延尝试 47633…47641（10 个候选）→ 实际端口写入发现文件 `%LOCALAPPDATA%\edz\bridge.json`（`{port, pid, protocol, tokenHint}`，原子写）。全被占 → exit 1 `bridge.portExhausted`，doctor 报占用者 PID。
-- **扩展发现机制（连接状态探测的根）**：扩展不硬编码端口——侧栏设置里端口默认 47632 可改；连接失败时按候选段 47632-47641 逐个短探（每端口 ws 试连 + hello 验 token，超时 500ms），命中即锁定并记 `chrome.storage.local`。CLI 换端口后扩展最迟一轮重连周期内自动跟上新端口，无需用户手工改。
-- **身份验证防假桥**：端口可能被**别的进程**占着监听。扩展连上后必须完成 hello+token 握手才认定是 edz 桥；握手失败 → 视为未找到，继续探下一候选。doctor D2 同样以"握手成功"为准，不是"端口有人听"就算过。
+- **绑定失败自动让位**：serve 启动若 47632 被占 → 顺延尝试 47633…47641（10 个候选）→ 实际端口写入发现文件 `%LOCALAPPDATA%\edz\bridge.json`（`{port, pid, protocol}`，原子写）。全被占 → exit 1 `bridge.portExhausted`，doctor 报占用者 PID。
+- **扩展发现机制（连接状态探测的根，零配对傻瓜式）**：扩展不硬编码端口、**不需要用户贴任何配对码**——启动/唤醒自动按候选段 47632-47641 逐个短探（每端口 ws 试连 + hello，超时 500ms），命中即锁定并记 `chrome.storage.local`。CLI 换端口后扩展最迟一轮重连周期内自动跟上新端口，全程无用户操作。
+- **身份验证防假桥（Origin 校验，替代配对码）**：端口可能被**别的进程**占着监听。扩展连上后必须完成 hello 握手（protocol 匹配 + Origin 校验）才认定是 edz 桥；握手失败 → 视为未找到，继续探下一候选。doctor D2 同样以"握手成功"为准，不是"端口有人听"就算过。
+  - **extension 角色**：Origin 必须是 `chrome-extension://`（或 `moz-extension://`）。Origin 是浏览器对 ws 强制携带的真实来源头，**网页 JS 无法伪造**——恶意网站的 Origin 是 http(s)://，一律拒。这比人工贴码更安全（无码可泄露）且零操作。
+  - **cli 角色**：必须**无 Origin**（本机非浏览器进程才可发无 Origin 的 ws；浏览器页面一律带 Origin）。
+  - 入库永远人工点确定（L3 闸门）不变——即使连接被冒用，也写不进任何数据。
 
 **为什么这不算"agent 直操浏览器"**：连接方向是**扩展主动外连本地回环**（Chrome 对扩展连 localhost ws 无特殊限制，标准 Web API），不是外部进程注入浏览器。agent 始终只跟 CLI 说话，浏览器控制权没有外泄。
 **实现注意**：现 `wxt.config.ts` host_permissions 仅 `https://*.eleace.cn/*`；M2 需加 `http://127.0.0.1/*`（service worker fetch 临时 http 端点受 host 权限约束；ws 连接不受此限）。
@@ -182,16 +188,17 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 ### 4.2 协议（JSON 帧，ws text message）
 
 ```jsonc
-// 握手（扩展→CLI）；capabilities 为运行时探测结果（§4.5）
-{"type":"hello","role":"extension","extVersion":"0.2.0","protocol":1,"token":"...",
- "capabilities":{"aicmd":true,"globals":["showCurrentPage","showAiFeed","..."],"bundle":"index.94cfaf92.js"}}
+// 握手（扩展→CLI）；身份靠浏览器强制的 Origin 头（零配对，无 token 字段）
+// capabilities 由扩展连上后补发（type:"capabilities" 帧）
+{"type":"hello","role":"extension","extVersion":"0.2.0","protocol":1}
 // CLI→扩展 命令
 {"type":"cmd","id":"c1","cmd":"importAds","args":{"adsUrl":"http://127.0.0.1:.../one-shot-token"},"requireConfirm":true}
 // 扩展→CLI 结果
 {"type":"result","id":"c1","ok":true,"data":{"modalFound":true,"materialCount":276}}
 // 扩展→CLI 事件（主动上报）
 {"type":"event","event":"import.result","data":{"modalFound":true,"materialCount":276}}   // M2
-{"type":"event","event":"import.confirmed","data":{"materialCount":276,"pageId":"..."}} // M4
+{"type":"event","event":"import.confirmed","data":{"ok":true,"materialCount":276,"pageId":"..."}} // M4 入库成功
+{"type":"event","event":"import.confirmed","data":{"ok":false,"reason":"cancelled","materialCount":276,"cancelledAt":1796879682758}} // M4 用户点取消
 {"type":"event","event":"login.changed","data":{"ok":false}}
 {"type":"event","event":"tab.visible","data":{"url":"https://www.eleace.cn/design/..."}}
 // 心跳
@@ -199,9 +206,10 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 ```
 
 - `id` 关联请求/响应；超时默认 30s。
-- **大载荷**：>1MB 的 args（adsJson）不走 ws 分片——CLI 起临时 http 端点（127.0.0.1，一次性 token URL），帧里只传 URL，扩展 fetch 取，**取后即焚**。
+- **大载荷（实测两段）**：CLI→桥 `putPayload` 把 ads gzip base64 作**单条 ws 文本帧**上传（`ws_config()` 帧上限放宽到 256MiB，默认 16MiB 会拒西门子级 ~20MB；serve 接收侧与 cli 发送侧同配），桥存内存 HashMap 回一次性 token URL；桥→扩展 `importAds` 帧里只传 URL，扩展 fetch 临时 http 端点（同端口 `/payload/<token>`）取，**取后即焚**。`serve_payload` 写完半关写侧（FIN）+ drain 到 EOF，防大响应体被 RST 截断。
 - **命令白名单（M2）**：`getStatus`、`importAds`（开弹窗）。`readContext`（REST 只读）M4 进。**AICmd 其余写入命令不开放**，逐条评审后加（每条过 §6 确认策略）。转换不在白名单——它在 exe 本地完成（§3.4），桥只传产物与控制。
-- 事件面：M2 只回 `import.result`（弹窗开成功/失败+材料数）；`import.confirmed`（入库数，需页面监听确定按钮）M4。
+- 事件面：M2 只回 `import.result`（弹窗开成功/失败+材料数）；`import.confirmed` M4 —— MAIN world 观察器跟踪弹窗按钮，`reason` 取值 `cancelled`（用户点取消）/ `modalClosed`（弹窗自行消失且此前已点确定）；成功入库时 `ok:true` + 入库数。**agent 收到 `cancelled` 如实转告，绝不重发导入**。
+  - 实现注意（实测踩坑）：Ant Design 两汉字按钮文案带空格（「确 定」「取 消」），匹配前必须 `textContent.replace(/\s+/g,'')`；观察器必须**分别**记录 `clicked` 与 `cancelled` 两个标志，否则「点取消」被当成「什么都没发生」而永不上报。
 
 ### 4.3 连接生命周期
 
@@ -212,11 +220,11 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
   | 态 | 判定 | 侧栏显示 + 动作 |
   |---|---|---|
   | `disconnected` | 候选段全探失败 | 灰「CLI 未连接」+「如何启动」指引（不影响离线转换） |
-  | `handshaking` | ws 通但 hello/token 未完成 | 黄「配对中」；token 错 → 红「配对失效」+ 引导重贴配对码 |
+  | `handshaking` | ws 通但 hello 未完成 | 黄「连接中」；握手失败 → 继续探下一候选端口 |
   | `connected` | 握手完成 + 心跳新鲜 | 绿「CLI 已连接 v{extVersion}」+ 实际端口号 |
   | `stale` | 心跳 >60s 未回 | 黄「连接疑似断开」→ 主动 ping 一次，失败即转 disconnected 重探 |
   状态变化写 `chrome.storage.local` 供侧栏/doctor 读取；MV3 worker 被 alarms 唤醒时先刷新状态再干活。
-- **配对**：首次 `edz bridge serve` 打印 6 位配对码 → 用户贴进扩展侧栏设置 → 换长效 token 存 `chrome.storage.local`；此后握手带 token。只绑 127.0.0.1，拒绝无 token/错 token 连接（本机恶意进程也可连回环，配对码成本一次性且极低）。
+- **零配对（v1.2 裁决，傻瓜式）**：没有任何配对码/token 交换。扩展启动即自动扫候选段，hello 握手（Origin 校验 + protocol 匹配）通过即连。身份安全靠浏览器强制的 Origin 头（§4.1）：extension 必须 chrome-extension://，cli 必须无 Origin；恶意网页无法伪造 Origin，连不进来。只绑 127.0.0.1，不开放局域网。入库永远人工点确定（L3）是最后一道闸。
 - **崩溃恢复**：serve 崩溃 → agent 下次 bridge status 发现不可达 → 重新拉起；扩展自动重连。无守护进程。
 
 ### 4.4 先决条件链（每层可检、失败可指引，M2 起强制）
@@ -303,7 +311,10 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
    - L2 开弹窗（importAds）：agent 可发起，但**只开弹窗不入库**。
    - L3 入库/删除/覆盖：页面弹窗内**用户人工点确定**；CLI/agent 永远不模拟点击。未来任何 L3 自动化需用户逐次显式授权且默认关闭。
 2. **凭据零经手**：CLI/skill/agent 不接触 eleace cookie/密码；登录态只在用户浏览器。
-3. **本地回环**：桥只绑 127.0.0.1 + token 握手；不开放局域网。
+   **实测补充（M4）**：只读端点自身的响应体也可能夹带凭据 —— `query-login-info` 的 data 里带 `token` 明文。
+   `readContext` 返回前必须递归剔除凭据键（`token/authorization/accessToken/refreshToken/jwt/password/secret/sessionToken`，大小写不敏感），
+   否则「只读白名单」会把凭据顺着桥送到 agent。真机断言：返回 22 个业务键，凭据键 0 个。
+3. **本地回环**：桥只绑 127.0.0.1 + Origin 校验握手（零配对）；不开放局域网。
 4. **审计**：CLI 记录每条 cmd/result/confirm 到本地日志（时间/命令/结果，不含 ads 全文）；agent 汇报须引用真实结果。
 5. **自然语言≠绕过确认**：NL 只是意图入口，落到 L2/L3 仍走同一闸门。
 
@@ -314,9 +325,9 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 | 期 | 交付 | 验收 |
 |---|---|---|
 | **M1 单 exe 转换** | `edz probe/extract/convert/validate/info --json`（Rust + 内嵌 QuickJS mapper dist）+ 独立 crate | ABB/西门子产物与 baselines 逐字段一致（除 exportedAt）；超 WASM 预算样本 native 跑通；exe 无外部依赖（无 Node/无安装器） |
-| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 配对码 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5）+ **`edz doctor`（§3.3，D1-D10）** | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致；**doctor 对断桥/未配对/未登录/无 design 页各场景给出正确 ❌+remedy，`--fix` 只动 serve/临时文件**；**端口被占时 serve 自动顺延+扩展自动发现新端口（人为占 47632 实测）；假桥（他进程占端口）被握手拒绝** |
+| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 零配对自动发现 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5）+ **`edz doctor`（§3.3，D1-D10）** | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；伪造 Origin（网页来源）被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致；**doctor 对断桥/扩展未连/未登录/无 design 页各场景给出正确 ❌+remedy，`--fix` 只动 serve/临时文件**；**端口被占时 serve 自动顺延+扩展自动发现新端口（人为占 47632 实测）；假桥（他进程占端口）被握手拒绝；全程零用户配对操作** |
 | **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，人话「转换并导入」全链走通（入库人工点） |
-| **M4 事件与上下文** | `import.confirmed` 事件 + `readContext` 白名单 | agent 能汇报「已入库 N 个」；能答「私库有哪些页/符号库」 |
+| **M4 事件与上下文** | `import.confirmed` 事件 + `readContext` 白名单 | agent 能汇报「已入库 N 个」；能答「私库有哪些页/符号库」。**实测**：readContext 真机 4 个符号库 + loginInfo org 正确 + 凭据键 0 个；`import.confirmed` 取消路径实测 6/0（观察器 arm → 弹窗在 DOM → 真实点击取消 → 弹窗消失 → 事件 `ok:false reason:cancelled`）。成功入库路径属不可逆写，按 L3 不做自动化触发（代码已评审） |
 | **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链人话驱动 |
 
 每期独立可用、向后兼容；M1 不依赖桥，M2 不依赖 skill，扩展离线功能全程不受影响。
