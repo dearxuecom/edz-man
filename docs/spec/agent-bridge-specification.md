@@ -46,7 +46,7 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 | F2 | 登录态（cookie/session）在**用户浏览器**里 | exe 自己发 HTTP 做不到，也不该拿用户凭据 |
 | F3 | 往页面注入代码的合法机制只有**浏览器扩展** | 扩展这一跳不可省 |
 | F4 | 转换是纯计算，不需登录态/页面；**WASM 有 512MB/3072MB 内存顶，大文件必须 native** | 转换放本地 exe（native 档 2GB），扩展 WASM 只作离线兜底 |
-| F5 | desktop agent 能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有本地中间人。**解法就是桥**：CLI `bridge serve` 监听 127.0.0.1:8765，扩展 service worker 作为 ws **客户端主动外连**（扩展连本地回环是 Chrome 允许的标准能力，无需 NM/注册表/调试端口）；agent↔CLI 走 shell/MCP。两段接起来 = agent↔扩展全链双向（§4） |
+| F5 | desktop agent 能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有本地中间人。**解法就是桥**：CLI `bridge serve` 监听 127.0.0.1（默认 47632，§4.1），扩展 service worker 作为 ws **客户端主动外连**（扩展连本地回环是 Chrome 允许的标准能力，无需 NM/注册表/调试端口）；agent↔CLI 走 shell/MCP。两段接起来 = agent↔扩展全链双向（§4） |
 | F6 | 入库是**不可逆写操作** | 最终确认必须是人，任何自动化不得替代 |
 | F7 | ADS 包可达 10MB+ | 扩展↔exe 通道必须能过大载荷 → NM 1MB 上限不够，用本地 ws + 临时 http 端点 |
 | F8 | eleace 是**无契约保证的第三方页面**：AICmd/全局随 bundle 更新可能变（api-map 只是 2026-12-05 快照）；登录态会过期 | 能力**运行时探测**（§4.5）；先决条件**每次写链前检查**（§4.4） |
@@ -83,7 +83,7 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 | 路径 | CLI 内部一律 `std::path`，禁手写 `\`/`/` 拼接；edz/ads 路径参数接受两分隔符（Windows）；临时 http 端点落盘文件用系统 temp 目录 API |
 | 拉起 serve | Windows：`scripts\bridge.bat`；macOS/Linux：`scripts/bridge.sh`；agent 拉起方式三平台同（后台进程 + `--json`） |
 | macOS 签名 | 未签名二进制有 Gatekeeper quarantine：分发说明写明 `xattr -d com.apple.quarantine edz` 或右键打开；正式分发再上签名+公证（本期不做） |
-| 回环端口 | 127.0.0.1:8765 三平台一致；Linux 无防火墙弹窗，Windows 首次监听可能弹防火墙授权（仅回环通常不弹，文档备注） |
+| 回环端口 | 127.0.0.1 默认 47632（候选段 47632-47641，§4.1）跨平台一致；Linux 无防火墙弹窗，Windows 首次监听可能弹防火墙授权（仅回环通常不弹，文档备注） |
 | CI 验收 | 本期 Windows 单平台验收；mac/Linux 解锁时再加 CI matrix（各平台 ABB 产物与 baselines 一致才发版） |
 
 **平台差异只允许出现在**：构建/分发/拉起脚本层。命令面、协议、产物契约、安全模型跨平台**完全一致**，skill 一份通吃（后置零重写）。
@@ -98,7 +98,7 @@ edz validate <file.ads>               # ADS 结构校验，内嵌 zod schema（M
 edz info                              # 版本/能力/protocol（agent 自检，M1）
 edz doctor [--json] [--fix]           # 环境体检：全链逐层检查+诊断+可修项自动修（M2，§3.3）
 edz import <file.edz|file.ads> [--wait]  # 编排：必要时 convert → 桥发 importAds → 等弹窗结果（M2）
-edz bridge serve [--port 8765]        # 起桥接服务（常驻，M2，§4）
+edz bridge serve [--port 47632]       # 起桥接服务（常驻，M2；占用自动顺延，§4.1）
 edz bridge status                     # P2-P6 全快照（M2，§4.4）
 edz bridge send <command> [--args JSON] [--wait]  # 向扩展发命令（调试/脚本用，M2）
 edz mcp                               # stdio MCP server，命令面暴露为 tools（M3）
@@ -117,7 +117,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 | # | 检查 | 怎么查 | ❌ 时的报告与指引 |
 |---|---|---|---|
 | D1 CLI 自身 | 版本/protocol/内嵌 mapper dist hash 与扩展侧声明一致性 | `edz info` 内部 | 版本漂移 → 指引更新哪一侧 |
-| D2 端口/serve | 8765 是否监听；被**别的进程**占用则识别 | TCP 探测 + 占用者 PID | `--fix` 可拉起 serve；他人占 port → 建议 `--port` 换端口 |
+| D2 端口/serve | 发现文件 `bridge.json` 存在？端口在听？**hello+token 握手成功**（防假桥）；被别的进程占用则识别 PID | 读发现文件 + ws 试连握手 | `--fix` 可拉起 serve；他人占 port → serve 自动顺延候选段（§4.1），全占则报 PID |
 | D3 浏览器进程 | Chrome/Edge 是否在跑（Windows：进程枚举，只读） | 进程表 | 指引开浏览器 |
 | D4 扩展连接 | ws 握手完成？心跳新鲜（<60s）？extVersion？ | serve 会话表 | 未连 → 指引检查扩展已启用/重载扩展；已连但心跳旧 → MV3 休眠，alarms 自愈或点侧栏唤醒 |
 | D5 配对/token | 扩展是否已完成配对（长效 token 有效） | 握手记录 | 未配对 → 打印当前配对码 + 指引贴进侧栏设置 |
@@ -167,7 +167,14 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 
 ### 4.1 传输：本地 WebSocket
 
-CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker 连接。理由：ADS 载荷 10MB+ 超 NM 1MB 上限；ws 双向天然、支持多客户端（未来 EPLAN 适配器同接）、免注册表。NM 与混合方案不取（分片复杂度/注册表安装/生命周期绑扩展）。
+CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见下），扩展 background/service worker 连接。理由：ADS 载荷 10MB+ 超 NM 1MB 上限；ws 双向天然、支持多客户端（未来 EPLAN 适配器同接）、免注册表。NM 与混合方案不取（分片复杂度/注册表安装/生命周期绑扩展）。
+
+**端口策略（v1.1 裁决）**：
+- **不用 8765**：虽非 IANA 知名服务，但它是本地开发工具的"顺手默认值"重灾区（Home Assistant 旧版、各类 ws demo/教程/脚手架），开发机上撞车概率不低。
+- **默认 47632**：>32768 的高位注册段、无知名服务绑定、非常见教程默认值。**本机实测** Windows 临时端口范围 1024 起（`netsh int ipv4 show dynamicport tcp`），任何固定端口都可能被出站连接临时占用 → 端口"特别"只降低撞车概率，**不能消除**，必须配下面的机制。
+- **绑定失败自动让位**：serve 启动若 47632 被占 → 顺延尝试 47633…47641（10 个候选）→ 实际端口写入发现文件 `%LOCALAPPDATA%\edz\bridge.json`（`{port, pid, protocol, tokenHint}`，原子写）。全被占 → exit 1 `bridge.portExhausted`，doctor 报占用者 PID。
+- **扩展发现机制（连接状态探测的根）**：扩展不硬编码端口——侧栏设置里端口默认 47632 可改；连接失败时按候选段 47632-47641 逐个短探（每端口 ws 试连 + hello 验 token，超时 500ms），命中即锁定并记 `chrome.storage.local`。CLI 换端口后扩展最迟一轮重连周期内自动跟上新端口，无需用户手工改。
+- **身份验证防假桥**：端口可能被**别的进程**占着监听。扩展连上后必须完成 hello+token 握手才认定是 edz 桥；握手失败 → 视为未找到，继续探下一候选。doctor D2 同样以"握手成功"为准，不是"端口有人听"就算过。
 
 **为什么这不算"agent 直操浏览器"**：连接方向是**扩展主动外连本地回环**（Chrome 对扩展连 localhost ws 无特殊限制，标准 Web API），不是外部进程注入浏览器。agent 始终只跟 CLI 说话，浏览器控制权没有外泄。
 **实现注意**：现 `wxt.config.ts` host_permissions 仅 `https://*.eleace.cn/*`；M2 需加 `http://127.0.0.1/*`（service worker fetch 临时 http 端点受 host 权限约束；ws 连接不受此限）。
@@ -200,7 +207,15 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 
 - **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → 起 `edz bridge serve` 后台进程）；或用户双击 `scripts\bridge.bat`（macOS/Linux：`scripts/bridge.sh`）。不做开机自启、不做系统服务。
 - 扩展 background 启动即试连，指数退避重连（1s→30s 封顶）；MV3 worker 休眠用 `chrome.alarms` 周期唤醒保活。
-- CLI 未起 → 扩展静默重试，侧栏显示「CLI 未连接」，离线转换不受影响（**桥接是增量不是前置**）。
+- CLI 未起 → 扩展静默重试，离线转换不受影响（**桥接是增量不是前置**）。
+- **扩展侧连接状态探测（侧栏常显状态灯，四态）**：
+  | 态 | 判定 | 侧栏显示 + 动作 |
+  |---|---|---|
+  | `disconnected` | 候选段全探失败 | 灰「CLI 未连接」+「如何启动」指引（不影响离线转换） |
+  | `handshaking` | ws 通但 hello/token 未完成 | 黄「配对中」；token 错 → 红「配对失效」+ 引导重贴配对码 |
+  | `connected` | 握手完成 + 心跳新鲜 | 绿「CLI 已连接 v{extVersion}」+ 实际端口号 |
+  | `stale` | 心跳 >60s 未回 | 黄「连接疑似断开」→ 主动 ping 一次，失败即转 disconnected 重探 |
+  状态变化写 `chrome.storage.local` 供侧栏/doctor 读取；MV3 worker 被 alarms 唤醒时先刷新状态再干活。
 - **配对**：首次 `edz bridge serve` 打印 6 位配对码 → 用户贴进扩展侧栏设置 → 换长效 token 存 `chrome.storage.local`；此后握手带 token。只绑 127.0.0.1，拒绝无 token/错 token 连接（本机恶意进程也可连回环，配对码成本一次性且极低）。
 - **崩溃恢复**：serve 崩溃 → agent 下次 bridge status 发现不可达 → 重新拉起；扩展自动重连。无守护进程。
 
@@ -299,7 +314,7 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 | 期 | 交付 | 验收 |
 |---|---|---|
 | **M1 单 exe 转换** | `edz probe/extract/convert/validate/info --json`（Rust + 内嵌 QuickJS mapper dist）+ 独立 crate | ABB/西门子产物与 baselines 逐字段一致（除 exportedAt）；超 WASM 预算样本 native 跑通；exe 无外部依赖（无 Node/无安装器） |
-| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 配对码 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5）+ **`edz doctor`（§3.3，D1-D10）** | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致；**doctor 对断桥/未配对/未登录/无 design 页各场景给出正确 ❌+remedy，`--fix` 只动 serve/临时文件** |
+| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 配对码 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5）+ **`edz doctor`（§3.3，D1-D10）** | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致；**doctor 对断桥/未配对/未登录/无 design 页各场景给出正确 ❌+remedy，`--fix` 只动 serve/临时文件**；**端口被占时 serve 自动顺延+扩展自动发现新端口（人为占 47632 实测）；假桥（他进程占端口）被握手拒绝** |
 | **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，人话「转换并导入」全链走通（入库人工点） |
 | **M4 事件与上下文** | `import.confirmed` 事件 + `readContext` 白名单 | agent 能汇报「已入库 N 个」；能答「私库有哪些页/符号库」 |
 | **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链人话驱动 |
