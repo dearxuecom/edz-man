@@ -1,0 +1,16 @@
+[package]
+name = "edz-cli"
+version = "0.1.0"
+edition = "2021"
+description = "edz — EDZ→ADS 单文件 CLI（agent 桥接架构 apps/cli，见 docs/spec/agent-bridge-specification.md）"
+
+[[bin]]
+name = "edz"
+path = "src/main.rs"
+
+[dependencies]
+# 引擎复用：关掉 server feature，不背 tokio/axum 依赖树（M1 纯一次性命令）
+edz-worker = { path = "../../crates/edz-worker", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"

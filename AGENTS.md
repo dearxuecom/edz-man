@@ -57,15 +57,16 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
 ## 硬规矩（违反必出错）
 
 1. **临时文件只进仓内 `.scratch/`**（gitignored）。不落 C 盘、不落系统 TEMP。
-2. **删除后必须复核回收站**：本机 rm 可能被 safe-delete shim 转进回收站，exit 0 ≠ 磁盘释放。批量删除后审计 `D:\$Recycle.Bin` 的 `$I` 元数据 → 确认全是自己的产物 → `Clear-RecycleBin -DriveLetter D -Force` → du 复核 ~0。
-3. **D 盘常年紧张**：cargo 全量编译前查余量（>5GB）；链接报 LNK1102/1180 = 内存/磁盘不足，用 `CARGO_INCREMENTAL=0` + `-j 2` 重试，先清 stale target。
-4. **cargo test 防假绿**：样本缺失时集成测试静默跳过。验收必看 `SAMPLES DIR =` 行 + 耗时非 0（真跑 ~170s）。可用 `EDZ_SAMPLES_DIR` 显式指定。
-5. **vendor 只读**：修 bug 优先在 `edz-worker/src/extractor.rs` 适配层或 mapper 侧；确需改引擎 → 改 vendor 副本并记 changelog diff。
-6. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。
-7. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。
-8. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
-9. **zip 分发用 bsdtar**（`C:/Windows/System32/tar.exe -a -cf`），勿用 Compress-Archive（反斜杠路径 Chrome 不认）。
-10. **extension 的 vite 锁 ^8.4.2**：vite 5.x 下 wxt download 插件 filter 失效 → 构建报 `fetch failed`。勿降级。
+2. **中间产物任务收尾必须真删（铁律，2026-12-10 用户明令）**：probe/extract 中间 JSON、一次性脚本、日志、临时 ads 副本等中间垃圾，任务结束时**硬删（rm），不进回收站、不留仓**。唯一例外：**加速用构建缓存**（`target/`、`node_modules/`、wasm pkg）可保留。用户自己的文件不适用本条（仍走警告+确认+备份）。
+3. **删除后必须复核回收站**：本机 rm 可能被 safe-delete shim 转进回收站，exit 0 ≠ 磁盘释放。批量删除后审计 `D:\$Recycle.Bin` 的 `$I` 元数据 → 确认全是自己的产物 → `Clear-RecycleBin -DriveLetter D -Force` → du 复核 ~0。
+4. **D 盘常年紧张**：cargo 全量编译前查余量（>5GB）；链接报 LNK1102/1180 = 内存/磁盘不足，用 `CARGO_INCREMENTAL=0` + `-j 2` 重试，先清 stale target。
+5. **cargo test 防假绿**：样本缺失时集成测试静默跳过。验收必看 `SAMPLES DIR =` 行 + 耗时非 0（真跑 ~170s）。可用 `EDZ_SAMPLES_DIR` 显式指定。
+6. **vendor 只读**：修 bug 优先在 `edz-worker/src/extractor.rs` 适配层或 mapper 侧；确需改引擎 → 改 vendor 副本并记 changelog diff。
+7. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。
+8. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。
+9. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
+10. **zip 分发用 bsdtar**（`C:/Windows/System32/tar.exe -a -cf`），勿用 Compress-Archive（反斜杠路径 Chrome 不认）。
+11. **extension 的 vite 锁 ^8.4.2**：vite 5.x 下 wxt download 插件 filter 失效 → 构建报 `fetch failed`。勿降级。
 
 ## 文档索引
 

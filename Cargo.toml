@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/edz-worker", "apps/cli"]
+
+# vendor 六 crate 经 path 依赖自动入 workspace，无需显式列出。
+# 共享 target/ 与锁文件：edz-worker 与 edz CLI 复用同一份编译缓存。
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
