@@ -98,7 +98,10 @@ edz probe <file.edz>                  # 容器/部件数/预算判定（M1）
 edz extract <file.edz> -o inter.json  # Rust 提取中间模型（M1）
 edz convert <file.edz> [-o out.ads]   # 完整转换，内嵌 mapper（M1 核心）
 edz validate <file.ads>               # ADS 结构校验，内嵌 zod schema（M1）
-edz info                              # 版本/能力/protocol（agent 自检，M1）
+edz info                              # 版本/能力/protocol + mapper/skill 指纹（agent 自检，M1）
+edz skills list                       # 内嵌 agent 指令清单 + bundle 指纹（薄壳化，§5.1）
+edz skills get <core|commands|workflows> [--full] [--raw]  # 现吐与 exe 同版本的指令正文
+edz skills install [--dir D] [--force]  # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）
 edz doctor [--json] [--fix]           # 环境体检：全链逐层检查+诊断+可修项自动修（M2，§3.3）
 edz import <file.edz|file.ads> [--wait]  # 编排：必要时 convert → 桥发 importAds → 等弹窗结果（M2）
 edz bridge serve [--daemon] [--port 47632]  # 起桥接服务（--daemon 后台守护无窗口；占用自动顺延，§4.1）
@@ -111,6 +114,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 - 所有命令支持 `--json`：`{ok, data, error:{code,message}}`。
 - 退出码：0 成功 / 1 业务失败（校验不过等）/ 2 用法错 / 3 桥接不可达 / 4 用户拒绝确认 / 5 先决条件不满足（`error.code` 细分，§4.4）。
 - **MCP 是 agent 首选接入**：任何 MCP 宿主配一条即接入；不支持 MCP 的宿主走 skill + shell `--json`。skill 与 MCP 并存：MCP 给结构化工具面，skill 给工作流知识+安全规矩（薄纯文本层）。
+- **stdout JSON 的唯一例外**：`skills get --raw` 直出 markdown（给人读/存文件），与 `doctor` 缺省人读表格同一惯例。要机器解析就别加 `--raw`。
 
 ### 3.3 doctor（环境体检，M2）
 
@@ -285,11 +289,30 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 
 ## 5. apps/skills 规格
 
-### 5.1 形态
+### 5.1 形态：**薄壳 + exe 自吐正文**（2026-12-10 用户裁决）
 
-- 目录即 skill 包：`apps/skills/edz-eleace/`（首个），内含 `SKILL.md`（frontmatter: name/description/触发词）+ `references/`（命令面速查、错误码表、工作流示例）。
-- 兼容 WorkBuddy skill 目录约定（`~/.workbuddy/skills/` 或项目 `.workbuddy/skills/`），亦兼容 Claude 式 SKILL.md 生态。**纯文本 + 少量示例，无二进制**。
-- 分发：zip / git 子目录复制 / 未来 marketplace。版本与 `edz info` 的 protocol 版本对齐。
+**问题**：skill 文本与 exe 分头分发 → 改了命令面忘同步 skill，agent 照旧文档发旧命令（版本漂移）。
+**解法**：正文内嵌进 exe，分发出去的 SKILL.md 只是**发现用薄壳（discovery stub）**。
+
+```
+apps/skills/edz-eleace/**                      ← 唯一真源（人手改这里）
+   │ node scripts/build-skill-embed.mjs [--check]
+   ├─→ apps/cli/embed/skills/*.md + skills.sha256   ← include_str!；`edz skills get` 现吐
+   └─→ apps/skills/dist/edz-eleace/SKILL.md         ← 分发薄壳；`edz skills install` 装它
+```
+
+- **真源**：`SKILL.md`（frontmatter: name/description/触发词）+ `references/`（命令面速查、错误码表、工作流示例）。
+- **内嵌**：`skills.rs` 只 `include_str!`，**不复制任何指令文本**（与 embed.rs 对 mapper 同一规矩）。
+  归一化只做两件事：CRLF→LF（Windows git autocrlf 会误报漂移）、剥 frontmatter（宿主发现用，薄壳已抄一份）。
+- **薄壳必含**：① frontmatter **抄真源**（触发词是宿主发现技能的唯一依据）；② 指向 `edz skills get core` 的引导；
+  ③ **内联 §0 硬规矩**——宿主可能先动手再读文档，安全底线必须在发现阶段就在场，不能等 agent 去 get。
+- **指纹**：`skills.sha256` 的 `bundle` 行（整包 sha256）由 `edz info` 回显 → agent 可判指令是否更新过。
+- **install 边界（硬）**：只写 `<skills 根>/edz-eleace/SKILL.md` **一个文件**；已存在且内容不同 → 需 `--force`；
+  **绝不删除任何东西**（同目录用户文件实测不受影响）。不依赖仓库/网络，解压 exe 即可装。
+- 兼容 WorkBuddy skill 目录约定（`~/.workbuddy/skills/` 或项目 `.workbuddy/skills/`），亦兼容 Claude 式 SKILL.md 生态。**纯文本，无二进制**。
+- 分发双轨（已批准，薄壳化之后做）：zip 给无 Node 的工程师 / npm 平台子包给 agent 玩家，**同一个 exe**。
+- **维护纪律**：改命令面 → 改真源 + 改 CLI + 改本规格 → **跑同步脚本** → 重编 → `skills-smoke`（24 pass）验逐字同源。
+  只改真源不跑脚本 = exe 吐旧正文；只重编不跑脚本 = 内嵌仍旧快照。**两步都要做。**
 
 ### 5.2 SKILL.md 必含内容
 

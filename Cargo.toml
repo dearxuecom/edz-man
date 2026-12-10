@@ -9,3 +9,30 @@ members = ["crates/edz-worker", "apps/cli"]
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# 磁盘止血（2026-12-10 用户明令：D 盘常年紧张，反复被编译缓存吃满）。
+# 实测 openecraft-core 单份 debug rlib **1.4GB**，四份副本就吃 4.3GB。
+# 主因是 debuginfo；vendor 引擎只读不改（根 AGENTS.md 铁律 6），不需要断点调试。
+#
+# ⚠️ 不能用 `[profile.dev.package."*"]`：vendor 六 crate 经 path 依赖**已是 workspace 成员**，
+#    `"*"` 只覆盖非成员的外部依赖，对它们无效（实测体积不降）。必须逐个指名。
+# 本仓自己的 edz-worker / edz-cli 不在此列，保留完整调试信息。
+[profile.dev.package.openecraft-base]
+debug = false
+[profile.dev.package.openecraft-core]
+debug = false
+[profile.dev.package.openecraft-edz]
+debug = false
+[profile.dev.package.openecraft-i18n]
+debug = false
+[profile.dev.package.openecraft-parts]
+debug = false
+[profile.dev.package.openecraft-query]
+debug = false
+
+# 外部依赖（tokio/serde/rquickjs-sys 等）同样不留 debuginfo。
+[profile.dev.package."*"]
+debug = false
+
+# 缓存回收：cargo 按「feature 组合 × 产物类型」各存一份 build 副本且永不自动清旧的。
+# 切档/跑测试会攒副本 → 用 `node scripts/clean-build-cache.mjs [--dry-run]` 回收（每种类型留最新一份）。

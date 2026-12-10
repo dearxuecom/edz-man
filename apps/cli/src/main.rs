@@ -13,6 +13,7 @@ use edz_worker::limits::ResourceLimits;
 use serde_json::json;
 
 mod embed;
+mod skills;
 #[cfg(feature = "bridge")]
 mod bridge;
 #[cfg(feature = "bridge")]
@@ -30,6 +31,7 @@ fn main() -> ExitCode {
         "extract" => cmd_file_op(&args, Op::Extract),
         "convert" => cmd_convert(&args),
         "validate" => cmd_validate(&args),
+        "skills" => cmd_skills(&args),
         #[cfg(feature = "bridge")]
         "bridge" => cmd_bridge(&args),
         #[cfg(feature = "bridge")]
@@ -56,6 +58,7 @@ edz <command> [args]
   convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark]
                                 完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
+  skills list|get|install       内嵌 agent 指令（get <core|commands|workflows> [--full] [--raw]）
   bridge serve [--daemon]       桥接服务（--daemon 后台守护无窗口；缺省前台）
   bridge status|send|stop       快照/发命令/停自家 serve（M2）
   import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
@@ -89,11 +92,18 @@ fn cmd_info() -> ExitCode {
         "engine": {
             "edzWorker": edz_worker::get_version(),
         },
-        "commands": ["info", "probe", "extract", "convert", "validate", "bridge", "import", "doctor", "mcp"],
+        "commands": ["info", "probe", "extract", "convert", "validate", "skills", "bridge", "import", "doctor", "mcp"],
         "bridgeSubcommands": ["serve", "serve --daemon", "status", "send", "stop"],
+        "skillsSubcommands": ["list", "get <core|commands|workflows> [--full] [--raw]", "install [--dir <目录>] [--force]"],
         "mapper": {
             "embedded": true,
             "sha256": embed::MAPPER_SHA.lines().next().unwrap_or("").split(' ').next().unwrap_or(""),
+        },
+        "skills": {
+            "embedded": true,
+            "bundle": skills::bundle(),
+            "docs": skills::names(),
+            "note": "agent 指令与 exe 同版本：edz skills get core",
         },
         "limits": {
             "native": {
@@ -295,6 +305,78 @@ fn cmd_import(args: &[String]) -> ExitCode {
         return ExitCode::from(exit);
     }
     ok(json!({"import": res["data"], "reminder": "弹窗已开：请去浏览器勾选并人工点确定（入库永远人工）"}))
+}
+
+/// skills — 内嵌 agent 指令的读取与安装（薄壳化，设计规格 §5.1）。
+/// stdout 契约不变：缺省 JSON；`get --raw` 是唯一例外（人读 markdown，与 doctor
+/// 缺省人读表格同一惯例），要机器解析就别加 --raw。
+fn cmd_skills(args: &[String]) -> ExitCode {
+    let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");
+    match sub {
+        "list" => ok(skills::list_json()),
+        "get" => {
+            let mut name: Option<&str> = None;
+            let mut raw = false;
+            let mut full = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--raw" => raw = true,
+                    "--full" => full = true,
+                    a if a.starts_with('-') => {
+                        return fail(2, "usage.unknownFlag", &format!("未知参数: {a}"));
+                    }
+                    a => {
+                        if name.is_some() {
+                            return fail(2, "usage.extraArg", &format!("多余参数: {a}"));
+                        }
+                        name = Some(a);
+                    }
+                }
+                i += 1;
+            }
+            let name = name.unwrap_or("core");
+            match skills::get_json(name, full) {
+                Some(v) => {
+                    if raw {
+                        println!("{}", v["content"].as_str().unwrap_or(""));
+                        ExitCode::SUCCESS
+                    } else {
+                        ok(v)
+                    }
+                }
+                None => fail(
+                    2,
+                    "skills.unknownName",
+                    &format!("未知文档: {name}（可选 {}）", skills::names().join("|")),
+                ),
+            }
+        }
+        "install" => {
+            let mut dir: Option<String> = None;
+            let mut force = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--dir" => {
+                        i += 1;
+                        match args.get(i) {
+                            Some(d) => dir = Some(d.clone()),
+                            None => return fail(2, "usage.missingValue", "--dir 需要目录路径"),
+                        }
+                    }
+                    "--force" => force = true,
+                    a => return fail(2, "usage.unknownFlag", &format!("未知参数: {a}")),
+                }
+                i += 1;
+            }
+            match skills::install(dir.as_deref(), force) {
+                Ok(v) => ok(v),
+                Err(e) => fail(1, "skills.installFailed", &e),
+            }
+        }
+        _ => fail(2, "usage.unknownCommand", "skills list|get <core|commands|workflows> [--full] [--raw]|install [--dir D] [--force]"),
+    }
 }
 
 fn cmd_convert(args: &[String]) -> ExitCode {

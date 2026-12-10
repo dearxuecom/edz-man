@@ -12,9 +12,15 @@
 | `edz extract <file.edz> [-o out.json]` | 完整提取中间模型（native 档 2GB） | `parts, assets, expandedBytes` |
 | `edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--no-remark]` | 完整转换（内嵌 QuickJS mapper，与扩展同源 dist） | `output, adsBytes, materials, validation, diagnostics, report` |
 | `edz validate <file.ads>` | ADS 结构校验（内嵌同源 zod schema） | `validation:{valid, errors, warnings}` |
+| `edz skills list` | 内嵌 agent 指令清单 + bundle 指纹 | `docs:[{name,title,bytes}], bundle` |
+| `edz skills get <core\|commands\|workflows> [--full] [--raw]` | 现吐与 exe 同版本的指令正文（缺省 core） | `name, content, bundle, bytes, others` |
+| `edz skills install [--dir D] [--force]` | 装分发薄壳到宿主 skills 目录 | `installed, path, overwritten` |
 
 - convert 校验不过：产物仍落盘供诊断，但 exit 1 `validation.failed`（与 mapper 语义一致，交调用方裁决）。
 - probe 预判超 native 2GB → 不硬转，报 `input.tooLarge`。
+- **`skills get --raw` 是 stdout JSON 契约的唯一例外**（直出 markdown 给人读）；要机器解析就别加 `--raw`。
+- `skills install` 只写 `<skills 根>/edz-eleace/SKILL.md` 一个文件；已存在且内容不同 → exit 1 `skills.installFailed`，需 `--force`。**绝不删除任何东西**。
+- `skills get` 未知名字 → exit 2 `skills.unknownName`（消息里列出可选名）。
 
 ## 桥命令（M2）
 
@@ -25,7 +31,8 @@
 | `edz bridge send <cmd> [--args JSON] [--wait]` | 向扩展发命令。白名单：`getStatus / importAds / readContext` |
 | `edz import <file.edz\|.ads> [--wait]` | 编排：convert（若 edz）→ 临时 http 端点 → importAds 开弹窗 |
 | `edz doctor [--json] [--fix]` | D1-D10 全链体检。`--fix` 只修 serve/临时文件 |
-| `edz mcp` | stdio MCP server（tools 见 SKILL.md §6） |
+| `edz mcp` | stdio MCP server（10 tools，含 `edz_skills`；见 core §6） |
+| `edz bridge stop` | 停自家 serve（核实 pid 命令行后按 pid 终止，**绝不按映像名杀**） |
 
 ### getStatus 返回
 ```json
@@ -58,6 +65,8 @@ materials 分页：`--args '{"key":"materials","body":{"pageIndex":1,"pageSize":
 | code | 层 | 补救 |
 |---|---|---|
 | `cli.missing` | P1 | 下载/解压 exe，加 PATH |
+| `skills.unknownName` | 用法 | 名字拼错：`edz skills list` 看可选名（core/commands/workflows） |
+| `skills.installFailed` | 安装 | 已存在且内容不同 → 征得用户同意后加 `--force`；或 `--dir` 换目录 |
 | `bridge.down` | P2 | 拉起 `edz bridge serve --daemon` |
 | `bridge.portExhausted` | P2 | 47632-47641 全占，doctor 报占用 PID |
 | `ext.offline` | P3 | 开浏览器/启用扩展；alarms 自愈 ≤30s |

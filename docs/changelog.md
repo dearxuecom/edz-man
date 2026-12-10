@@ -37,9 +37,33 @@
 - 白名单 v1：`getStatus/importAds/readContext`；大载荷同端口 `GET /payload/<token>` 取后即焚。
 
 #### M3 — skills + MCP
-- `apps/skills/edz-eleace`：SKILL.md（硬规矩/人话→命令/错误处置表/先决条件链 P1-P6/安全模型）+ commands.md + workflows.md（7 端到端场景）。
-- `edz mcp`：stdio MCP server，9 个 tools（info/probe/convert/validate/doctor/bridge_status/bridge_serve/import/read_context）。
-  冒烟 10/0（initialize/安全提醒/tools 9/ping/未知 method -32601/未知 tool isError）。
+- `apps/skills/edz-eleace`：SKILL.md（硬规矩/人话→命令/错误处置表/先决条件链 P1-P6/安全模型）+ commands.md + workflows.md（端到端场景）。
+- `edz mcp`：stdio MCP server，**10 个 tools**（info/**skills**/probe/convert/validate/doctor/bridge_status/bridge_serve/import/read_context）。
+  冒烟 10/0（initialize/安全提醒/tools 10/ping/未知 method -32601/未知 tool isError）。
+
+#### skill 薄壳化（用户裁决：「走双轨，先动手把 skill 薄壳化」）
+- **问题**：skill 文本与 exe 分头分发 → 改命令面忘同步 skill，agent 照旧文档发旧命令（版本漂移）。
+- **解法**：正文内嵌进 exe，分发出去的 SKILL.md 只是**发现用薄壳**。参考 `references/agent-browser` 的 `skills get core` 模式。
+  ```
+  apps/skills/edz-eleace/**（唯一真源）
+     │ scripts/build-skill-embed.mjs [--check]
+     ├─→ apps/cli/embed/skills/*.md + skills.sha256（include_str!，`edz skills get` 现吐）
+     └─→ apps/skills/dist/edz-eleace/SKILL.md（分发薄壳，`edz skills install` 装它）
+  ```
+- 新命令：`skills list` / `skills get <core|commands|workflows> [--full] [--raw]` / `skills install [--dir D] [--force]`。
+  `--raw` 是 stdout JSON 契约的**唯一例外**（直出 markdown 给人读，与 doctor 缺省人读表格同一惯例）。
+- `skills.rs` 只 `include_str!`，**不复制任何指令文本**（与 embed.rs 对 mapper 同一规矩）。归一化只做两件事：
+  CRLF→LF（Windows git autocrlf 会误报漂移）、剥 frontmatter（宿主发现用，薄壳已抄一份）。
+- **薄壳内联 §0 硬规矩**（入库人工/凭据零经手/写链前查先决/失败如实报/排障走 doctor）：宿主可能先动手再读文档，
+  安全底线必须在发现阶段就在场。frontmatter 抄真源（触发词是宿主发现技能的唯一依据）。
+- `install` 边界：只写一个文件；已存在且内容不同 → 需 `--force`；**绝不删除任何东西**（实测同目录用户文件不受影响）。
+  不依赖仓库/网络，解压 exe 即可装；不用 dirs crate，瘦身档（`--no-default-features`）同样可用。
+- `edz info` 增 `skills.bundle`（整包 sha256）+ `skillsSubcommands`；MCP `instructions` 引导先读 core。
+- **维护规矩改写**：原「三处同步」→「两处手写 + 一步派生」（改真源 + 改 CLI + 改 spec → **跑同步脚本** → 重编 → 冒烟）。
+  只改真源不跑脚本 = exe 吐旧正文；只重编不跑脚本 = 内嵌仍旧快照，**两步都要做**。
+- 新增 `scripts/e2e/skills-smoke.mjs`（**24/0**，秒级，不需桥/浏览器）：exe 吐的正文与真源**逐字同源** ×3、
+  `--full`/`--raw`、薄壳 frontmatter+硬规矩+不含完整命令面、install 幂等/拒覆盖/不删用户文件/`--force`、
+  `info.bundle` 一致、MCP `edz_skills` 三态。单元测试 4/0（含中文 UTF-8 字符边界坑：按字节切前缀会 panic）。
 
 #### M4 — import.confirmed + readContext
 - `readContext` 只读白名单（loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials，L1 免确认）。
@@ -83,6 +107,24 @@
   `bridge-payload-e2e`（5/0）、`mcp-smoke`（10/0）、`ads-compare`（逐字段比对）。收编后全部复跑通过。
 - **回归口径修正**：`baselines/final-*.ads` 是 0.8.0 快照，0.9.0 宏链/功能映射改动后与现产产物已不逐字段一致；
   回归改为「CLI 产物 vs **同版本 Node 通道现产** ads」比对（ABB/西门子均 IDENTICAL），旧基准不再作判据。
+
+#### 磁盘止血（用户三次追问「什么在吃磁盘 / 为什么又不回收」）
+- **真凶不是用户文件，是 Rust 编译缓存的重复副本**：cargo 按「**feature 组合 × 产物类型**」给每个 crate 各存一份
+  `target/debug/build/<crate>/<hash>/`，**旧组合永不自动回收**。切一次 `--no-default-features`、跑一次 `cargo test` 就多一份。
+  实测 `openecraft-core` 攒 4 份 = 4.3GB（单份 debug rlib **1.4GB**）、`edz-cli` 7 份 = 1.8GB、整仓 `target` **11GB**；
+  外加 `crates/edz-worker/target` 3.0GB 是早期独立编译的**第二套死缓存**（根 workspace 早已共享 target）。
+- **止血配置**（根 `Cargo.toml`）：vendor 六 crate **逐个指名** `[profile.dev.package.openecraft-*] debug = false`。
+  ⚠️ 不能用 `[profile.dev.package."*"]` —— vendor 经 path 依赖**已是 workspace 成员**，`"*"` 只覆盖非成员外部依赖，
+  实测体积不降（第一版踩坑）。生效后同 crate rlib **1.16GB → 448MB（−61%）**。本仓 edz-worker/edz-cli 保留完整调试信息。
+- **回收脚本** `scripts/clean-build-cache.mjs [--dry-run] [--keep N] [--all-targets]`：按 crate×产物类型分组
+  （读 `fingerprint/` 判类型 + `invoked.timestamp` 判新旧），**每种类型留最新 N 份** → 不触发全量重编。
+- **回收站铁律顺序修正**：本机 `rm` 被 safe-delete shim 静默转进回收站，**exit 0 ≠ 磁盘释放**。
+  本轮四次踩坑（649MB / 2.65GB / 9.3GB / 2.8GB 躺在站里），根因是「删完接着跑长构建，几十分钟后才审计」。
+  改为 **删 → 立刻审计 `$I` → `Clear-RecycleBin` → `du`/`df` 复核**，四步走完再做别的事；未复核不得声称已释放。
+  写进根 AGENTS.md 铁律 3/4 + apps/cli/AGENTS.md 2b + scripts/AGENTS.md。
+- **净效果**：`target` 11GB → 2.8GB，D 盘余量 4.4GB → **15GB**，回收站 **0 条 / 129 B**（每轮均审计确认 0 条外来）。
+- 环境坑记录：Bash 里多行 `node -e` 的 `catch{}` 被改写报 SyntaxError → 探针写进 `.scratch/*.mjs` 执行；
+  `Clear-RecycleBin` 偶报「系统找不到指定的文件」但实际已清（以 du 复核为准）；回收站条目正被系统清理时读取有竞态，重扫即准。
 
 ## [0.8.0] - 2026-12-09
 

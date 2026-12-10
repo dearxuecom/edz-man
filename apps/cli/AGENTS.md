@@ -11,9 +11,12 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 | `src/embed.rs` | 内嵌 mapper（QuickJS）执行层：convert / validate / unpack。**大载荷分段序列化**（见下） |
 | `src/bridge.rs` | M2 桥：serve/status/send/put_payload。**零配对 Origin 校验**（见下） |
 | `src/doctor.rs` | D1-D10 全链体检；`--fix` 只修自有组件（拉起 serve / 清自有临时文件） |
-| `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 9 个 tools，newline-delimited JSON-RPC |
+| `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 **10 个 tools**（含 `edz_skills`），newline-delimited JSON-RPC |
+| `src/skills.rs` | 内嵌 agent 指令（薄壳化）：`skills list/get/install`；只 `include_str!`，不复制指令文本 |
 | `embed/mapper.iife.js` | **构建产物勿手改**：`scripts/build-mapper-iife.mjs` 从 `packages/ads-mapper/dist` 打包，`--check` 验 sha256 |
 | `embed/mapper.iife.sha256` | 同源校验和（`edz info` 回显） |
+| `embed/skills/*.md` | **构建产物勿手改**：`scripts/build-skill-embed.mjs` 从 `apps/skills/edz-eleace/**` 派生，`--check` 验 sha256 |
+| `embed/skills/skills.sha256` | skill 整包指纹（`edz info` 回显 `skills.bundle`） |
 
 ## 命令（stdout 一律 JSON，人读走 stderr）
 
@@ -23,6 +26,8 @@ edz probe <file.edz>              # 元数据档：容器/部件数/预算判定
 edz extract <file.edz> [-o out.json]  # 完整中间模型（native 档 2GB）
 edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark]
 edz validate <file.ads>           # ADS 结构校验（内嵌 zod 同源 schema）
+edz skills list|get <name> [--full] [--raw]   # 内嵌 agent 指令（core/commands/workflows）
+edz skills install [--dir D] [--force]        # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）
 edz bridge serve [--daemon] [--port N]  # 桥服务（默认 47632，占用顺延 47632-47641；--daemon 后台守护无窗口、幂等，日志 %LOCALAPPDATA%\edz\serve.log）
 edz bridge stop                   # 停自家 serve（核实 pid 命令行后按 pid 杀，绝不按映像名）
 edz bridge status                 # 快照（bridge/ext.ok/hello/capabilities）
@@ -66,7 +71,14 @@ edz mcp                           # stdio MCP server
 
 1. **scratch 只进仓内 `.scratch/`**（doctor D10 探针也写 `.scratch/`，绝不落 C: 系统 temp）。
 2. **重编前查 exe 锁**：serve/convert/validate 进程占用 `target/debug/edz.exe` 时 cargo 报 `failed to remove edz.exe (os error 5)`。按 **PID** `taskkill //PID <pid> //F`（绝不按映像名杀），停 serve 再编。
-3. **同源**：改 mapper 逻辑走 `packages/ads-mapper` → `build-mapper-iife.mjs --check`，不在 embed.rs 复制任何 mapper 逻辑。
+2b. **重编前查磁盘**（根 AGENTS.md 铁律 4）：`no space on device` / LNK1102 = 缓存把盘吃满。
+   回收 `node scripts/clean-build-cache.mjs [--dry-run]`，**删完立刻审计+清空回收站并 du/df 复核**（shim 会把 rm 转进回收站）。
+   vendor 六 crate 已在根 Cargo.toml 逐个 `debug = false`（rlib 1.16GB → 448MB）；别改回 `"*"`，对 workspace 成员无效。
+3. **同源（两条，都不许手抄）**：
+   - mapper：改逻辑走 `packages/ads-mapper` → `build-mapper-iife.mjs --check`，不在 embed.rs 复制 mapper 逻辑。
+   - skill：改指令走 `apps/skills/edz-eleace/**`（真源）→ `build-skill-embed.mjs --check`，不在 skills.rs 复制指令文本。
+     该脚本同时派生**分发薄壳** `apps/skills/dist/edz-eleace/SKILL.md`（`include_str!` 进 exe 供 `skills install`）。
+     改真源后**必须重跑脚本 + 重编**，否则 exe 吐旧正文。冒烟 `node scripts/e2e/skills-smoke.mjs`（24 pass）。
 4. 回归口径：CLI 产物与**同版本 Node 通道现产**的 ads 用 `node scripts/e2e/ads-compare.mjs a.ads b.ads` 比对，须 IDENTICAL（除 exportedAt）。
    `scripts/e2e/baselines/final-*.ads` 是 0.8.0 快照，0.9.0 mapper 改动后已不逐字段一致，**别拿它判失败**。
 5. 桥接/CLI 真机 e2e 已收编 `scripts/e2e/`（bridge-e2e / bridge-login-e2e / import-confirm-e2e / bridge-payload-e2e / mcp-smoke），用法见 `scripts/AGENTS.md`。

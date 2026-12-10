@@ -22,9 +22,24 @@ desktop agent 用自然语言驱动 `edz` CLI（单文件 exe）完成 EDZ→ADS
 ```
 edz info
 ```
-- 可执行 → 记下 version/protocol/mapper.sha256。
+- 可执行 → 记下 version/protocol/mapper.sha256/skills.bundle。
 - 不可执行 → 指引用户：exe 在 `apps/cli` 构建产物（`target/release/edz.exe`）或分发包 `edz-<version>-windows-x64.zip`，解压即用，无需安装器/Node。把 exe 所在目录加进 PATH 或用绝对路径。
 - **MCP 宿主优先**：配一条 `edz mcp`（stdio）即获得全部 tools（见 §6）；不支持 MCP 的宿主走本 skill + shell。
+
+### 本文档自己也是 exe 吐的（薄壳化）
+
+装进宿主的 `SKILL.md` 只是**发现用薄壳**；正文由 exe 现吐，**与你装的 exe 同版本**，不会教旧命令面。
+
+```
+edz skills list                    # 本机 exe 内嵌的全部指令文档 + bundle 指纹
+edz skills get core                # 本文（工作流/错误处置/先决条件/安全模型）
+edz skills get commands            # 命令面速查 + 错误码全表
+edz skills get workflows           # 端到端场景示例
+edz skills get core --full         # 一次拿全部（约 3 倍体量）
+edz skills get core --raw          # 直出 markdown（给人看/存文件）
+edz skills install [--dir D] [--force]   # 把薄壳装进宿主 skills 目录（只写一个文件，不删东西）
+```
+拿不准命令面时**先 get，别凭记忆猜**。`info.skills.bundle` 变了 = 指令更新过，重读 core。
 
 ## 2. 工作流（人话 → 命令）
 
@@ -91,12 +106,19 @@ bundle 漂移（capabilities.bundle 变了）→ 如实告知用户能力变化�
 ```json
 { "mcpServers": { "edz": { "command": "<edz.exe 绝对路径>", "args": ["mcp"] } } }
 ```
-tools：`edz_info / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_read_context`。
+tools（10 个）：`edz_info / edz_skills / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_read_context`。
 每个 tool 返回 CLI 的 `{ok,data|error}` JSON；`isError:true` 时读 error.code 走 §3 处置表。
+**`edz_skills`**：`{name:"core"}` 取本文（等价 `edz skills get core`）；省略 name 列清单；`full:true` 一次拿全部。
+任何工作流前先 `edz_skills(core)` —— 它保证你读的规矩与当前 exe 同版本。
 
-## 7. 参考
+## 7. 参考（一律从 exe 取，别读仓里的副本）
 
-- `references/commands.md`：命令面速查 + 退出码 + JSON 契约
-- `references/workflows.md`：端到端示例（含大文件、断连自愈、未登录处置）
-- 设计规格：`docs/spec/agent-bridge-specification.md`
-- eleace API 契约：`docs/api-map.md`（历史快照，运行时探测为准）
+| 取法 | 内容 |
+|---|---|
+| `edz skills get commands` | 命令面速查 + 退出码 + JSON 契约 + 错误码全表 |
+| `edz skills get workflows` | 端到端示例（大文件 / 断连自愈 / 未登录处置 / MCP 宿主） |
+| `edz skills get core --full` | 本文 + 上面两份，一次拿全 |
+
+仓库内文档（只在开发/改代码时看，运行时不依赖）：
+- 设计规格：`docs/spec/agent-bridge-specification.md`（§5 是本 skill 的契约）
+- eleace API 契约：`docs/api-map.md`（历史快照，**运行时探测为准**）

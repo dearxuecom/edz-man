@@ -45,3 +45,9 @@ dist-release/
 
 # === 例外：e2e 回归基准（小文件必须入库）===
 !scripts/e2e/baselines/*.ads
+
+# === 例外：skill 分发薄壳（必须入库）===
+# apps/cli/src/skills.rs 用 include_str!("../../skills/dist/...") 内嵌它供 `edz skills install`，
+# 不入库则全新 clone 编不过。虽是派生产物（build-skill-embed.mjs 生成），仍与 embed/ 同列入库。
+!apps/skills/dist/
+!apps/skills/dist/**

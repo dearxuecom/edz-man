@@ -22,8 +22,8 @@
 | `packages/ads-mapper/` | TS 映射库 | 中间模型 → ADS：映射/zod 校验/pako gzip/审计报告 |
 | `apps/web/` | 网页版 | Vite 单页，WASM/server 双通道（`@edz/web`） |
 | `apps/extension/` | Chrome 扩展 | MV3 侧栏，转换 + 一键导入 eleace 弹窗 + M2 桥客户端（`@edz/extension`） |
-| `apps/cli/` | edz 单文件 CLI | Rust exe：info/probe/extract/convert/validate/bridge/import/doctor/mcp（agent 桥接核心） |
-| `apps/skills/` | desktop agent 技能 | `edz-eleace`：自然语言→CLI 指令 + MCP 接入（prompt 包，非代码） |
+| `apps/cli/` | edz 单文件 CLI | Rust exe：info/probe/extract/convert/validate/skills/bridge/import/doctor/mcp（agent 桥接核心） |
+| `apps/skills/` | desktop agent 技能 | `edz-eleace` **真源**：自然语言→CLI 指令；正文内嵌进 exe，分发只发薄壳（`dist/`） |
 | `scripts/` | 工具脚本 | bat 入口 / sync-wasm / package-extension / e2e / bridge.bat |
 | `docs/` | 文档 | development.md 为权威；spec/*-legacy.md 是史料勿照做 |
 
@@ -46,7 +46,8 @@ cargo build -p edz-cli            # → target/debug/edz.exe（release 加 --rel
 edz convert <file.edz> -o out.ads # 大文件照转（QuickJS 分段序列化，西门子 131MB 不 OOM）
 edz bridge serve --daemon         # 零配对桥（47632-47641）后台守护无窗口；stop 停自家 serve
 edz doctor --json                 # D1-D10 全链体检
-edz mcp                           # stdio MCP server（9 tools）
+edz skills get core               # 内嵌 agent 指令（与 exe 同版本，薄壳化）；install 装薄壳到宿主
+edz mcp                           # stdio MCP server（10 tools，含 edz_skills）
 ```
 
 前置：Node ≥20、pnpm ≥10、Rust stable + wasm32 target + wasm-pack（仅重建 WASM 需要）。
@@ -69,8 +70,16 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
 
 1. **临时文件只进仓内 `.scratch/`**（gitignored）。不落 C 盘、不落系统 TEMP。
 2. **中间产物任务收尾必须真删（铁律，2026-12-10 用户明令）**：probe/extract 中间 JSON、一次性脚本、日志、临时 ads 副本等中间垃圾，任务结束时**硬删（rm），不进回收站、不留仓**。唯一例外：**加速用构建缓存**（`target/`、`node_modules/`、wasm pkg）可保留。用户自己的文件不适用本条（仍走警告+确认+备份）。
-3. **删除后必须复核回收站**：本机 rm 可能被 safe-delete shim 转进回收站，exit 0 ≠ 磁盘释放。批量删除后审计 `D:\$Recycle.Bin` 的 `$I` 元数据 → 确认全是自己的产物 → `Clear-RecycleBin -DriveLetter D -Force` → du 复核 ~0。
-4. **D 盘常年紧张**：cargo 全量编译前查余量（>5GB）；链接报 LNK1102/1180 = 内存/磁盘不足，用 `CARGO_INCREMENTAL=0` + `-j 2` 重试，先清 stale target。
+3. **删除 → 立刻清回收站（铁律，顺序不可换）**：本机 rm 被 safe-delete shim 静默转进回收站，**exit 0 ≠ 磁盘释放**。
+   删完**当场**走完四步再做任何别的事（尤其别接着跑长构建，那会让垃圾在站里躺几十分钟）：
+   ① 审计 `D:\$Recycle.Bin` 的 `$I` 元数据（Node 读二进制：+8 原始大小 u64，+28 UTF-16LE 原路径）→ 确认全是自己的产物；
+   ② `Clear-RecycleBin -DriveLetter D -Force`（偶报「系统找不到指定的文件」但实际已清，以复核为准）；
+   ③ `du -sb` 复核 ≈ 0（实测空站 129 B）；④ `df -h` 复核余量真涨。
+   **未复核不得声称「已释放 X GB」**。2026-12-10 一天内因此被用户骂三次（649MB / 2.65GB / 9.3GB / 2.8GB 躺在站里）。
+4. **D 盘常年紧张 + Rust 缓存会自己长胖**：编译前查余量（>5GB）；链接报 LNK1102/1180 或 `no space on device` = 磁盘/内存不足，用 `CARGO_INCREMENTAL=0` + `-j 2` 重试。
+   **cargo 按「feature 组合 × 产物类型」各存一份 build 副本，旧组合永不自动回收**：切一次 `--no-default-features`、跑一次 `cargo test` 就多一份。
+   实测 `openecraft-core` 攒 4 份 = 4.3GB、整仓 target 涨到 11GB。回收用 `node scripts/clean-build-cache.mjs [--dry-run]`（按 crate×产物类型分组，各留最新一份 → 不触发全量重编）。
+   止血配置已在根 `Cargo.toml`：vendor 六 crate **逐个指名** `debug = false`（它们是 workspace 成员，`[profile.dev.package."*"]` 对它们无效，实测体积不降）。
 5. **cargo test 防假绿**：样本缺失时集成测试静默跳过。验收必看 `SAMPLES DIR =` 行 + 耗时非 0（真跑 ~170s）。可用 `EDZ_SAMPLES_DIR` 显式指定。
 6. **vendor 只读**：修 bug 优先在 `edz-worker/src/extractor.rs` 适配层或 mapper 侧；确需改引擎 → 改 vendor 副本并记 changelog diff。
 7. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。

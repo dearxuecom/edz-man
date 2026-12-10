@@ -31,6 +31,14 @@ fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{}}),
         },
         ToolDef {
+            name: "edz_skills",
+            description: "读本 exe 内嵌的 agent 指令（与 CLI 同版本，杜绝 skill 漂移）。省略 name → 文档清单；name=core 是工作流/硬规矩/错误处置表（任何工作流前先读）；commands=命令面速查；workflows=端到端示例。full=true 一次拿全部（体量大几倍）。",
+            schema: json!({"type":"object","properties":{
+                "name":{"type":"string","description":"core | commands | workflows（省略则列清单）"},
+                "full":{"type":"boolean","description":"附带其余文档（默认 false）"}
+            }}),
+        },
+        ToolDef {
             name: "edz_probe",
             description: "探测 EDZ 容器/部件数/预算判定（不内联资产，秒级）。大文件转换前先 probe。",
             schema: json!({"type":"object","properties":{"file":{"type":"string","description":"EDZ 文件绝对路径"}},"required":["file"]}),
@@ -86,6 +94,17 @@ fn build_args(name: &str, args: &Value) -> Result<Vec<String>, String> {
     let s = |k: &str| args[k].as_str().map(|x| x.to_string());
     let mut v: Vec<String> = match name {
         "edz_info" => vec!["info".into()],
+        "edz_skills" => {
+            // 省略 name → list；否则 get <name> [--full]（stdout JSON 契约，不加 --raw）
+            match s("name") {
+                None => vec!["skills".into(), "list".into()],
+                Some(n) => {
+                    let mut a = vec!["skills".into(), "get".into(), n];
+                    if args["full"].as_bool() == Some(true) { a.push("--full".into()); }
+                    a
+                }
+            }
+        }
         "edz_probe" => vec!["probe".into(), s("file").ok_or("缺 file")?],
         "edz_convert" => {
             let mut a = vec!["convert".into(), s("file").ok_or("缺 file")?];
@@ -159,7 +178,7 @@ fn handle(req: &Value) -> Option<Value> {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "edz", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "EDZ→ADS 转换与 eleace 导入桥。工作流：edz_info 自检 → edz_doctor 排障 → edz_probe 预判 → edz_convert 转换 → edz_bridge_status 查先决条件 → edz_import 开弹窗（入库永远人工点确定，绝不代点）。凭据零经手：不碰 eleace 登录。"
+            "instructions": "EDZ→ADS 转换与 eleace 导入桥。先 edz_skills(name=core) 取与本 exe 同版本的工作流与硬规矩，再动手。工作流：edz_info 自检 → edz_doctor 排障 → edz_probe 预判 → edz_convert 转换 → edz_bridge_status 查先决条件 → edz_import 开弹窗（入库永远人工点确定，绝不代点）。凭据零经手：不碰 eleace 登录。"
         }),
         "notifications/initialized" | "notifications/cancelled" => return None,
         "ping" => json!({}),

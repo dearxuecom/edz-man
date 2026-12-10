@@ -80,7 +80,22 @@ edz validate file.ads
 
 ## 7. MCP 宿主（WorkBuddy 等）
 
-配 `edz mcp`（stdio）后，上述命令对应 tools：
-edz_probe / edz_convert / edz_import / edz_bridge_status / edz_bridge_serve / edz_read_context / edz_validate / edz_doctor / edz_info。
-tool 返回即 CLI JSON；`isError:true` 读 error.code 走 SKILL.md §3 处置表。
+配 `edz mcp`（stdio）后，上述命令对应 tools（10 个）：
+edz_info / **edz_skills** / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_read_context。
+tool 返回即 CLI JSON；`isError:true` 读 error.code 走 core §3 处置表。
 `edz_bridge_serve` 是 detached 拉起，返回 pid 即成功，不阻塞。
+
+## 8. 第一次接触本技能 / 拿不准命令面
+
+用户：「帮我把这个部件库导进 eleace」（agent 首次执行，或不确定当前命令面）
+
+```
+edz skills get core            # 先取与本机 exe 同版本的规矩与工作流，别凭记忆猜
+edz info                       # 记 version/protocol/skills.bundle
+edz doctor --json              # 环境体检，按 checks 汇报
+```
+
+- MCP 宿主等价：`edz_skills {name:"core"}`。
+- `info.skills.bundle` 与上次不同 → 指令更新过，**重读 core** 再动手。
+- 要把技能装进宿主：`edz skills install`（缺省 `%USERPROFILE%\.workbuddy\skills\`）。
+  已存在且用户改过 → 报 `skills.installFailed`，**征得用户同意**再加 `--force`，绝不静默覆盖。
