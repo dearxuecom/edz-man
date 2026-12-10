@@ -475,9 +475,19 @@ void chrome.runtime.sendMessage({ type: 'bridge-status' }).then((r) => {
   }
 }).catch(() => {});
 
+// 手动检测：转圈 = 真实检测期间（SW 回包即停），不无限转；检测中禁点防连击。
+// 结果直接体现在状态卡（storage 推送），按钮本身不需要额外提示文案。
+let bridgeChecking = false;
 bridgeRefresh.addEventListener('click', () => {
+  if (bridgeChecking) return;
+  bridgeChecking = true;
+  bridgeRefresh.disabled = true;
   bridgeRefresh.classList.add('is-spinning');
-  void chrome.runtime.sendMessage({ type: 'bridge-reconnect' }).finally(() => {
-    setTimeout(() => bridgeRefresh.classList.remove('is-spinning'), 600);
+  bridgeRefresh.title = '正在检测…';
+  void chrome.runtime.sendMessage({ type: 'bridge-reconnect' }).catch(() => null).finally(() => {
+    bridgeChecking = false;
+    bridgeRefresh.disabled = false;
+    bridgeRefresh.classList.remove('is-spinning');
+    bridgeRefresh.title = '重新检测连接';
   });
 });

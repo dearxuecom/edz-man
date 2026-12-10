@@ -199,6 +199,15 @@ async function doConnect(): Promise<void> {
   scheduleReconnect();
 }
 
+/** 手动「重新检测」：取消排队中的退避重连、重置退避，立即扫一轮。
+ *  与自动重连的区别：用户点了按钮 = 明确要现在试一次，不该再等 30s 退避。
+ *  仍走 connect() 重入合并——检测进行中再点不会开第二个扫描。 */
+export function retryNow(): Promise<void> {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  retryDelay = 1000;
+  return connect();
+}
+
 export function disconnect() {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }

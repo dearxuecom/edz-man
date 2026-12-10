@@ -5,7 +5,7 @@
  * 白名单 v1：getStatus / importAds（设计规格 §4.2）。
  * MV3 休眠：chrome.alarms 每 25s 唤醒 → 检查桥状态，断了重连。
  */
-import { connect, onCommand, emit, sendCapabilities, currentState } from '../lib/bridge';
+import { connect, retryNow, onCommand, emit, sendCapabilities, currentState } from '../lib/bridge';
 import { probeCapabilities } from '../lib/capabilities';
 import { findEleaceTab, importAdsToEleace, takeConfirmObservation } from '../lib/ea-import';
 import { probeLogin, readContext } from '../lib/ea-read';
@@ -137,7 +137,8 @@ export default defineBackground(() => {
   // 侧栏消息：手动重连 / 状态查询（零配对，无需贴码）
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'bridge-reconnect') {
-      void connect().then(() => sendResponse({ state: currentState() }));
+      // 手动检测：取消退避立即扫一轮（connect 重入合并防并发）
+      void retryNow().then(() => sendResponse({ state: currentState() }));
       return true;
     }
     if (msg?.type === 'bridge-status') {
