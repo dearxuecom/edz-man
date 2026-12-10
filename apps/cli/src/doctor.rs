@@ -2,7 +2,7 @@
 //! 每项独立报告，不因前项失败跳过后续可查项。
 //! --fix 只修自有组件：拉起 serve（D2）、清过期临时文件（D10）。
 
-use serde_json::{json, Value};
+use serde_json::json;
 use std::path::PathBuf;
 
 use crate::bridge;
@@ -14,15 +14,6 @@ pub struct Check {
     pub detail: String,
     pub remedy: String,
     pub fixable: bool,
-}
-
-impl Check {
-    fn to_json(&self) -> Value {
-        json!({
-            "id": self.id, "name": self.name, "status": self.status,
-            "detail": self.detail, "remedy": self.remedy, "fixable": self.fixable,
-        })
-    }
 }
 
 fn pass(id: &'static str, name: &'static str, detail: impl Into<String>) -> Check {
@@ -101,7 +92,7 @@ pub async fn run(fix: bool) -> (Vec<Check>, bool) {
         checks.push(pass("D3", "浏览器进程", browsers.join(", ")));
     }
 
-    // D4/D5 扩展连接 + 配对（经 status 快照）
+    // D4/D5 扩展连接 + 身份（经 status 快照；零配对：Origin 校验）
     if serve_ok {
         if let Ok(s) = bridge::status().await {
             let ext_ok = s["ext"]["ok"].as_bool() == Some(true);
@@ -112,7 +103,7 @@ pub async fn run(fix: bool) -> (Vec<Check>, bool) {
                     hello["extVersion"].as_str().unwrap_or("?"),
                     s["ext"]["lastSeenSecs"].as_u64().unwrap_or(0)
                 )));
-                checks.push(pass("D5", "配对 token", "握手已验 token"));
+                checks.push(pass("D5", "扩展身份（Origin 校验）", "chrome-extension:// 来源已验，零配对"));
                 // D8 能力（hello.capabilities）
                 let caps = &hello["capabilities"];
                 if caps.is_null() {
@@ -129,13 +120,13 @@ pub async fn run(fix: bool) -> (Vec<Check>, bool) {
             } else {
                 let reason = s["ext"]["reason"].as_str().unwrap_or("offline");
                 checks.push(fail("D4", "扩展 ws 连接", format!("扩展未连接（{reason}）"), "开浏览器/启用扩展/点侧栏重连", false));
-                checks.push(skip("D5", "配对 token", "扩展未连接，无法判定"));
+                checks.push(skip("D5", "扩展身份（Origin 校验）", "扩展未连接，无法判定"));
                 checks.push(skip("D8", "AICmd 能力", "扩展未连接"));
             }
         }
     } else {
         checks.push(skip("D4", "扩展 ws 连接", "serve 不在"));
-        checks.push(skip("D5", "配对 token", "serve 不在"));
+        checks.push(skip("D5", "扩展身份（Origin 校验）", "serve 不在"));
         checks.push(skip("D8", "AICmd 能力", "serve 不在"));
     }
 
@@ -183,12 +174,15 @@ pub async fn run(fix: bool) -> (Vec<Check>, bool) {
         Err(e) => checks.push(fail("D9", "QuickJS 引擎冒烟", format!("执行失败: {e}"), "exe 可能损坏，重新下载", false)),
     }
 
-    // D10 磁盘/临时目录
-    let tmp = std::env::temp_dir();
-    let probe = tmp.join(format!("edz-doctor-{}.tmp", std::process::id()));
+    // D10 磁盘/工作目录可写（用户硬规则：scratch 一律 workspace 内 .scratch/，绝不落 C: 系统 temp）
+    let scratch = std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(".scratch");
+    let _ = std::fs::create_dir_all(&scratch);
+    let probe = scratch.join(format!("edz-doctor-{}.tmp", std::process::id()));
     match std::fs::write(&probe, b"x").and_then(|_| std::fs::remove_file(&probe)) {
-        Ok(()) => checks.push(pass("D10", "临时目录可写", format!("{}", tmp.display()))),
-        Err(e) => checks.push(fail("D10", "临时目录可写", format!("{}: {e}", tmp.display()), "检查磁盘余量/权限", false)),
+        Ok(()) => checks.push(pass("D10", "工作目录可写", format!("{}", scratch.display()))),
+        Err(e) => checks.push(fail("D10", "工作目录可写", format!("{}: {e}", scratch.display()), "检查磁盘余量/权限", false)),
     }
 
     let any_fail = checks.iter().any(|c| c.status == "fail");

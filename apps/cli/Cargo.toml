@@ -22,6 +22,9 @@ anyhow = "1.0"
 # 内嵌 JS 引擎：跑 mapper IIFE（纯 JSON 变换，QuickJS 足够；见设计规格 §3.1）
 rquickjs = { version = "0.15", features = ["bindgen"] }
 base64 = "0.22"
+# gzip 在 Rust 侧做（西门子教训：JS 整包 stringify+encode 双份驻堆 OOM；
+# ads 对象树分段序列化拷出后先释放，再 flate2 压缩。与 pako 同为 zlib 格式）
+flate2 = "1"
 # 桥接（feature=bridge）
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "fs"], optional = true }
 tokio-tungstenite = { version = "0.30", optional = true }
