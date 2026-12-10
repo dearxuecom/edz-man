@@ -1,6 +1,6 @@
-# Agent ↔ CLI ↔ eleace 桥接架构规格（v0.2）
+# Agent ↔ CLI ↔ eleace 桥接架构规格（v0.3）
 
-> 状态：**规格草案，未实现**（2026-12-10 v0.2，经第一性原理拷问后修订）。对应新目录 `apps/cli/`、`apps/skills/`（当前为空）。
+> 状态：**规格草案，未实现**（2026-12-10 v0.3：v0.2 第一性原理拷问 + 本版补先决条件链 §4.4 / AICmd 完整度 §4.5 / 可扩展性 §4.6，新增事实 F8）。对应新目录 `apps/cli/`、`apps/skills/`（当前为空）。
 > 目标读者：实现者 + desktop agent（WorkBuddy 等）。与 `development.md` 冲突时以实测为准并回写本文。
 > **术语约定（全文说人话）**：NL=自然语言（用户打字说的人话）；NM=Native Messaging（Chrome 官方的扩展↔本地 exe 通话机制，单消息 1MB 上限）；MCP=Model Context Protocol（agent 调外部工具的标准接口）；ws=WebSocket（本地网络连接）。
 
@@ -19,6 +19,7 @@
 | F5 | desktop agent（WorkBuddy 等）能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有中间人 |
 | F6 | 入库是**不可逆写操作**（写进用户私库） | 最终确认必须是人。任何自动化都不得替代这一步 |
 | F7 | ADS 包可达 10MB+ | 扩展↔本地程序的通道必须能过大载荷 → NM 的 1MB 上限不够用 |
+| F8 | eleace 是**无契约保证的第三方页面**：AICmd/全局随 bundle 更新可能变（api-map 只是 2026-12-05 快照）；登录态会过期 | 能力必须**运行时探测**（§4.5）；先决条件必须**每次写链前检查**（§4.4），不能假设上次能用这次也能用 |
 
 ### 0.2 由事实推出最小链路
 
@@ -27,6 +28,7 @@
 - F4 ⇒ 转换与桥接解耦：转换主链留在扩展 WASM（已验证），中间人负责把 agent 的"转换+导入"意图路由过去；exe native 转换是可选增强（见 §0.3 第 4 条拷问）。
 - F6 ⇒ 链路终点是"弹窗+人工点确定"，不是"自动入库"。
 - F7 ⇒ 中间人↔扩展用本地 ws，不用 NM。
+- F8 ⇒ 链路带先决条件检查层 + 能力协商层，且这两层全只读。
 
 **结论：`agent → 本地 exe → 扩展 → 页面弹窗 → 人` 是满足全部事实的最短链，每一跳都有不可删的理由。**
 
@@ -120,7 +122,7 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 ```
 
 - 所有命令支持 `--json`：机器可读输出 `{ok, data, error:{code,message}, events?}`。
-- 退出码：0 成功 / 1 业务失败（校验不过等）/ 2 用法错 / 3 桥接不可达 / 4 用户拒绝确认。
+- 退出码：0 成功 / 1 业务失败（校验不过等）/ 2 用法错 / 3 桥接不可达 / 4 用户拒绝确认 / **5 先决条件不满足**（未登录/无 design 标签/能力缺失，`error.code` 细分，见 §4.4）。
 - **MCP 模式**（agent 首选接入）：`edz mcp` 以 stdio 起 MCP server，把上述命令面暴露为 tools。WorkBuddy/Claude Desktop 配一条 MCP 即接入，无需 skill 解析 stdout。skill 与 MCP 并存：MCP 给结构化工具，skill 给工作流知识与安全规矩。
 
 ### 3.3 转换能力基线（继承现有，不重造）
@@ -146,8 +148,9 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 ### 4.2 协议（JSON 帧，ws text message）
 
 ```jsonc
-// 握手（扩展→CLI）
-{"type":"hello","role":"extension","extVersion":"0.2.0","protocol":1}
+// 握手（扩展→CLI）；capabilities 为运行时探测结果（见 §4.5）
+{"type":"hello","role":"extension","extVersion":"0.2.0","protocol":1,
+ "capabilities":{"aicmd":true,"globals":["showCurrentPage","showAiFeed","..."],"bundle":"index.94cfaf92.js"}}
 // CLI→扩展 命令
 {"type":"cmd","id":"c1","cmd":"importAds","args":{"adsJson":"..."},"requireConfirm":true}
 // 扩展→CLI 结果
@@ -173,6 +176,53 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 - **配对（Q3 已裁决）**：首次 `edz bridge serve` 打印 6 位配对码 → 用户贴进扩展侧栏设置 → 换长效 token 存 `chrome.storage.local`；此后握手带 token。只绑 127.0.0.1，拒绝无 token/错 token 连接。
 - **崩溃恢复**：serve 崩溃 → agent 下次 bridge status 发现不可达 → 重新拉起；扩展自动重连。无守护进程。
 
+### 4.4 先决条件链（每层可检、失败可指引，M2 起强制）
+
+命令执行前逐层检查，**任何一层不过 → 立即返回 exit 5 + 机器可读 error.code + 人话补救指引**，不盲发不静默等：
+
+| 层 | 检查项 | 怎么检 | 失败 code | agent/用户补救 |
+|---|---|---|---|---|
+| P1 CLI 在场 | `edz info` 可执行 | agent 本地跑 | `cli.missing` | skill 指引下载/解压路径 |
+| P2 桥可达 | serve 在监听 | `edz bridge status`（TCP 探测） | `bridge.down` | agent 拉起 `edz bridge serve` |
+| P3 扩展在线 | ws 已握手 + 心跳新鲜（<60s） | serve 会话表 | `ext.offline` | 指引用户开浏览器/启用扩展；MV3 休眠由 alarms 自愈 |
+| P4 **eleace 已登录** | 扩展对 eleace 发只读 REST 探针（如轻量列表端点），401/跳登录页 = 未登录 | 扩展侧执行，结果进 `getStatus` | `eleace.loggedOut` | **agent 只提醒用户去登录，绝不代登录、不碰凭据**（F2） |
+| P5 design 页就绪 | 存在可见 `eleace.cn/design/*` 标签且页面 JS 上下文可用 | 扩展查 tabs + 注入探针 | `design.notOpen` / `design.notReady` | 指引用户打开目标 design 页（导入弹窗需要页面舞台） |
+| P6 能力完整 | 该命令依赖的 AICmd/全局在**当前运行时**存在（§4.5） | hello 携带的 capabilities + 命令级细探 | `cap.missing` | 报告缺哪条、bundle 版本，降级或终止 |
+
+- `getStatus` 返回完整快照：`{bridge, ext, login:{ok,orgId?}, designTabs:[{id,url,visible}], capabilities, bundle}`。**agent 每次写链前先调它**，一次拿全 P2-P6，不逐层试错。
+- 登录探针**只读**（L1），失败不重试轰炸；session 过期发生在命令执行中途 → 扩展回 `error.code=eleace.loggedOut`，agent 停下汇报，不自动重发写命令。
+- P4/P5 状态变化经事件上报（`login.changed` / `tab.visible`），agent 可主动提醒"登录掉了"。
+
+### 4.5 AICmd 完整度（运行时探测，不信文档快照）
+
+**事实依据（api-map.md，2026-12-05 实测）**：写入唯一入口 `window.AICmd.run`，29 条命令；另有 29 个 `window.*` 全局（读 10+ / 写若干），其中 3 个仅 `isPlatformUser` 挂载（实测当前账号不存在）；`create` 无 macro 类型，宏落图走独立链（api-map.md §7.4）；平台 action-plan 协议 cmd 仍限 29 条白名单。
+
+**风险**：eleace 是无契约保证的第三方页面。bundle 一更新（当前快照 `index.94cfaf92.js`），命令名/参数/全局都可能变。**api-map 是历史快照不是承诺** → 完整度必须运行时验，不能只在文档里数 29。
+
+设计：
+
+1. **能力探测三层**（扩展侧，注入 MAIN world 只读执行）：
+   - L-a 入口存在：`typeof window.AICmd?.run === 'function'`；
+   - L-b 命令面：AICmd 内部命令表可枚举则枚举（源码级 `eG` 白名单）；不可枚举则按 api-map 29 条名单逐条 `typeof` 探（不执行写命令，只探存在性）；
+   - L-c 关键全局：`showCurrentPage / showAiFeed / showProjectExtensions / collectAndSaveUsedParts` 等按白名单需要探。
+2. **结果进 hello.capabilities**（§4.2），含 bundle 指纹（script src hash）。CLI 缓存；bundle 变了 → 重探 + 事件 `cap.changed`。
+3. **命令↔能力映射表**（CLI 内置）：`importAds` 依赖导入链全局；`convertFile` 只依赖扩展自身 WASM（**不依赖 AICmd**，故 P6 对它恒过）；未来画布命令逐条声明依赖。缺依赖 → exit 5 `cap.missing`，附缺失清单。
+4. **漂移处置**：探测发现名单外新命令 → 只记录不上白名单（白名单是安全边界不是能力边界，§6）；已知命令消失 → 该命令自动禁用 + agent 收到明确降级报告。**绝不"试一发看看"来探测写命令**。
+5. 探测本身全只读（L1），登录前后都可跑（登录前探入口存在性，登录后探完整面）。
+
+### 4.6 可扩展性（加东西不改骨架）
+
+| 扩展轴 | 机制 | 成本 |
+|---|---|---|
+| **新页面命令**（AICmd 29 条逐步开放） | 白名单 = 数据表（cmd → 依赖能力 → 确认级别 L1/L2/L3 → 参数 schema），CLI 与扩展共享同一份 JSON 定义；加命令 = 加一行 + 过 §6 评审，不改协议 | 低 |
+| **新客户端角色**（EPLAN 适配器、第二浏览器、CI） | hello.role 区分（extension/eplan/…）；serve 按 role 路由；写锁全局唯一（同刻只一个写命令） | 中，M5 |
+| **新 agent 宿主**（WorkBuddy/Claude Desktop/Cursor） | MCP stdio 是标准面，任何 MCP 宿主零适配；不支持 MCP 的走 skill+shell `--json` | 零 |
+| **协议演进** | hello.protocol 整数版本；CLI 拒绝高于自身支持的版本并回报范围；帧 type 未知一律忽略（前向兼容）；能力协商代替硬编码假设 | 低 |
+| **新 skill** | `apps/skills/` 目录即包，互相独立共享 CLI（§5.3 族） | 零 |
+| **转换引擎演进**（mapper Rust 化 / native 档） | `convertFile` 的 engine 参数（wasm/native），能力表声明哪个引擎可用；产物契约不变（baselines 回归） | M4 |
+
+**反扩展性护栏**：白名单、三级闸门、凭据零经手、127.0.0.1 绑定是**不变量**，任何扩展不得绕过；协议加字段可以，改安全语义必须升 protocol 版本 + 重评审。
+
 ---
 
 ## 5. apps/skills 规格
@@ -192,7 +242,8 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
    - 「转换并导入我的 eleace 私库」→ `edz bridge status`（确认扩展在线+登录）→ `bridge send convertAndImport`（扩展内转换+开弹窗）→ **提醒用户去浏览器勾选并点确定** → 收 `import.result` → 汇报「弹窗已开，N 个材料待确认」。
    - 「我私库里有哪些符号库」→ `bridge send readContext`（只读，免确认，M4）。
 4. **安全规矩（硬）**：入库确认永远人工；agent 不得代点；写命令必须 `requireConfirm:true`；失败如实报错不静默重试写操作。
-5. **错误处置表**：exit 3 = 让用户起 `edz bridge serve` 并打开 design 页；校验不过 = 展示诊断让用户裁决；等等。
+5. **错误处置表**：exit 3 = 拉起 `edz bridge serve`；exit 5 按 error.code 走 §4.4 补救列（`eleace.loggedOut` = **提醒用户登录，绝不代登录**；`design.notOpen` = 指引开 design 页；`cap.missing` = 报告缺失能力并降级）；校验不过 = 展示诊断让用户裁决。
+6. **写链前置纪律**：任何写链第一步必调 `getStatus` 拿 P2-P6 全快照（§4.4），不满足先补救再发令；bundle 漂移（`cap.changed`）时如实告知用户能力变化，不硬试。
 
 ### 5.3 未来 skill 族（占位）
 
@@ -218,7 +269,7 @@ edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），
 | 期 | 交付 | 验收 |
 |---|---|---|
 | **M1 CLI 骨架** | `edz probe/extract/info --json` 单 exe（纯 Rust，无 JS 引擎）+ 独立 crate | probe/extract 与现有 native 链产物一致；exe 无外部依赖跑通 |
-| **M2 桥接最小环** | `bridge serve/status/send` + 扩展 ws 客户端 + `getStatus/convertFile/importAds/convertAndImport` + 配对码 + 心跳重连 + `import.result` | agent 经 CLI 让扩展转换 ABB 并开弹窗成功；断连自愈；错 token 被拒 |
+| **M2 桥接最小环** | `bridge serve/status/send` + 扩展 ws 客户端 + `getStatus/convertFile/importAds/convertAndImport` + 配对码 + 心跳重连 + `import.result` + **先决条件链 P1-P6（§4.4）+ AICmd 运行时探测（§4.5）** | agent 经 CLI 让扩展转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；**未登录/无 design 页时 exit 5 + 正确指引，不盲发**；capabilities 与实测 29 条一致 |
 | **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，人话「转换并导入」全链走通（入库人工点） |
 | **M4 增强** | `import.confirmed` 事件 + readContext 白名单 + **可选** exe native 转换（Rust 提取+Node mapper 或 Rust 化） | agent 能汇报「已入库 N 个」；能答私库上下文；大文件 exe 通道产物与 baselines 一致 |
 | **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链人话驱动 |
