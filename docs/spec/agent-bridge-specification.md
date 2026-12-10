@@ -1,7 +1,56 @@
-# Agent ↔ CLI ↔ eleace 桥接架构规格（v0.1 草案）
+# Agent ↔ CLI ↔ eleace 桥接架构规格（v0.2）
 
-> 状态：**规格草案，未实现**（2026-12-10）。对应新目录 `apps/cli/`、`apps/skills/`（当前为空）。
+> 状态：**规格草案，未实现**（2026-12-10 v0.2，经第一性原理拷问后修订）。对应新目录 `apps/cli/`、`apps/skills/`（当前为空）。
 > 目标读者：实现者 + desktop agent（WorkBuddy 等）。与 `development.md` 冲突时以实测为准并回写本文。
+> **术语约定（全文说人话）**：NL=自然语言（用户打字说的人话）；NM=Native Messaging（Chrome 官方的扩展↔本地 exe 通话机制，单消息 1MB 上限）；MCP=Model Context Protocol（agent 调外部工具的标准接口）；ws=WebSocket（本地网络连接）。
+
+---
+
+## 0. 第一性原理论证（这条链为什么长这样）
+
+### 0.1 不可再拆的事实（物理约束，不是设计偏好）
+
+| # | 事实 | 推论 |
+|---|---|---|
+| F1 | eleace 的写入能力（AICmd 29 条命令）**只存在于登录后网页的 JS 上下文里**，没有对外写 API | 任何写入必须有一段代码跑在那个页面里。没有第二条路 |
+| F2 | 登录态（cookie/session）在**用户的浏览器**里 | 谁要写，谁就得借用浏览器；exe 自己发 HTTP 做不到（也不该拿用户凭据） |
+| F3 | 能往页面注入代码的合法机制只有**浏览器扩展**（content script / executeScript） | "页面之手"只能是扩展。这一跳**不可省** |
+| F4 | 转换（edz→ads）是纯计算，**不需要登录态、不需要页面** | 转换可以在任何地方跑：浏览器 WASM / 本地 exe / 服务器。它与桥接是**两个独立问题** |
+| F5 | desktop agent（WorkBuddy 等）能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有中间人 |
+| F6 | 入库是**不可逆写操作**（写进用户私库） | 最终确认必须是人。任何自动化都不得替代这一步 |
+| F7 | ADS 包可达 10MB+ | 扩展↔本地程序的通道必须能过大载荷 → NM 的 1MB 上限不够用 |
+
+### 0.2 由事实推出最小链路
+
+- F1+F2+F3 ⇒ 必须有扩展（页面之手）。
+- F5 ⇒ agent 不能直连扩展 ⇒ 需要本地中间人。
+- F4 ⇒ 中间人顺便把转换也干了（它本来就要常驻/被调用，转换是纯计算放哪都行，放这里 agent 一条命令搞定"转换+导入"）。
+- F6 ⇒ 链路终点是"弹窗+人工点确定"，不是"自动入库"。
+- F7 ⇒ 中间人↔扩展用本地 ws，不用 NM。
+
+**结论：`agent → 本地 exe → 扩展 → 页面弹窗 → 人` 是满足全部事实的最短链，每一跳都有不可删的理由。**
+
+### 0.3 拷问记录（grill：每个"能不能砍/能不能换"都问过）
+
+| 拷问 | 回答 | 裁决 |
+|---|---|---|
+| **砍掉 exe，agent 直接指挥扩展？** | agent 没有浏览器通道（F5）。理论上可让 agent 走 CDP 调试端口直操浏览器——但那要用户常开调试端口、agent 拿到整个浏览器控制权，权限过大且不稳定 | 砍不掉中间人；CDP 只作开发调试用，不作产品通道 |
+| **砍掉扩展，exe 直接发 HTTP 给 eleace？** | 写入无对外 API（F1），且要 exe 持有用户 cookie（违反 F2 推论：凭据零经手） | 不可行 |
+| **砍掉 exe，转换留在扩展 WASM，agent 只发"导入"指令？** | 可行！这是**最小可行版**：扩展已有完整转换+导入。但 agent 仍需一个本地入口跟扩展说话（F5），且 WASM 有 512MB/3072MB 内存顶，大文件必须 native | exe 保留，但**转换不是它存在的理由，桥接才是**；WASM 链保留为无 exe 时的兜底 |
+| **exe 里塞 JS 运行时跑 TS mapper，值得吗？** | 这是 v0.1 最大的过度设计。mapper 已在扩展 WASM 链里跑通；exe 再嵌一个 JS 引擎 = 体积+复杂度+第二份 mapper 副本漂移风险 | **推翻 v0.1 Q1-A**。M1 的 exe 只做 Rust 侧（probe/validate/bridge）；"转换+导入"默认走扩展已有链；exe 内 native 转换（Rust 提取 + 调本机 Node 跑 mapper，或未来 mapper Rust 化）列为 M4+ 可选增强，**不阻塞主链** |
+| **skill 和 MCP 是不是重复？** | 不重复但可精简：MCP 给"能调什么"（工具面），skill 给"该怎么用+什么不能干"（工作流+安全）。只要 exe 有 `--json` 和 `edz mcp`，skill 可以很薄 | 并存，skill 保持纯文本薄层 |
+| **ws 服务常驻，谁拉起？崩了谁管？** | v0.1 没说清。若 exe 常驻由用户手动起，体验差 | 明确：`edz bridge serve` 由 agent 按需拉起（skill 里写明），或用户双击 bat；扩展侧指数退避重连，CLI 不在也不影响扩展离线功能 |
+| **token 配对是不是过度安全？** | 只绑 127.0.0.1 时，本机任何进程都能连。恶意本地进程可借扩展之手开弹窗（虽不能入库）。风险低但非零 | 保留首次配对码（6 位，一次性），成本极低；不做更重的证书体系 |
+| **事件回流是不是伪需求？** | 不是：agent 说"导入吧"之后必须知道结果才能汇报，否则只能说"我发了"。但 v1 只需一个事件：弹窗打开成功/失败 + 用户确认后的入库数 | M2 只做 `import.result`；`import.confirmed`（需要页面侧监听确定按钮）放 M4 |
+| **未来 EPLAN 桥是不是画饼？** | 是占位。但命名空间预留零成本，且 ws 多客户端架构天然支持 | 保留占位，不进 M1-M4 验收 |
+
+### 0.4 拷问后的架构修正（v0.1 → v0.2）
+
+1. **exe 瘦身**：放弃"内嵌 JS 运行时单 exe 全转换"（原 Q1-A）。exe 核心 = 桥 + Rust 原生能力（probe/validate/extract）。转换主链继续走扩展 WASM（已验证）；exe native 转换是增强不是前提。
+2. **"单 exe 接受 edz 产出 ads"降级为 M4 可选目标**，实现路径改为"Rust 提取 + 本机 Node mapper"或"mapper Rust 化"，不再嵌 JS 引擎。
+3. **事件面收窄**：M2 只回 `import.result`；入库数事件 M4。
+4. **桥的生命周期写死**：agent/用户拉起 serve，扩展自动重连，互不阻塞。
+5. 其余（ws 选型、三级闸门、凭据零经手、skill+MCP 并存）经拷问维持。
 
 ---
 
@@ -48,25 +97,26 @@ eleace.cn/design —— AICmd.run(...) / REST 读上下文
 
 ### 3.1 形态
 
-- **单一可执行**：Rust bin（新 crate 或 edz-worker 加 bin target，倾向独立 `apps/cli` 引 crates path 依赖，保持 monorepo 依赖流向不变）。
+- **单一可执行**：Rust bin，独立 `apps/cli` crate 引 crates path 依赖（保持 monorepo 依赖流向不变）。
 - 名称暂定 `edz`（`edz.exe`）。无安装器：解压即用；skills 里写明获取方式。
-- 复用：`crates/edz-worker`（native 档 2GB 解包，无 WASM 512MB 限制）+ ads-mapper 逻辑。
-  ⚠️ **mapper 是 TS**，Rust 单 exe 不能直接引。两条路线（需裁决，见 §9-Q1）：
-  - **A. 内嵌 JS 运行时**（boa/deno_core 类）跑 mapper dist —— 单 exe 真自包含，体积/复杂度上升。
-  - **B. CLI 只做 Rust 侧 + 桥接，映射仍走扩展 WASM 或 Node 侧**——exe 小，但"单 exe 完成转换"不成立。
-  - **C. mapper 核心逐步 Rust 化**（长期），过渡期 A。
-  - 草案倾向 **A（内嵌运行时 + 打包 mapper dist 进 exe）**，兑现"single executable accept edz → ads"。
+- **v0.2 裁决（拷问后，见 §0.3）**：exe 核心 = **桥 + Rust 原生能力**（probe/validate/extract）。
+  **不内嵌 JS 运行时**。mapper 是 TS，转换主链继续走扩展 WASM（已真机验证）；
+  "exe 自己完成 edz→ads" 是 **M4+ 可选增强**，路径二选一：
+  - Rust 提取 + 调本机 Node 跑 mapper dist（需 Node 在场，非真单 exe，但零新代码）；
+  - mapper 核心逐步 Rust 化（长期，真单 exe）。
+  理由：嵌 JS 引擎 = 体积+复杂度+第二份 mapper 漂移风险，而它解决的问题（大文件 native 转换）已有扩展调档 3072MB + 现有 native server 两条活路。**不为假想的完美形态阻塞主链。**
 
 ### 3.2 命令面（一次性命令，stdout JSON，exit code 语义化）
 
 ```
-edz convert <file.edz> [-o out.ads] [--profile native|wasm|meta] [--macros] [--name-wins] [--json]
-edz probe <file.edz>                 # 容器/部件数/预算判定
-edz validate <file.ads>              # ADS 结构校验
-edz info                             # 版本/能力清单（agent 自描述用）
-edz bridge serve [--port 8765]       # 起桥接服务（常驻，见 §4）
-edz bridge status                    # 扩展连接状态/登录态/可见 design 标签
-edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试/脚本用）
+edz probe <file.edz>                 # 容器/部件数/预算判定（Rust，M1）
+edz extract <file.edz> -o inter.json # Rust 提取中间模型（M1，native 档 2GB）
+edz validate <file.ads>              # ADS 结构校验（M4 随 native 转换一起做；M1 不含）
+edz info                             # 版本/能力清单（agent 自描述用，M1）
+edz bridge serve [--port 8765]       # 起桥接服务（常驻，M2，见 §4）
+edz bridge status                    # 扩展连接状态/登录态/可见 design 标签（M2）
+edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（M2）
+edz convert <file.edz> [-o out.ads]  # M4+ 可选增强（见 §3.1 裁决），M1 不做
 ```
 
 - 所有命令支持 `--json`：机器可读输出 `{ok, data, error:{code,message}, events?}`。
@@ -83,7 +133,7 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 ## 4. 桥接通道规格（CLI ↔ 扩展）
 
-### 4.1 传输选型（需裁决，§9-Q2）
+### 4.1 传输选型（已裁决：本地 ws，见 §9-Q2）
 
 | 方案 | 机制 | 优点 | 缺点 |
 |---|---|---|---|
@@ -103,7 +153,8 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 // 扩展→CLI 结果
 {"type":"result","id":"c1","ok":true,"data":{"modalFound":true,"materialCount":276}}
 // 扩展→CLI 事件（主动上报）
-{"type":"event","event":"import.confirmed","data":{"materialCount":276,"pageId":"..."}}
+{"type":"event","event":"import.result","data":{"modalFound":true,"materialCount":276}}   // M2
+{"type":"event","event":"import.confirmed","data":{"materialCount":276,"pageId":"..."}} // M4
 {"type":"event","event":"tab.visible","data":{"url":"https://www.eleace.cn/design/..."}}
 // 心跳
 {"type":"ping"} / {"type":"pong"}
@@ -111,13 +162,16 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 - `id` 关联请求/响应；超时默认 30s（转换类 300s）。
 - **大载荷**：>1MB 的 args（如 adsJson）走分片帧 `{"type":"chunk","id","seq","total","data"}` 或 CLI 落临时文件传路径（扩展 fetch 本地 http 端点取）。细节实现期定。
-- 命令白名单（v1）：`importAds`（开弹窗）、`readContext`（REST 读：页列表/特征树/符号库）、`getStatus`。**AICmd 其余 27 条写入命令 v1 不开放**，逐条评审后加（每条都要过 §6 确认策略）。
+- 命令白名单（v1，M2）：`getStatus`、`convertFile`（扩展 WASM 转换，产物回传）、`importAds`（开弹窗）、`convertAndImport`（前两者组合）。`readContext`（REST 只读）M4 进。**AICmd 其余 27 条写入命令 v1 不开放**，逐条评审后加（每条都要过 §6 确认策略）。
+- 事件面收窄（v0.2）：M2 只回 `import.result`（弹窗开成功/失败+材料数）；`import.confirmed`（入库数，需页面监听确定按钮）M4 再做。
 
-### 4.3 连接生命周期
+### 4.3 连接生命周期（v0.2 写死）
 
+- **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → 起 `edz bridge serve` 后台进程）；或用户双击 `scripts\bridge.bat`。不做开机自启、不做系统服务（过度设计）。
 - 扩展 background 启动即试连 `ws://127.0.0.1:8765`，指数退避重连（1s→30s 封顶）；MV3 worker 休眠用 `chrome.alarms` 周期唤醒保活。
 - CLI 未起 → 扩展静默重试，侧栏显示「CLI 未连接」（不影响现有本地转换功能，**桥接是增量不是前置**）。
-- 只绑 127.0.0.1；握手带一次性 token（CLI 启动时生成，写入用户目录约定文件，扩展经 native 侧或用户粘贴获取——token 分发细节 §9-Q3）。拒绝非扩展 origin。
+- **配对（Q3 已裁决）**：首次 `edz bridge serve` 打印 6 位配对码 → 用户贴进扩展侧栏设置 → 换长效 token 存 `chrome.storage.local`；此后握手带 token。只绑 127.0.0.1，拒绝无 token/错 token 连接。
+- **崩溃恢复**：serve 崩溃 → agent 下次 bridge status 发现不可达 → 重新拉起；扩展自动重连。无守护进程。
 
 ---
 
@@ -133,10 +187,10 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 1. **何时触发**：用户提到 EDZ/EPLAN 部件库/转 ADS/导入 eleace/私库。
 2. **CLI 获取与自检**：`edz info` 验证可用；不可用时的指引。
-3. **工作流**（自然语言→命令映射示例）：
-   - 「把这个 edz 转成 ads」→ `edz convert x.edz -o x.ads --json` → 汇报材料数/诊断/待补。
-   - 「转换并导入我的 eleace 私库」→ convert → `edz bridge status`（确认扩展在线+登录）→ `edz bridge send importAds` → **提醒用户去浏览器勾选并点确定** → 监听 `import.confirmed` 事件 → 汇报入库数。
-   - 「我私库里有哪些符号库」→ `bridge send readContext`（只读，免确认）。
+3. **工作流**（人话→命令映射示例，v0.2 主链走扩展转换）：
+   - 「把这个 edz 转成 ads」→ `edz bridge send convertFile`（扩展 WASM 链，文件路径过桥）→ 汇报材料数/诊断/待补。无桥时指引用户直接用扩展侧栏。
+   - 「转换并导入我的 eleace 私库」→ `edz bridge status`（确认扩展在线+登录）→ `bridge send convertAndImport`（扩展内转换+开弹窗）→ **提醒用户去浏览器勾选并点确定** → 收 `import.result` → 汇报「弹窗已开，N 个材料待确认」。
+   - 「我私库里有哪些符号库」→ `bridge send readContext`（只读，免确认，M4）。
 4. **安全规矩（硬）**：入库确认永远人工；agent 不得代点；写命令必须 `requireConfirm:true`；失败如实报错不静默重试写操作。
 5. **错误处置表**：exit 3 = 让用户起 `edz bridge serve` 并打开 design 页；校验不过 = 展示诊断让用户裁决；等等。
 
@@ -163,13 +217,13 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 | 期 | 交付 | 验收 |
 |---|---|---|
-| **M1 CLI 转换** | `edz convert/probe/validate/info --json` 单 exe（含内嵌 mapper，§9-Q1 裁决后定） | ABB/西门子产物与 baselines 一致；单 exe 无外部依赖跑通 |
-| **M2 桥接最小环** | `bridge serve/status/send` + 扩展 ws 客户端 + `importAds`/`getStatus` 两命令 + 心跳重连 | agent 经 CLI 开弹窗成功；断连自愈；token 拒绝非法连接 |
-| **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，自然语言「转换并导入」全链走通（入库人工点） |
-| **M4 事件回流 + 只读上下文** | `import.confirmed` 等事件 + readContext 白名单 | agent 能汇报「已入库 N 个」；能答「私库有哪些页/符号库」 |
-| **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链 NL 驱动 |
+| **M1 CLI 骨架** | `edz probe/extract/info --json` 单 exe（纯 Rust，无 JS 引擎）+ 独立 crate | probe/extract 与现有 native 链产物一致；exe 无外部依赖跑通 |
+| **M2 桥接最小环** | `bridge serve/status/send` + 扩展 ws 客户端 + `getStatus/convertFile/importAds/convertAndImport` + 配对码 + 心跳重连 + `import.result` | agent 经 CLI 让扩展转换 ABB 并开弹窗成功；断连自愈；错 token 被拒 |
+| **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，人话「转换并导入」全链走通（入库人工点） |
+| **M4 增强** | `import.confirmed` 事件 + readContext 白名单 + **可选** exe native 转换（Rust 提取+Node mapper 或 Rust 化） | agent 能汇报「已入库 N 个」；能答私库上下文；大文件 exe 通道产物与 baselines 一致 |
+| **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链人话驱动 |
 
-每期独立可用、向后兼容；M1 不依赖桥，M2 不依赖 skill。
+每期独立可用、向后兼容；M1 不依赖桥，M2 不依赖 skill，扩展离线功能全程不受影响。
 
 ---
 
@@ -182,16 +236,16 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 ---
 
-## 9. 待裁决问题（实现前必须定）
+## 9. 裁决记录（v0.2 经 §0.3 拷问后全部落定）
 
-| # | 问题 | 选项 | 草案倾向 |
+| # | 问题 | 裁决 | 依据 |
 |---|---|---|---|
-| Q1 | mapper(TS) 如何进单 exe | A 内嵌 JS 运行时 / B 映射留在扩展 / C Rust 化 | A（boa 或 deno_core，打包 dist） |
-| Q2 | 桥传输 | A 本地 ws / B Native Messaging / C 混合 | A（大载荷+多端） |
-| Q3 | token 分发 | 约定文件（CLI 写、扩展读不到文件→需 NM 或用户粘贴）/ 首次配对码 | 首次配对：CLI 打印 6 位码，用户贴进扩展设置页，换长效 token |
-| Q4 | CLI crate 位置 | apps/cli 独立 crate（Cargo workspace 成员）/ edz-worker 加 bin | 独立 crate，根 Cargo workspace 收编 |
-| Q5 | MCP 与 skill 谁主 | MCP 主 skill 辅 / skill 主 MCP 辅 | 并存：MCP 给工具，skill 给工作流+安全规矩 |
-| Q6 | 大载荷过桥 | 分片帧 / CLI 临时 http 端点供扩展 fetch | 临时端点（127.0.0.1，一次性 token URL，取后即焚） |
+| Q1 | mapper(TS) 如何进单 exe | **不嵌 JS 引擎**。转换主链走扩展 WASM；exe native 转换 = M4 可选（Node mapper 或 Rust 化） | F4 转换与桥接独立；嵌引擎是过度设计，已有两条活路 |
+| Q2 | 桥传输 | **本地 ws**（127.0.0.1:8765） | F7 载荷 10MB+ 超 NM 1MB 限；多端接入；免注册表 |
+| Q3 | token 分发 | **首次配对码**：CLI 打印 6 位码 → 用户贴进扩展侧栏 → 换长效 token | 扩展读不到本地文件；配对成本一次性且极低 |
+| Q4 | CLI crate 位置 | **apps/cli 独立 crate**，根 Cargo workspace 收编 | 依赖流向不变，edz-worker 保持纯引擎 |
+| Q5 | MCP 与 skill 谁主 | **并存**：MCP 给工具面，skill 给工作流+安全规矩（薄） | 二者职责不重叠 |
+| Q6 | 大载荷过桥 | **CLI 临时 http 端点**（127.0.0.1，一次性 token URL，取后即焚） | ws 分片复杂度高；http fetch 扩展原生支持 |
 
 ---
 
@@ -199,9 +253,9 @@ edz bridge send <command> [--args JSON] [--wait]   # 向扩展发命令（调试
 
 | 现有 | 在新架构中的角色 |
 |---|---|
-| `crates/edz-worker` native 档 | CLI 转换引擎直接复用 |
-| `packages/ads-mapper` dist | 内嵌进 CLI（Q1-A）；扩展 WASM 链保留为离线兜底 |
+| `crates/edz-worker` native 档 | CLI probe/extract 直接复用；M4 可选 native 转换的引擎 |
+| `packages/ads-mapper` + 扩展 WASM 链 | **转换主链**（已真机验证），桥只是给它加一个 agent 入口 |
 | `apps/extension` ea-import.ts | 桥的页面执行端，MAIN world 机制原样复用 |
 | `docs/api-map.md` | readContext/未来写命令的契约唯一依据 |
-| `scripts/e2e/baselines/` | CLI 产物回归基准 |
+| `scripts/e2e/baselines/` | 各期产物回归基准 |
 | `apps/web` | 不动；人类 GUI 通道与 agent 通道并存 |
