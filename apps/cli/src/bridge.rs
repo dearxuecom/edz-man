@@ -287,9 +287,14 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
     // 首帧必须 hello（10s 内）
     let hello = match tokio::time::timeout(Duration::from_secs(10), source.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(&t).unwrap_or(Value::Null),
-        _ => { let _ = sink.send(Message::text(r#"{"type":"error","code":"hello.timeout"}"#)).await; return Ok(()); }
+        _ => {
+            log_line(&format!("握手失败 hello.timeout origin={}", origin.as_deref().unwrap_or("(无)")));
+            let _ = sink.send(Message::text(r#"{"type":"error","code":"hello.timeout"}"#)).await;
+            return Ok(());
+        }
     };
     if hello["type"] != "hello" {
+        log_line(&format!("握手失败 hello.expected origin={}", origin.as_deref().unwrap_or("(无)")));
         let _ = sink.send(Message::text(r#"{"type":"error","code":"hello.expected"}"#)).await;
         return Ok(());
     }
@@ -308,12 +313,24 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
     };
     if !authed {
         let code = if !proto_ok { "protocol.mismatch" } else { "auth.failed" };
+        // 必须留痕：扩展「连不上」时，桥侧此前一个字都不记，只能靠猜。
+        log_line(&format!(
+            "握手被拒 {code} role={} protocol={} origin={}",
+            if role.is_empty() { "(空)" } else { role },
+            hello["protocol"],
+            origin.as_deref().unwrap_or("(无)"),
+        ));
         let _ = sink.send(Message::text(json!({"type":"error","code":code}).to_string())).await;
         return Ok(());
     }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let my_ext_id = NEXT_EXT_ID.fetch_add(1, Ordering::SeqCst);
+    log_line(&format!(
+        "握手通过 role={role} extVersion={} origin={}",
+        hello["extVersion"],
+        origin.as_deref().unwrap_or("(无)"),
+    ));
     match role {
         "extension" => {
             // 新扩展顶掉旧会话（踢掉旧连接，避免双活）
@@ -325,7 +342,11 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
             st.cli_tx.lock().await.push(tx.clone());
             let _ = sink.send(Message::text(json!({"type":"hello.ok","protocol":PROTOCOL}).to_string())).await;
         }
-        _ => { let _ = sink.send(Message::text(r#"{"type":"error","code":"role.unknown"}"#)).await; return Ok(()); }
+        _ => {
+            log_line(&format!("握手被拒 role.unknown role={role}"));
+            let _ = sink.send(Message::text(r#"{"type":"error","code":"role.unknown"}"#)).await;
+            return Ok(());
+        }
     }
 
     // 出站泵
@@ -432,7 +453,10 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
     // 清理：只清自己的会话（防旧连接滞后 close 清掉新会话）
     if role == "extension" {
         let mut ext = st.ext.lock().await;
-        if ext.as_ref().map(|s| s.id) == Some(my_ext_id) { *ext = None; }
+        if ext.as_ref().map(|s| s.id) == Some(my_ext_id) {
+            *ext = None;
+            log_line("扩展断开（连接关闭）");
+        }
     }
     if role == "cli" {
         st.cli_tx.lock().await.retain(|c| !c.same_channel(&tx));

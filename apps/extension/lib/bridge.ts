@@ -25,6 +25,9 @@ const PROTOCOL = 1;
 const HEARTBEAT_MS = 25_000;
 const STALE_MS = 60_000;
 const PROBE_TIMEOUT_MS = 500;
+/** 锁定端口（上次连成功过）给足握手时间：桥要先 peek 首块 → ws 升级 → 等 hello → 回 hello.ok，
+ *  机器繁忙/刚启动时 500ms 会不够。候选段仍用 500ms 保持整轮扫描够快。 */
+const LOCKED_PROBE_TIMEOUT_MS = 2_000;
 
 let ws: WebSocket | null = null;
 let state: BridgeState = 'disconnected';
@@ -62,27 +65,33 @@ async function setState(s: BridgeState, err: string | null = null) {
   await chrome.storage.local.set({ bridgeStatus: status });
 }
 
+/** 探测结果：必须区分「没人监听」和「桥明确拒绝了握手」——
+ *  两者处置完全不同（后者是版本/协议问题，不是桥没起来），混为一谈会让人白等。 */
+type ProbeResult =
+  | { ok: true }
+  | { ok: false; reason: 'timeout' | 'closed' | 'rejected'; code?: string };
+
 /** 单端口短探：ws 连 + hello（Origin 由浏览器自动带）→ hello.ok 才算命中 */
-function probePort(port: number): Promise<boolean> {
+function probePort(port: number, timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
   return new Promise((resolve) => {
     let settled = false;
-    const done = (ok: boolean, sock?: WebSocket) => {
+    const done = (r: ProbeResult, sock?: WebSocket) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (ok && sock) {
+      if (r.ok && sock) {
         adoptConnection(sock, port);
       } else {
         try { sock?.close(); } catch { /* noop */ }
       }
-      resolve(ok);
+      resolve(r);
     };
-    const timer = setTimeout(() => done(false, sock), PROBE_TIMEOUT_MS);
+    const timer = setTimeout(() => done({ ok: false, reason: 'timeout' }, sock), timeoutMs);
     let sock: WebSocket;
     try {
       sock = new WebSocket(`ws://127.0.0.1:${port}`);
     } catch {
-      done(false);
+      done({ ok: false, reason: 'closed' });
       return;
     }
     sock.onopen = () => {
@@ -93,14 +102,15 @@ function probePort(port: number): Promise<boolean> {
       try {
         const v = JSON.parse(String(e.data));
         if (v.type === 'hello.ok') {
-          done(true, sock);
+          done({ ok: true }, sock);
         } else if (v.type === 'error') {
-          done(false, sock);
+          // 桥活着但拒绝了：auth.failed / protocol.mismatch —— 必须如实记下原因
+          done({ ok: false, reason: 'rejected', code: String(v.code ?? 'unknown') }, sock);
         }
       } catch { /* 非 JSON 忽略 */ }
     };
-    sock.onerror = () => done(false, sock);
-    sock.onclose = () => done(false, sock);
+    sock.onerror = () => done({ ok: false, reason: 'closed' }, sock);
+    sock.onclose = () => done({ ok: false, reason: 'closed' }, sock);
   });
 }
 
@@ -154,7 +164,15 @@ function adoptConnection(sock: WebSocket, port: number) {
   heartbeatTimer = setInterval(() => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (Date.now() - lastPong > STALE_MS) {
-      void setState('stale', '心跳超时');
+      // 僵尸 socket 必须**主动拆掉重连**。只标 stale 不会自愈：connect() 见 readyState===OPEN
+      // 就早退，于是永远卡在 stale，只有重载扩展（清空模块状态）才能救——这正是
+      // 「不重载就永远连不上」的根因。
+      const dead = ws;
+      ws = null;
+      void setState('disconnected', '心跳超时，已断开重连');
+      try { dead.close(); } catch { /* noop */ }
+      scheduleReconnect();
+      return;
     }
     ws.send(JSON.stringify({ type: 'ping' }));
   }, HEARTBEAT_MS);
@@ -173,9 +191,15 @@ function scheduleReconnect() {
 /** 主连接流程：锁定端口优先 → 候选段扫描（全自动，无需任何用户输入） */
 export function connect(): Promise<void> {
   if (ws && ws.readyState === WebSocket.OPEN) {
-    // 已连：刷新 storage（侧栏可能刚清过/初开，需同步当前态）
-    void setState('connected');
-    return Promise.resolve();
+    // 已连：先确认不是僵尸（心跳早于 STALE_MS）。僵尸 socket 的 readyState 仍是 OPEN，
+    // 若在这里无条件早退，alarms/侧栏的每次重连都会被吞掉 → 永久卡死。
+    if (Date.now() - lastPong <= STALE_MS) {
+      void setState('connected');
+      return Promise.resolve();
+    }
+    const dead = ws;
+    ws = null;
+    try { dead.close(); } catch { /* noop */ }
   }
   // 重入合并：扫描进行中再来 connect() 直接等同一个 promise，绝不并发开第二个扫描
   if (connecting) return connecting;
@@ -185,17 +209,27 @@ export function connect(): Promise<void> {
 
 async function doConnect(): Promise<void> {
   void setState('handshaking');
-  const port = await getStoredPort();
+  const stored = await getStoredPort();
+  const preferred = stored ?? lockedPort;
   const order: number[] = [];
-  if (port) order.push(port);
+  if (preferred) order.push(preferred);
   if (lockedPort && !order.includes(lockedPort)) order.push(lockedPort);
   for (let p = PORT_BASE; p < PORT_BASE + PORT_COUNT; p++) if (!order.includes(p)) order.push(p);
 
-  for (const p of order) {
-    const ok = await probePort(p);
-    if (ok) return;
+  let rejected: string | null = null;
+  for (let i = 0; i < order.length; i++) {
+    const p = order[i];
+    const r = await probePort(p, i === 0 && preferred ? LOCKED_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS);
+    if (r.ok) return;
+    if (r.reason === 'rejected') rejected = `${p}: ${r.code}`;
   }
-  void setState('disconnected', '候选端口未发现 edz 桥');
+  // 区分「没桥」与「桥拒绝」：后者是版本/协议不匹配，等再久也不会好，必须说清楚
+  void setState(
+    'disconnected',
+    rejected
+      ? `桥拒绝了握手（${rejected}）—— 扩展或 edz 版本过旧，重载扩展 / 更新 edz`
+      : '候选端口未发现 edz 桥',
+  );
   scheduleReconnect();
 }
 
