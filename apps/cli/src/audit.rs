@@ -34,7 +34,8 @@ const CREDENTIAL_KEYS: &[&str] = &[
     "token", "authorization", "accesstoken", "refreshtoken", "jwt", "password", "secret", "sessiontoken",
 ];
 
-fn base_dir() -> PathBuf {
+/// edz 本地基址（`%LOCALAPPDATA%\edz`）。doctor 的工作目录也落这里，避免污染调用方 cwd。
+pub fn base_dir() -> PathBuf {
     if let Ok(d) = std::env::var("EDZ_AUDIT_DIR") {
         if !d.is_empty() { return PathBuf::from(d); }
     }

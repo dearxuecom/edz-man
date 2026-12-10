@@ -80,7 +80,7 @@ edz <command> [args]
   bridge serve [--daemon]       桥接服务（--daemon 后台守护无窗口；缺省前台）
   bridge status|send|stop       快照/发命令/停自家 serve（M2）
   import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
-  doctor [--json] [--fix]       全链环境体检 D1-D10
+  doctor [--json] [--fix]       全链环境体检 D1-D13
   mcp                           stdio MCP server（命令面暴露为 tools，M3）
 所有命令 stdout 输出 JSON。退出码 0/1/2/3/4/5 见设计规格 §3.2。";
 

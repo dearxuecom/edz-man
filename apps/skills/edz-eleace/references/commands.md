@@ -32,7 +32,7 @@
 | `edz bridge status` | P2-P6 快照：`{bridge:{ok,port}, ext:{ok,hello,lastSeenSecs}}` |
 | `edz bridge send <cmd> [--args JSON] [--wait]` | 向扩展发命令。白名单：`getStatus / importAds / readContext` |
 | `edz import <file.edz\|.ads> [--wait]` | 编排：convert（若 edz）→ 临时 http 端点 → importAds 开弹窗 |
-| `edz doctor [--json] [--fix]` | D1-D10 全链体检。`--fix` 只修 serve/临时文件 |
+| `edz doctor [--json] [--fix]` | D1-D13 全链体检。`--fix` 只修自有组件：拉起 serve（D2）、装宿主技能薄壳（D11） |
 | `edz mcp` | stdio MCP server（11 tools，含 `edz_skills`/`edz_audit`；见 core §6） |
 | `edz bridge stop` | 停自家 serve（核实 pid 命令行后按 pid 终止，**绝不按映像名杀**） |
 

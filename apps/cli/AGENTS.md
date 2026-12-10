@@ -10,7 +10,7 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 | `src/main.rs` | 命令分发 + stdout JSON 契约（`{ok,data}` / `{ok:false,error:{code,message}}`）；退出码 0/1/2/3/4/5 |
 | `src/embed.rs` | 内嵌 mapper（QuickJS）执行层：convert / validate / unpack。**大载荷分段序列化**（见下） |
 | `src/bridge.rs` | M2 桥：serve/status/send/put_payload。**零配对 Origin 校验**（见下） |
-| `src/doctor.rs` | D1-D10 全链体检；`--fix` 只修自有组件（拉起 serve / 清自有临时文件） |
+| `src/doctor.rs` | D1-D13 全链体检；`--fix` 只修自有组件（拉起 serve / 装宿主技能薄壳），绝不碰浏览器/PATH/用户文件 |
 | `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 **11 个 tools**（含 `edz_skills`/`edz_audit`），newline-delimited JSON-RPC |
 | `src/skills.rs` | 内嵌 agent 指令（薄壳化）：`skills list/get/install`；只 `include_str!`，不复制指令文本 |
 | `src/audit.rs` | 本地审计（spec §6.4）：`%LOCALAPPDATA%\edz\audit.log` JSONL，1MB 滚动留一代；cmd 由 main 统一出口留痕，result/event 由 serve 留痕；白名单小元数据，**无 ads 全文与凭据**；`EDZ_AUDIT_DIR` 可重定向（e2e 隔离） |
@@ -35,7 +35,7 @@ edz bridge stop                   # 停自家 serve（核实 pid 命令行后按
 edz bridge status                 # 快照（bridge/ext.ok/hello/capabilities）
 edz bridge send <cmd> [--args JSON] [--wait]   # 白名单 getStatus/importAds/readContext
 edz import <file.edz|.ads> [--wait]  # convert(若 edz)+过桥开导入弹窗（入库人工点）
-edz doctor [--json] [--fix]       # D1-D10 体检
+edz doctor [--json] [--fix]       # D1-D13 体检
 edz mcp                           # stdio MCP server（11 tools）
 ```
 
@@ -74,7 +74,7 @@ edz mcp                           # stdio MCP server（11 tools）
 
 ## 硬规矩
 
-1. **scratch 只进仓内 `.scratch/`**（doctor D10 探针也写 `.scratch/`，绝不落 C: 系统 temp）。
+1. **scratch 只进仓内 `.scratch/`**（绝不落 C: 系统 temp）。**注意**：exe 作为分发物给新手用时工作目录不可假设在仓内，故 doctor D10 与大载荷落盘一律用 `%LOCALAPPDATA%\edz\work`（`EDZ_WORK_DIR` 可重定向），**绝不在调用方 cwd 建目录**。
 2. **重编前查 exe 锁**：serve/convert/validate 进程占用 `target/debug/edz.exe` 时 cargo 报 `failed to remove edz.exe (os error 5)`。按 **PID** `taskkill //PID <pid> //F`（绝不按映像名杀），停 serve 再编。
 2b. **重编前查磁盘**（根 AGENTS.md 铁律 4）：`no space on device` / LNK1102 = 缓存把盘吃满。
    回收 `node scripts/clean-build-cache.mjs [--dry-run]`，**删完立刻审计+清空回收站并 du/df 复核**（shim 会把 rm 转进回收站）。

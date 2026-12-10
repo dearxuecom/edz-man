@@ -87,6 +87,24 @@
   单元 8/0（含白名单大小写坑：META_KEYS 须全小写；数组不递归是防整包遍历的正确边界）。
   真机验证：import-confirm-e2e 6/0 后 `edz audit` 可见 `import.confirmed{ok:false,reason:cancelled}` 留痕。
 
+#### doctor D11-D13：宿主可达性 + 磁盘余量（并修 D10 污染调用方 cwd）
+
+排查「真 agent 端到端」为什么没验通时发现：doctor 只查桥/浏览器/页面，**查不到宿主 agent 能否真的调起 edz**。
+补三项并修一个真 bug：
+
+- **D10 修 bug**：原实现用 `current_dir()/.scratch` —— agent 从用户主目录调 `edz doctor` 会在那儿建目录，
+  **直接污染 C 盘**（本轮 C 盘告急的同类问题）。改为 `%LOCALAPPDATA%\edz\work`（与审计日志同基址，
+  `EDZ_WORK_DIR` 可重定向），**绝不在调用方 cwd 建目录**。
+- **D11 宿主技能安装**：查 `~/.workbuddy/skills/edz-eleace/SKILL.md` 是否存在且与本 exe 内嵌薄壳**逐字同源**。
+  未装 → `--fix` 可代装（只写一个文件，不删任何东西）；不同源 → 只指引 `skills install --force`，**不自动覆盖**。
+  实测抓到「宿主技能根本没装」——这正是端到端没验通的根因。
+- **D12 exe 可达性**：当前 exe 是否在 `PATH`。不在 → 报 exe 所在目录 + 指引；**绝不自动改用户环境变量**。
+- **D13 磁盘余量**（补 spec D10 后半句「余量充足」）：Win32 `GetDiskFreeSpaceExW` / `df -Pk`，
+  <512MB → ❌ 先清盘；<2GB → ⚠️ 提醒大文件转换前留空间。
+- `--fix` 边界不变：**只修自有组件**（拉 serve、装技能薄壳），绝不碰浏览器/PATH/用户文件。
+- 新增 `scripts/e2e/doctor-smoke.mjs`（**只读，不跑 `--fix`**：那会动用户 skills 目录与守护进程）**13/0**；
+  单元 12/0、skills 24/0、mcp 10/0、audit 20/0 全绿。实机 `--fix` 双修（拉守护 pid 5364 + 装薄壳）已人工验过。
+
 #### M4 — import.confirmed + readContext
 - `readContext` 只读白名单（loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials，L1 免确认）。
 - **F2 凭据泄露修复（真机发现的真 bug）**：`query-login-info` 响应 data 夹带 `token` 明文，只读白名单会把凭据顺桥送到 agent。

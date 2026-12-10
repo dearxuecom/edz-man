@@ -60,7 +60,7 @@ fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "edz_doctor",
-            description: "全链环境体检 D1-D10（桥/浏览器/扩展/登录/design 页/能力/引擎）。排障第一步。fix=true 只自动修 serve/临时文件。",
+            description: "全链环境体检 D1-D13（桥/浏览器/扩展/登录/design 页/能力/引擎/宿主技能/PATH/磁盘余量）。排障第一步。fix=true 只修自有组件：拉起 serve、装宿主技能薄壳；绝不碰浏览器/PATH/用户文件。",
             schema: json!({"type":"object","properties":{"fix":{"type":"boolean","description":"自动修可修项（只 serve/临时文件）"}}}),
         },
         ToolDef {
