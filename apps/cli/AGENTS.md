@@ -36,6 +36,9 @@ edz bridge status                 # 快照（bridge/ext.ok/hello/capabilities）
 edz bridge send <cmd> [--args JSON] [--wait]   # 白名单 getStatus/importAds/readContext
 edz import <file.edz|.ads> [--wait]  # convert(若 edz)+过桥开导入弹窗（入库人工点）
 edz doctor [--json] [--fix]       # D1-D13 体检
+edz audit [--tail N]                # 读本地审计日志（JSONL，不含 ads 全文与凭据）
+# 安装位置约定（分发/新手装机）：release exe 复制到 %LOCALAPPDATA%\edz\bin\edz.exe，
+# 并把该目录**追加**到用户 PATH（不动系统 PATH，幂等，绝对路径）。doctor D12 会验这一条。
 edz mcp                           # stdio MCP server（11 tools）
 ```
 
