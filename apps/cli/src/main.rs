@@ -56,7 +56,8 @@ edz <command> [args]
   convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark]
                                 完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
-  bridge serve|status|send      桥接服务/快照/发命令（M2）
+  bridge serve [--daemon]       桥接服务（--daemon 后台守护无窗口；缺省前台）
+  bridge status|send|stop       快照/发命令/停自家 serve（M2）
   import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
   doctor [--json] [--fix]       全链环境体检 D1-D10
   mcp                           stdio MCP server（命令面暴露为 tools，M3）
@@ -89,6 +90,7 @@ fn cmd_info() -> ExitCode {
             "edzWorker": edz_worker::get_version(),
         },
         "commands": ["info", "probe", "extract", "convert", "validate", "bridge", "import", "doctor", "mcp"],
+        "bridgeSubcommands": ["serve", "serve --daemon", "status", "send", "stop"],
         "mapper": {
             "embedded": true,
             "sha256": embed::MAPPER_SHA.lines().next().unwrap_or("").split(' ').next().unwrap_or(""),
@@ -131,14 +133,39 @@ fn cmd_bridge(args: &[String]) -> ExitCode {
     match sub {
         "serve" => {
             let mut port: Option<u16> = None;
+            let mut daemon = false;
             let mut i = 2;
             while i < args.len() {
                 if args[i] == "--port" {
                     i += 1;
                     port = args.get(i).and_then(|s| s.parse().ok());
                     if port.is_none() { return fail(2, "usage.missingValue", "--port 需要数字"); }
+                } else if args[i] == "--daemon" || args[i] == "-d" {
+                    daemon = true;
                 } else { return fail(2, "usage.unknownFlag", &format!("未知参数: {}", args[i])); }
                 i += 1;
+            }
+            if daemon {
+                // 后台守护：detached 无窗口，父进程/控制台退出不影响；已在跑则幂等
+                return match bridge::spawn_daemon(port) {
+                    Ok(pid) => {
+                        // 等就绪（最多 5s），把实际端口一并回报
+                        let mut ready = false;
+                        for _ in 0..20 {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            if rt().block_on(bridge::status()).is_ok() { ready = true; break; }
+                        }
+                        let disc = bridge::read_discovery();
+                        ok(json!({
+                            "pid": pid,
+                            "ready": ready,
+                            "port": disc.map(|d| d.port),
+                            "log": bridge::log_path().to_string_lossy(),
+                            "note": "后台守护已拉起（无窗口，关终端不影响）；扩展自动发现端口",
+                        }))
+                    }
+                    Err(e) => fail(1, "bridge.spawnFailed", &format!("{e}")),
+                };
             }
             match rt().block_on(bridge::serve(port)) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -147,6 +174,18 @@ fn cmd_bridge(args: &[String]) -> ExitCode {
                     let code = if msg.contains("portExhausted") { "bridge.portExhausted" } else { "bridge.serveFailed" };
                     fail(1, code, &msg)
                 }
+            }
+        }
+        "stop" => {
+            // 只停发现文件指向的自家 serve（校验 pid 命令行含 edz + bridge serve），绝不按映像名杀
+            let d = match bridge::read_discovery() {
+                Some(d) => d,
+                None => return ok(json!({"stopped": false, "note": "无 serve 在跑（无发现文件）"})),
+            };
+            match bridge::stop_daemon(d.pid) {
+                Ok(true) => ok(json!({"stopped": true, "pid": d.pid})),
+                Ok(false) => ok(json!({"stopped": false, "pid": d.pid, "note": "pid 不是 edz serve（可能已被替换），未动它"})),
+                Err(e) => fail(1, "bridge.stopFailed", &format!("{e}")),
             }
         }
         "status" => match rt().block_on(bridge::status()) {
@@ -182,7 +221,7 @@ fn cmd_bridge(args: &[String]) -> ExitCode {
                 Err(e) => fail(3, "bridge.down", &format!("{e}")),
             }
         }
-        _ => fail(2, "usage.unknownCommand", "bridge serve|status|send"),
+        _ => fail(2, "usage.unknownCommand", "bridge serve [--daemon]|status|send|stop"),
     }
 }
 

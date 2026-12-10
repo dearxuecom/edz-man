@@ -101,7 +101,8 @@ edz validate <file.ads>               # ADS 结构校验，内嵌 zod schema（M
 edz info                              # 版本/能力/protocol（agent 自检，M1）
 edz doctor [--json] [--fix]           # 环境体检：全链逐层检查+诊断+可修项自动修（M2，§3.3）
 edz import <file.edz|file.ads> [--wait]  # 编排：必要时 convert → 桥发 importAds → 等弹窗结果（M2）
-edz bridge serve [--port 47632]       # 起桥接服务（常驻，M2；占用自动顺延，§4.1）
+edz bridge serve [--daemon] [--port 47632]  # 起桥接服务（--daemon 后台守护无窗口；占用自动顺延，§4.1）
+edz bridge stop                       # 停自家 serve（核实 pid 命令行后按 pid 终止，绝不按映像名杀）
 edz bridge status                     # P2-P6 全快照（M2，§4.4）
 edz bridge send <command> [--args JSON] [--wait]  # 向扩展发命令（调试/脚本用，M2）
 edz mcp                               # stdio MCP server，命令面暴露为 tools（M3）
@@ -213,7 +214,9 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 
 ### 4.3 连接生命周期
 
-- **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → 起 `edz bridge serve` 后台进程）；或用户双击 `scripts\bridge.bat`（macOS/Linux：`scripts/bridge.sh`）。不做开机自启、不做系统服务。
+- **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → `edz bridge serve --daemon`）；或用户双击 `scripts\bridge.bat`（它也是拉守护即退，**不留黑窗口**）。不做开机自启、不做系统服务/注册表。
+  - **守护实现（用户裁决：黑窗口留着别关会坑新手）**：`--daemon` = detached 无窗口子进程（Windows `DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW`；unix `process_group(0)`），父进程/控制台退出不影响；**幂等**（发现文件在且 TCP 可达 → 直接返回现有 pid）；等就绪（≤5s）后回报实际端口；日志追加 `%LOCALAPPDATA%\edz\serve.log`（>4MB 截半滚动）。
+  - **停止**：`edz bridge stop` 先用 CIM/`/proc` 核实该 pid 命令行确实是 edz bridge serve（防 pid 复用误杀），再按 pid 终止并清发现文件。**绝不按映像名杀。**
 - 扩展 background 启动即试连，指数退避重连（1s→30s 封顶）；MV3 worker 休眠用 `chrome.alarms` 周期唤醒保活。
 - CLI 未起 → 扩展静默重试，离线转换不受影响（**桥接是增量不是前置**）。
 - **扩展侧连接状态探测（侧栏常显状态灯，四态）**：
@@ -234,7 +237,7 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 | 层 | 检查项 | 怎么检 | 失败 code | agent/用户补救 |
 |---|---|---|---|---|
 | P1 CLI 在场 | `edz info` 可执行 | agent 本地跑 | `cli.missing` | skill 指引下载/解压路径 |
-| P2 桥可达 | serve 在监听 | `edz bridge status`（TCP 探测） | `bridge.down` | agent 拉起 `edz bridge serve` |
+| P2 桥可达 | serve 在监听 | `edz bridge status`（TCP 探测） | `bridge.down` | agent 拉起 `edz bridge serve --daemon` |
 | P3 扩展在线 | ws 已握手 + 心跳新鲜（<60s） | serve 会话表 | `ext.offline` | 指引用户开浏览器/启用扩展；MV3 休眠由 alarms 自愈 |
 | P4 **eleace 已登录** | 扩展对 eleace 发只读 REST 探针（轻量列表端点），401/跳登录页 = 未登录 | 扩展侧执行，结果进 `getStatus` | `eleace.loggedOut` | **agent 只提醒用户去登录，绝不代登录、不碰凭据**（F2） |
 | P5 design 页就绪 | 存在可见 `eleace.cn/design/*` 标签且页面 JS 上下文可用 | 扩展查 tabs + 注入探针 | `design.notOpen` / `design.notReady` | 指引用户打开目标 design 页（导入弹窗需要页面舞台） |
@@ -295,7 +298,7 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
    - 「转换并导入我的 eleace 私库」→ `edz bridge status`（P2-P6 全快照）→ `edz import x.edz --wait`（exe 转换+过桥开弹窗）→ **提醒用户去浏览器勾选并点确定** → 收 `import.result` → 汇报「弹窗已开，N 个材料待确认」。
    - 「我私库里有哪些符号库」→ `bridge send readContext`（只读，免确认，M4）。
 4. **安全规矩（硬）**：入库确认永远人工；agent 不得代点；写命令必须 `requireConfirm:true`；失败如实报错不静默重试写操作。
-5. **错误处置表**：exit 3 = 拉起 `edz bridge serve`；exit 5 按 error.code 走 §4.4 补救列（`eleace.loggedOut` = **提醒用户登录，绝不代登录**；`design.notOpen` = 指引开 design 页；`cap.missing` = 报告缺失能力并降级）；校验不过 = 展示诊断让用户裁决。
+5. **错误处置表**：exit 3 = 拉起 `edz bridge serve --daemon`；exit 5 按 error.code 走 §4.4 补救列（`eleace.loggedOut` = **提醒用户登录，绝不代登录**；`design.notOpen` = 指引开 design 页；`cap.missing` = 报告缺失能力并降级）；校验不过 = 展示诊断让用户裁决。
 6. **写链前置纪律**：任何写链第一步必调 `getStatus`（§4.4），不满足先补救再发令；bundle 漂移（`cap.changed`）时如实告知用户能力变化，不硬试。
 
 ### 5.3 未来 skill 族（占位）

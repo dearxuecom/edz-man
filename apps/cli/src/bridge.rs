@@ -56,6 +56,12 @@ pub fn discovery_path() -> PathBuf {
     base.join("edz").join("bridge.json")
 }
 
+/// serve 日志（detached 无控制台，排障看这里）：%LOCALAPPDATA%\edz\serve.log
+pub fn log_path() -> PathBuf {
+    let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
+    base.join("edz").join("serve.log")
+}
+
 pub fn read_discovery() -> Option<Discovery> {
     let s = std::fs::read_to_string(discovery_path()).ok()?;
     let v: Value = serde_json::from_str(&s).ok()?;
@@ -76,6 +82,117 @@ fn write_discovery(d: &Discovery) -> Result<()> {
     std::fs::write(&tmp, serde_json::to_vec_pretty(&v)?)?;
     std::fs::rename(&tmp, &p)?;
     Ok(())
+}
+
+/// 追加一行带时间戳的日志（best-effort，失败不影响 serve）。
+fn log_line(msg: &str) {
+    use std::io::Write;
+    let p = log_path();
+    let _ = std::fs::create_dir_all(p.parent().unwrap());
+    if let Ok(meta) = std::fs::metadata(&p) {
+        if meta.len() > 4 << 20 {
+            // 截半：保留后半（简单滚动，避免引入日志框架）
+            if let Ok(s) = std::fs::read(&p) {
+                let _ = std::fs::write(&p, &s[s.len() / 2..]);
+            }
+        }
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
+}
+
+/// 后台拉起 serve（detached、无窗口）。已在跑则幂等返回现有 pid。
+/// Windows: DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP（不随父控制台关闭而死，无黑窗）。
+/// 其他平台: 新会话（process_group(0)）。stdout/stderr 丢弃，日志走 log_path()。
+pub fn spawn_daemon(port: Option<u16>) -> Result<u32> {
+    // 幂等：发现文件在且握手可达 → 不重复起
+    if let Some(d) = read_discovery() {
+        if std::net::TcpStream::connect_timeout(
+            &SocketAddr::from(([127, 0, 0, 1], d.port)),
+            Duration::from_millis(300),
+        ).is_ok() {
+            return Ok(d.pid);
+        }
+    }
+    let exe = std::env::current_exe().context("无法定位自身 exe")?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("bridge").arg("serve");
+    if let Some(p) = port { cmd.arg("--port").arg(p.to_string()); }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // DETACHED_PROCESS(0x8) | CREATE_NEW_PROCESS_GROUP(0x200) | CREATE_NO_WINDOW(0x08000000)
+        cmd.creation_flags(0x8 | 0x200 | 0x0800_0000);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let child = cmd.spawn().context("拉起 serve 失败")?;
+    Ok(child.id())
+}
+
+/// 停自家 serve：先核实 pid 的命令行确实是 edz … bridge serve（防 pid 复用误杀他人），
+/// 再按 pid 终止。**绝不按映像名杀。** 停成功后清发现文件。
+pub fn stop_daemon(pid: u32) -> Result<bool> {
+    if !pid_is_edz_serve(pid) {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .output()
+            .context("taskkill 执行失败")?;
+        if !out.status.success() {
+            return Err(anyhow!("taskkill: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    }
+    #[cfg(unix)]
+    {
+        let out = std::process::Command::new("kill").arg(pid.to_string()).output()?;
+        if !out.status.success() {
+            return Err(anyhow!("kill: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    }
+    // 清发现文件（只清指向这个 pid 的）
+    if let Some(d) = read_discovery() {
+        if d.pid == pid { let _ = std::fs::remove_file(discovery_path()); }
+    }
+    log_line(&format!("serve 被 stop（pid={pid}）"));
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn pid_is_edz_serve(pid: u32) -> bool {
+    // PowerShell CIM 查命令行（wmic 在沙箱黑名单）；只读，不动进程
+    let script = format!(
+        "(Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\").CommandLine"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output();
+    match out {
+        Ok(o) => {
+            let s = String::from_utf8_lossy(&o.stdout).to_lowercase();
+            s.contains("edz") && s.contains("bridge") && s.contains("serve")
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(unix)]
+fn pid_is_edz_serve(pid: u32) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/cmdline")) {
+        Ok(s) => { let l = s.to_lowercase(); l.contains("edz") && l.contains("bridge") && l.contains("serve") }
+        Err(_) => false,
+    }
 }
 
 fn gen_code(len: usize) -> String {
@@ -131,6 +248,8 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
 
     eprintln!("edz bridge serve 监听 ws://127.0.0.1:{bound}");
     eprintln!("扩展会自动发现并连接（零配对）；入库永远人工点确定");
+    // detached 模式没有控制台：关键事件追加写日志文件（>4MB 截半，防无限膨胀）
+    log_line(&format!("serve 启动 pid={} port={bound}", std::process::id()));
 
     loop {
         let (stream, _peer) = listener.accept().await?;
@@ -138,6 +257,7 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
         tokio::spawn(async move {
             if let Err(e) = handle_conn(stream, st, bound).await {
                 eprintln!("conn 结束: {e}");
+                log_line(&format!("conn 结束: {e}"));
             }
         });
     }

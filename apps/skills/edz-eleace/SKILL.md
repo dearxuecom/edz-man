@@ -40,7 +40,7 @@ edz convert <file.edz> -o <out.ads> [--macros] [--name-wins]
 edz bridge status               # P2-P6 全快照，一次拿全
 edz import <file.edz|.ads> --wait
 ```
-- `bridge status` 报 `bridge.down` → 拉起 `edz bridge serve`（后台常驻；或让用户双击 `scripts\bridge.bat`）。
+- `bridge status` 报 `bridge.down` → 拉起 `edz bridge serve --daemon`（后台守护，无窗口，关终端不影响；幂等。或让用户双击 `scripts\bridge.bat`，它也是拉守护即退）。
 - 报 `ext.offline` → 指引用户开浏览器、启用扩展（扩展会自动重连，MV3 休眠由 alarms 自愈）。
 - 报未登录 → **提醒用户去 eleace 登录**，绝不代登录。
 - 无 design 页 → 指引用户打开 `https://www.eleace.cn/design` 并进入项目编辑器。
@@ -63,7 +63,7 @@ edz doctor --json [--fix]
 
 | exit | error.code | agent 动作 |
 |---|---|---|
-| 3 | `bridge.down` | 拉起 `edz bridge serve`，重试一次 |
+| 3 | `bridge.down` | 拉起 `edz bridge serve --daemon`，重试一次 |
 | 5 | `ext.offline` | 指引开浏览器/启用扩展；等 alarms 自愈（≤30s）再查 |
 | 5 | `eleace.loggedOut` | **提醒用户登录，绝不代登录**；停下不重发写命令 |
 | 5 | `design.notOpen` / `design.notReady` | 指引打开/等待 design 页加载完 |

@@ -20,7 +20,7 @@
 
 | 命令 | 作用 |
 |---|---|
-| `edz bridge serve [--port 47632]` | 起桥接服务（常驻）。占用自动顺延 47632-47641，实际端口写 `%LOCALAPPDATA%\edz\bridge.json` |
+| `edz bridge serve [--daemon] [--port 47632]` | 起桥接服务。`--daemon` 后台守护（无窗口、detached、幂等，日志 `%LOCALAPPDATA%\edz\serve.log`）；缺省前台。占用自动顺延 47632-47641，实际端口写 `%LOCALAPPDATA%\edz\bridge.json` |
 | `edz bridge status` | P2-P6 快照：`{bridge:{ok,port}, ext:{ok,hello,lastSeenSecs}}` |
 | `edz bridge send <cmd> [--args JSON] [--wait]` | 向扩展发命令。白名单：`getStatus / importAds / readContext` |
 | `edz import <file.edz\|.ads> [--wait]` | 编排：convert（若 edz）→ 临时 http 端点 → importAds 开弹窗 |
@@ -58,7 +58,7 @@ materials 分页：`--args '{"key":"materials","body":{"pageIndex":1,"pageSize":
 | code | 层 | 补救 |
 |---|---|---|
 | `cli.missing` | P1 | 下载/解压 exe，加 PATH |
-| `bridge.down` | P2 | 拉起 `edz bridge serve` |
+| `bridge.down` | P2 | 拉起 `edz bridge serve --daemon` |
 | `bridge.portExhausted` | P2 | 47632-47641 全占，doctor 报占用 PID |
 | `ext.offline` | P3 | 开浏览器/启用扩展；alarms 自愈 ≤30s |
 | `eleace.loggedOut` | P4 | 提醒用户登录，绝不代登录 |

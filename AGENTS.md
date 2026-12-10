@@ -44,7 +44,7 @@ CLI（agent 桥接核心，详见 `apps/cli/AGENTS.md`）：
 ```bash
 cargo build -p edz-cli            # → target/debug/edz.exe（release 加 --release）
 edz convert <file.edz> -o out.ads # 大文件照转（QuickJS 分段序列化，西门子 131MB 不 OOM）
-edz bridge serve                  # 零配对桥（47632-47641），扩展自动扫端口连
+edz bridge serve --daemon         # 零配对桥（47632-47641）后台守护无窗口；stop 停自家 serve
 edz doctor --json                 # D1-D10 全链体检
 edz mcp                           # stdio MCP server（9 tools）
 ```

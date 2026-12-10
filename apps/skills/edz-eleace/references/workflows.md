@@ -33,7 +33,7 @@ edz convert 西门子5SY小型断路器_3D大学.edz -o sie.ads
 ```
 edz bridge status                          # 一次拿 P2-P6 快照
 # bridge.down → 起 serve（后台）：
-edz bridge serve                           # 或让用户双击 scripts\bridge.bat
+edz bridge serve --daemon                  # 后台守护无窗口；或双击 scripts\bridge.bat
 # ext.offline → 指引开浏览器/启用扩展，等 ≤30s alarms 自愈再查
 # 未登录 → 提醒用户登录，停，绝不代登录
 # 无 design 页 → 指引打开 https://www.eleace.cn/design 进项目编辑器

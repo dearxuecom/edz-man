@@ -23,7 +23,8 @@ edz probe <file.edz>              # 元数据档：容器/部件数/预算判定
 edz extract <file.edz> [-o out.json]  # 完整中间模型（native 档 2GB）
 edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark]
 edz validate <file.ads>           # ADS 结构校验（内嵌 zod 同源 schema）
-edz bridge serve [--port N]       # 桥服务（默认 47632，占用顺延 47632-47641）
+edz bridge serve [--daemon] [--port N]  # 桥服务（默认 47632，占用顺延 47632-47641；--daemon 后台守护无窗口、幂等，日志 %LOCALAPPDATA%\edz\serve.log）
+edz bridge stop                   # 停自家 serve（核实 pid 命令行后按 pid 杀，绝不按映像名）
 edz bridge status                 # 快照（bridge/ext.ok/hello/capabilities）
 edz bridge send <cmd> [--args JSON] [--wait]   # 白名单 getStatus/importAds/readContext
 edz import <file.edz|.ads> [--wait]  # convert(若 edz)+过桥开导入弹窗（入库人工点）

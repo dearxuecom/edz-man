@@ -1,6 +1,7 @@
 @echo off
-rem edz bridge serve - zero pairing. Extension auto-discovers and connects.
-rem Double-click to start; keep this window open (bridge lives in this process).
+rem edz bridge daemon launcher - zero pairing, no lingering window.
+rem Double-click: starts background daemon (survives this window closing),
+rem shows status, then exits. Extension auto-discovers and connects.
 setlocal
 set "EDZ=%~dp0..\target\release\edz.exe"
 if not exist "%EDZ%" set "EDZ=%~dp0..\target\debug\edz.exe"
@@ -9,6 +10,9 @@ if not exist "%EDZ%" (
   pause
   exit /b 1
 )
-echo Starting edz bridge (extension connects automatically, no pairing code)...
-"%EDZ%" bridge serve
-pause
+"%EDZ%" bridge serve --daemon
+"%EDZ%" bridge status
+echo.
+echo Bridge runs in background (no window to keep open).
+echo To stop: "%EDZ%" bridge stop
+timeout /t 5 >nul

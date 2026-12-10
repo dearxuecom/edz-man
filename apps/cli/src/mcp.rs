@@ -10,7 +10,7 @@
 //! 退出码语义映射进 isError + 文本，宿主无需理解 exit code。
 
 use std::io::{BufRead, Write};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Value};
 
@@ -62,7 +62,7 @@ fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "edz_bridge_serve",
-            description: "拉起桥接服务（后台常驻）。bridge_status 报 bridge.down 时用。",
+            description: "拉起桥接服务（后台守护，无窗口，关终端不影响；已在跑则幂等）。bridge_status 报 bridge.down 时用。",
             schema: json!({"type":"object","properties":{"port":{"type":"number","description":"端口（缺省 47632，占用自动顺延）"}}}),
         },
         ToolDef {
@@ -102,13 +102,10 @@ fn build_args(name: &str, args: &Value) -> Result<Vec<String>, String> {
         }
         "edz_bridge_status" => vec!["bridge".into(), "status".into()],
         "edz_bridge_serve" => {
-            // serve 是常驻进程：detached 拉起，立即返回（不阻塞 MCP 循环）
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let mut cmd = Command::new(exe);
-            cmd.args(["bridge", "serve"]).stdout(Stdio::null()).stderr(Stdio::null());
-            if let Some(p) = args["port"].as_u64() { cmd.arg("--port").arg(p.to_string()); }
-            let child = cmd.spawn().map_err(|e| format!("serve 拉起失败: {e}"))?;
-            return Ok(vec!["__spawned__".into(), child.id().to_string()]);
+            // 后台守护（--daemon）：detached 无窗口、幂等、等就绪后返回实际端口
+            let mut a = vec!["bridge".into(), "serve".into(), "--daemon".into()];
+            if let Some(p) = args["port"].as_u64() { a.push("--port".into()); a.push(p.to_string()); }
+            a
         }
         "edz_import" => vec!["import".into(), s("file").ok_or("缺 file")?, "--wait".into()],
         "edz_read_context" => {
@@ -130,10 +127,6 @@ fn call_tool(name: &str, args: &Value) -> Value {
         Ok(a) => a,
         Err(e) => return json!({"content":[{"type":"text","text":e}],"isError":true}),
     };
-    // serve 特例：已 detached 拉起
-    if cli_args.first().map(|s| s.as_str()) == Some("__spawned__") {
-        return json!({"content":[{"type":"text","text":json!({"ok":true,"data":{"servePid":cli_args[1],"note":"serve 已后台拉起；扩展会自动发现端口"}}).to_string()}]});
-    }
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return json!({"content":[{"type":"text","text":format!("无法定位自身 exe: {e}")}],"isError":true}),

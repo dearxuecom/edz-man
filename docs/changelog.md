@@ -59,6 +59,15 @@
 - **测试脚本坑**：`bridge send` 返回是双层 data（`{ok,data:{type,id,ok,data:<扩展返回值>}}`），断言须走 `gs.data.data`；
   F2 断言不能用 `JSON.stringify().includes('"token"')` 子串匹配（业务字段 `tokenStatus` 会误报），须精确凭据键集合。
 
+#### 桥守护进程化（用户裁决：黑窗口留着别关会坑新手）
+- `edz bridge serve --daemon`：detached 无窗口后台守护（Windows `DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW`），
+  父进程/控制台退出不影响；**幂等**（已在跑直接返回现有 pid）；等就绪 ≤5s 回报实际端口；
+  日志 `%LOCALAPPDATA%\edz\serve.log`（>4MB 截半滚动）。
+- `edz bridge stop`：先核实 pid 命令行确实是 edz bridge serve（CIM//proc，防 pid 复用误杀）再按 pid 终止 + 清发现文件。**绝不按映像名杀。**
+- `scripts/bridge.bat` 改为拉守护即退（双击 → 显示状态 → 5s 后自动关窗，桥继续在后台跑）。
+- doctor `--fix` 与 MCP `edz_bridge_serve` 统一走 daemon 路径。
+- 实测：daemon 拉起/幂等/跨命令存活/24MB 载荷 5/0/零配对 headless 5/0/stop 后 bridge.down 全部通过。
+
 #### doctor D1-D10 + 文档
 - `edz doctor [--json] [--fix]`：D1 CLI/D2 serve/D3 浏览器/D4 扩展 ws/D5 扩展身份（Origin）/D6 登录/D7 design 页/D8 AICmd 能力/D9 QuickJS 冒烟/D10 工作目录可写。
   `--fix` 只修自有组件（拉起 serve/清自有临时文件）。**D10 探针写仓内 `.scratch/`，绝不落 C: 系统 temp**（用户硬规则）。

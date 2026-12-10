@@ -59,19 +59,13 @@ pub async fn run(fix: bool) -> (Vec<Check>, bool) {
         }
     }
     if fix && !serve_ok {
-        // 拉起后台 serve（detached 子进程）
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("edz"));
-        match std::process::Command::new(exe)
-            .args(["bridge", "serve"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(child) => {
+        // 后台守护拉起（detached 无窗口，关终端不影响；幂等）
+        match bridge::spawn_daemon(None) {
+            Ok(pid) => {
                 tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
                 if bridge::status().await.is_ok() {
                     if let Some(c) = checks.iter_mut().find(|c| c.id == "D2") {
-                        *c = pass("D2", "桥 serve", format!("--fix 已拉起 serve (pid {})", child.id()));
+                        *c = pass("D2", "桥 serve", format!("--fix 已后台拉起守护 serve (pid {pid})"));
                     }
                     serve_ok = true;
                 }
