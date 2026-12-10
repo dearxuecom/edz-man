@@ -37,7 +37,7 @@
 | **砍掉 exe，agent 直接指挥扩展？** | agent 没有浏览器通道（F5）。理论上可让 agent 走 CDP 调试端口直操浏览器——但那要用户常开调试端口、agent 拿到整个浏览器控制权，权限过大且不稳定 | 砍不掉中间人；CDP 只作开发调试用，不作产品通道 |
 | **砍掉扩展，exe 直接发 HTTP 给 eleace？** | 写入无对外 API（F1），且要 exe 持有用户 cookie（违反 F2 推论：凭据零经手） | 不可行 |
 | **砍掉 exe，转换留在扩展 WASM，agent 只发"导入"指令？** | 可行！这是**最小可行版**：扩展已有完整转换+导入。但 agent 仍需一个本地入口跟扩展说话（F5），且 WASM 有 512MB/3072MB 内存顶，大文件必须 native | exe 保留，但**转换不是它存在的理由，桥接才是**；WASM 链保留为无 exe 时的兜底 |
-| **exe 里塞 JS 运行时跑 TS mapper，值得吗？** | 这是 v0.1 最大的过度设计。mapper 已在扩展 WASM 链里跑通；exe 再嵌一个 JS 引擎 = 体积+复杂度+第二份 mapper 副本漂移风险 | **推翻 v0.1 Q1-A**。M1 的 exe 只做 Rust 侧（probe/validate/bridge）；"转换+导入"默认走扩展已有链；exe 内 native 转换（Rust 提取 + 调本机 Node 跑 mapper，或未来 mapper Rust 化）列为 M4+ 可选增强，**不阻塞主链** |
+| **exe 里塞 JS 运行时跑 TS mapper，值得吗？** | 这是 v0.1 最大的过度设计。mapper 已在扩展 WASM 链里跑通；exe 再嵌一个 JS 引擎 = 体积+复杂度+第二份 mapper 副本漂移风险 | **推翻 v0.1 Q1-A**。M1 的 exe 只做 Rust 侧（probe/extract/info，桥 M2）；"转换+导入"默认走扩展已有链；exe 内 native 转换（Rust 提取 + 调本机 Node 跑 mapper，或未来 mapper Rust 化）列为 M4+ 可选增强，**不阻塞主链** |
 | **skill 和 MCP 是不是重复？** | 不重复但可精简：MCP 给"能调什么"（工具面），skill 给"该怎么用+什么不能干"（工作流+安全）。只要 exe 有 `--json` 和 `edz mcp`，skill 可以很薄 | 并存，skill 保持纯文本薄层 |
 | **ws 服务常驻，谁拉起？崩了谁管？** | v0.1 没说清。若 exe 常驻由用户手动起，体验差 | 明确：`edz bridge serve` 由 agent 按需拉起（skill 里写明），或用户双击 bat；扩展侧指数退避重连，CLI 不在也不影响扩展离线功能 |
 | **token 配对是不是过度安全？** | 只绑 127.0.0.1 时，本机任何进程都能连。恶意本地进程可借扩展之手开弹窗（虽不能入库）。风险低但非零 | 保留首次配对码（6 位，一次性），成本极低；不做更重的证书体系 |
@@ -46,7 +46,7 @@
 
 ### 0.4 拷问后的架构修正（v0.1 → v0.2）
 
-1. **exe 瘦身**：放弃"内嵌 JS 运行时单 exe 全转换"（原 Q1-A）。exe 核心 = 桥 + Rust 原生能力（probe/validate/extract）。转换主链继续走扩展 WASM（已验证）；exe native 转换是增强不是前提。
+1. **exe 瘦身**：放弃"内嵌 JS 运行时单 exe 全转换"（原 Q1-A）。exe 核心 = 桥 + Rust 原生能力（probe/extract；validate 随 M4 native 转换）。转换主链继续走扩展 WASM（已验证）；exe native 转换是增强不是前提。
 2. **"单 exe 接受 edz 产出 ads"降级为 M4 可选目标**，实现路径改为"Rust 提取 + 本机 Node mapper"或"mapper Rust 化"，不再嵌 JS 引擎。
 3. **事件面收窄**：M2 只回 `import.result`；入库数事件 M4。
 4. **桥的生命周期写死**：agent/用户拉起 serve，扩展自动重连，互不阻塞。
