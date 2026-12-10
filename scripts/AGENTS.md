@@ -40,7 +40,8 @@ chromium 可用 `EDZ_E2E_CHROME` 覆盖；样本可用 `EDZ_E2E_SAMPLE` 覆盖�
 | `bridge-login-e2e.mjs` | `node scripts/e2e/bridge-login-e2e.mjs` | 已 headed 登录过一次 | **全新 profile + 迁登录态**，验当前构建真生效（11/0） |
 | `import-confirm-e2e.mjs` | `node scripts/e2e/import-confirm-e2e.mjs` | 同上 | M4 取消路径：观察器 arm → 真实点「取 消」→ `import.confirmed{ok:false,reason:cancelled}`（6/0）。**绝不点入库确定** |
 | `bridge-payload-e2e.mjs` | `node scripts/e2e/bridge-payload-e2e.mjs` | serve 在跑（不需浏览器） | 24MB base64 单帧 putPayload → http 取回字节一致 → 取后即焚 404（5/0） |
-| `mcp-smoke.mjs` | `node scripts/e2e/mcp-smoke.mjs [x.ads]` | CLI 已构建（省略 ads 会自动转 ABB，约 40s） | MCP 协议面 + **10 tools**（含 edz_skills）+ 未知 method/tool（10/0） |
+| `mcp-smoke.mjs` | `node scripts/e2e/mcp-smoke.mjs [x.ads]` | CLI 已构建（省略 ads 会自动转 ABB，约 40s） | MCP 协议面 + **11 tools**（含 edz_skills/edz_audit）+ 未知 method/tool（10/0） |
+| `audit-smoke.mjs` | `node scripts/e2e/audit-smoke.mjs` | CLI 已构建 | **审计留痕**（spec §6.4）：cmd/失败/元数据/args 摘要/**无 ads 全文与凭据**/滚动/跨代 tail/MCP edz_audit（**20/0**，含一次 convert 约 40s）。`EDZ_AUDIT_DIR` 隔离到 .scratch，不碰真日志 |
 | `skills-smoke.mjs` | `node scripts/e2e/skills-smoke.mjs` | CLI 已构建 + `build-skill-embed.mjs` 跑过 | **薄壳化**：exe 吐的正文与真源逐字同源 / --full/--raw / 薄壳 frontmatter+硬规矩 / install 幂等与拒覆盖与不删用户文件 / info.bundle / MCP edz_skills（**24/0**，秒级，不需桥与浏览器） |
 | `ads-import-e2e.mjs` | `node scripts/e2e/ads-import-e2e.mjs [--headless]` | CLI+扩展已构建；headed 需登录态 | 侧栏 **.ads 直导**（spec §3.4）：accept/面板/**未进 WASM 链**（convert 禁用+无进度条）/解压校验/坏包禁导/超预算三条活路无黑话；headed 真开弹窗**只点取消**（headless 10/0，headed 13/0）。收尾自删临时产物——**删后立刻回收站四步复核** |
 | `ads-compare.mjs` | `node scripts/e2e/ads-compare.mjs <a.ads> <b.ads>` | — | 除 exportedAt 逐字段语义比对，输出 IDENTICAL / DIFFS=n |

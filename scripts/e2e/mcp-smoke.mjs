@@ -51,8 +51,8 @@ proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initial
 
 const list = await rpc('tools/list');
 const names = (list.result?.tools ?? []).map((x) => x.name);
-t.ok('tools/list 10 个', names.length === 10, names.join(','));
-t.ok('含 edz_import/edz_read_context/edz_skills', names.includes('edz_import') && names.includes('edz_read_context') && names.includes('edz_skills'));
+t.ok('tools/list 11 个', names.length === 11, names.join(','));
+t.ok('含 edz_import/edz_read_context/edz_skills/edz_audit', names.includes('edz_import') && names.includes('edz_read_context') && names.includes('edz_skills') && names.includes('edz_audit'));
 
 const ping = await rpc('ping');
 t.ok('ping', ping.result && !ping.error);

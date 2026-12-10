@@ -15,12 +15,14 @@
 | `edz skills list` | 内嵌 agent 指令清单 + bundle 指纹 | `docs:[{name,title,bytes}], bundle` |
 | `edz skills get <core\|commands\|workflows> [--full] [--raw]` | 现吐与 exe 同版本的指令正文（缺省 core） | `name, content, bundle, bytes, others` |
 | `edz skills install [--dir D] [--force]` | 装分发薄壳到宿主 skills 目录 | `installed, path, overwritten` |
+| `edz audit [--tail N]` | 本地审计留痕（最近 N 条命令/桥事件，默认 20 上限 1000） | `log, count, entries:[{kind,cmd/event,time,exit,error,meta/data}]` |
 
 - convert 校验不过：产物仍落盘供诊断，但 exit 1 `validation.failed`（与 mapper 语义一致，交调用方裁决）。
 - probe 预判超 native 2GB → 不硬转，报 `input.tooLarge`。
 - **`skills get --raw` 是 stdout JSON 契约的唯一例外**（直出 markdown 给人读）；要机器解析就别加 `--raw`。
 - `skills install` 只写 `<skills 根>/edz-eleace/SKILL.md` 一个文件；已存在且内容不同 → exit 1 `skills.installFailed`，需 `--force`。**绝不删除任何东西**。
 - `skills get` 未知名字 → exit 2 `skills.unknownName`（消息里列出可选名）。
+- **审计（spec §6.4）**：每条命令与桥事件（import.result/import.confirmed）自动落 `%LOCALAPPDATA%\edz\audit.log`（JSONL，1MB 滚动留一代）。只记时间/命令/参数摘要/exit/错误码/耗时/关键元数据，**绝不写 ads 全文与凭据**。汇报结果须引用真实输出；对账/复盘用 `edz audit --tail N`（kind=event 的 `import.confirmed` 是用户取消/入库确认的留痕）。
 
 ## 桥命令（M2）
 
@@ -31,7 +33,7 @@
 | `edz bridge send <cmd> [--args JSON] [--wait]` | 向扩展发命令。白名单：`getStatus / importAds / readContext` |
 | `edz import <file.edz\|.ads> [--wait]` | 编排：convert（若 edz）→ 临时 http 端点 → importAds 开弹窗 |
 | `edz doctor [--json] [--fix]` | D1-D10 全链体检。`--fix` 只修 serve/临时文件 |
-| `edz mcp` | stdio MCP server（10 tools，含 `edz_skills`；见 core §6） |
+| `edz mcp` | stdio MCP server（11 tools，含 `edz_skills`/`edz_audit`；见 core §6） |
 | `edz bridge stop` | 停自家 serve（核实 pid 命令行后按 pid 终止，**绝不按映像名杀**） |
 
 ### getStatus 返回

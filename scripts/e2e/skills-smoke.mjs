@@ -93,7 +93,7 @@ try {
   const msgs = mcpOut.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const byId = (id) => msgs.find((m) => m.id === id);
   const tools = (byId(2)?.result?.tools ?? []).map((x) => x.name);
-  t.ok('MCP tools/list 10 个含 edz_skills', tools.length === 10 && tools.includes('edz_skills'), tools.join(','));
+  t.ok('MCP tools/list 11 个含 edz_skills', tools.length === 11 && tools.includes('edz_skills'), tools.join(','));
   const skillText = byId(3)?.result?.content?.[0]?.text ?? '';
   t.ok('MCP edz_skills(core) 返回同源正文', byId(3)?.result?.isError !== true && JSON.parse(skillText).data?.content === stripFm(readFileSync(pairs[0][1], 'utf8')));
   t.ok('MCP edz_skills 省略 name → 清单', JSON.parse(byId(4)?.result?.content?.[0]?.text ?? '{}').data?.docs?.length === 3);

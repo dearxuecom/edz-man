@@ -56,7 +56,7 @@ apps/skills/edz-eleace/**            ← 唯一真源（人手改这里）
   缺省装到 `%USERPROFILE%\.workbuddy\skills\edz-eleace\`（unix `$HOME/.workbuddy/skills/`）；
   `--dir <skills 根目录>` 指定别的宿主；已存在且内容不同 → 需 `--force`（**只写一个文件，绝不删任何东西**）。
 - 手工拷也行：把 `dist/edz-eleace/`（**不是真源目录**）拷进宿主 skills 目录。
-- MCP 宿主首选：配 `{ "mcpServers": { "edz": { "command": "<edz.exe>", "args": ["mcp"] } } }` 即获 **10 个 tools**（含 `edz_skills`），无需 shell。
+- MCP 宿主首选：配 `{ "mcpServers": { "edz": { "command": "<edz.exe>", "args": ["mcp"] } } }` 即获 **11 个 tools**（含 `edz_skills`/`edz_audit`），无需 shell。
 - 冒烟：
   - `scripts/e2e/skills-smoke.mjs`（同源/命令面/install 安全边界/MCP edz_skills，**24 pass**，秒级，不依赖桥与浏览器）
   - `scripts/e2e/mcp-smoke.mjs`（initialize/tools 10 个/ping/edz_info/probe/validate/未知 method -32601/未知 tool isError，**10 pass**）

@@ -38,8 +38,8 @@
 
 #### M3 — skills + MCP
 - `apps/skills/edz-eleace`：SKILL.md（硬规矩/人话→命令/错误处置表/先决条件链 P1-P6/安全模型）+ commands.md + workflows.md（端到端场景）。
-- `edz mcp`：stdio MCP server，**10 个 tools**（info/**skills**/probe/convert/validate/doctor/bridge_status/bridge_serve/import/read_context）。
-  冒烟 10/0（initialize/安全提醒/tools 10/ping/未知 method -32601/未知 tool isError）。
+- `edz mcp`：stdio MCP server，**11 个 tools**（info/**skills**/probe/convert/validate/doctor/bridge_status/bridge_serve/import/**audit**/read_context）。
+  冒烟 10/0（initialize/安全提醒/tools 11/ping/未知 method -32601/未知 tool isError）。
 
 #### skill 薄壳化（用户裁决：「走双轨，先动手把 skill 薄壳化」）
 - **问题**：skill 文本与 exe 分头分发 → 改命令面忘同步 skill，agent 照旧文档发旧命令（版本漂移）。
@@ -74,6 +74,18 @@
   .ads 拖回侧栏直导；不再出现 `pnpm dev:server`、bat、端口、仓库路径。
 - 新增 `scripts/e2e/ads-import-e2e.mjs`：headless **10/0**（关键断言「未进 WASM 链」= convert 仍禁用 + 无进度条），
   headed **13/0**（真开弹窗、弹窗在 eleace DOM、**只点取消**后关闭）。
+
+#### CLI 审计日志（spec §6.4 落地）
+- **问题**：规格写了「CLI 记录每条 cmd/result/confirm」但从未实现——agent 汇报无留痕可对账，用户取消/入库确认事后无据可查。
+- **实现**：`apps/cli/src/audit.rs` + `edz audit [--tail N]` + MCP `edz_audit`。
+  `%LOCALAPPDATA%\edz\audit.log` JSONL，**1MB 滚动只留一代**（磁盘永不膨胀）。
+  - cmd：main 统一出口（ok/fail/**emit**）登记 exit/error/白名单元数据后留痕；参数摘要路径只留文件名、内联 JSON 记 `<json>`。
+  - result/confirm：serve 守护进程收扩展 `result`/`event` 帧时留痕（import.result/import.confirmed——事后事件只有 serve 看得到）。
+  - **脱敏（硬）**：白名单小标量（深度 ≤3、≤24 项、字符串截断、字符安全），凭据键整棵子树剔除，**绝不写 ads 全文**。
+  - best-effort 写失败不影响命令；`EDZ_AUDIT_DIR`/`EDZ_AUDIT_MAX_BYTES` 可重定向（e2e 隔离，不碰真日志）。
+- 新增 `scripts/e2e/audit-smoke.mjs`（**20/0**）：留痕/失败留痕/元数据/无 ads 全文特征/无凭据键/滚动/跨代 tail/MCP。
+  单元 8/0（含白名单大小写坑：META_KEYS 须全小写；数组不递归是防整包遍历的正确边界）。
+  真机验证：import-confirm-e2e 6/0 后 `edz audit` 可见 `import.confirmed{ok:false,reason:cancelled}` 留痕。
 
 #### M4 — import.confirmed + readContext
 - `readContext` 只读白名单（loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials，L1 免确认）。

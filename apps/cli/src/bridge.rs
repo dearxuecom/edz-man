@@ -363,6 +363,14 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
             "result" | "event" => {
                 if role == "extension" {
                     if let Some(s) = st.ext.lock().await.as_mut() { s.last_seen = Instant::now(); }
+                    // 审计留痕（spec §6.4）：扩展回来的 result/event（import.result /
+                    // import.confirmed 等）由守护进程落 audit.log——取消/入库确认这类
+                    // 事后事件只有 serve 看得到。白名单元数据，无 ads 全文与凭据。
+                    if v["type"] == "event" {
+                        crate::audit::record_event(v["event"].as_str().unwrap_or("unknown"), &v["data"]);
+                    } else {
+                        crate::audit::record_event("cmd.result", &json!({"id": v["id"], "ok": v["ok"], "data": v["data"]}));
+                    }
                 }
                 if v["type"] == "result" {
                     if let Some(id) = v["id"].as_str() {

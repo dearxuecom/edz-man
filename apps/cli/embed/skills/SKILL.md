@@ -101,10 +101,11 @@ bundle 漂移（capabilities.bundle 变了）→ 如实告知用户能力变化�
 ```json
 { "mcpServers": { "edz": { "command": "<edz.exe 绝对路径>", "args": ["mcp"] } } }
 ```
-tools（10 个）：`edz_info / edz_skills / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_read_context`。
+tools（11 个）：`edz_info / edz_skills / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_audit / edz_read_context`。
 每个 tool 返回 CLI 的 `{ok,data|error}` JSON；`isError:true` 时读 error.code 走 §3 处置表。
 **`edz_skills`**：`{name:"core"}` 取本文（等价 `edz skills get core`）；省略 name 列清单；`full:true` 一次拿全部。
 任何工作流前先 `edz_skills(core)` —— 它保证你读的规矩与当前 exe 同版本。
+**`edz_audit`**：`{tail:20}` 查本地留痕（命令/桥事件，含用户取消/入库确认）。汇报须引用真实结果，对账用它；留痕不含 ads 全文与凭据。
 
 ## 7. 参考（一律从 exe 取，别读仓里的副本）
 

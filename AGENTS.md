@@ -47,7 +47,8 @@ edz convert <file.edz> -o out.ads # 大文件照转（QuickJS 分段序列化，
 edz bridge serve --daemon         # 零配对桥（47632-47641）后台守护无窗口；stop 停自家 serve
 edz doctor --json                 # D1-D10 全链体检
 edz skills get core               # 内嵌 agent 指令（与 exe 同版本，薄壳化）；install 装薄壳到宿主
-edz mcp                           # stdio MCP server（10 tools，含 edz_skills）
+edz audit --tail 20               # 本地审计留痕（cmd + 桥事件；无 ads 全文与凭据）
+edz mcp                           # stdio MCP server（11 tools，含 edz_skills/edz_audit）
 ```
 
 前置：Node ≥20、pnpm ≥10、Rust stable + wasm32 target + wasm-pack（仅重建 WASM 需要）。

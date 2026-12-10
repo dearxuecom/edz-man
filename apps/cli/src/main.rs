@@ -12,6 +12,7 @@ use std::process::ExitCode;
 use edz_worker::limits::ResourceLimits;
 use serde_json::json;
 
+mod audit;
 mod embed;
 mod skills;
 #[cfg(feature = "bridge")]
@@ -25,6 +26,17 @@ const PROTOCOL: u32 = 1;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
+    let start = std::time::Instant::now();
+    let code = dispatch(cmd, &args);
+    // 审计留痕（spec §6.4）：best-effort，绝不影响命令结果。exit 以统一出口登记为准
+    // （ok/fail/emit 均经 audit::set_result；help/mcp 等非 JSON 出口手工登记）。
+    // mcp 是长驻 server，每条 tool 调用由子进程各自留痕，这里只记 server 生命周期一条。
+    let (exit, ok, err, meta) = audit::take_result();
+    audit::record_command(cmd, &args[1.min(args.len())..], exit, ok, err.as_deref(), start.elapsed().as_millis(), meta);
+    code
+}
+
+fn dispatch(cmd: &str, args: &[String]) -> ExitCode {
     match cmd {
         "info" => cmd_info(),
         "probe" => cmd_file_op(&args, Op::Probe),
@@ -32,6 +44,7 @@ fn main() -> ExitCode {
         "convert" => cmd_convert(&args),
         "validate" => cmd_validate(&args),
         "skills" => cmd_skills(&args),
+        "audit" => cmd_audit(&args),
         #[cfg(feature = "bridge")]
         "bridge" => cmd_bridge(&args),
         #[cfg(feature = "bridge")]
@@ -39,11 +52,15 @@ fn main() -> ExitCode {
         #[cfg(feature = "bridge")]
         "doctor" => cmd_doctor(&args),
         "mcp" => match mcp::run() {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => {
+                audit::set_result_raw(0, true, None);
+                ExitCode::SUCCESS
+            }
             Err(e) => fail(1, "mcp.ioFailed", &format!("{e}")),
         },
         "" | "help" | "--help" | "-h" => {
             eprintln!("{}", USAGE);
+            audit::set_result_raw(2, false, Some("usage.help"));
             ExitCode::from(2)
         }
         other => fail(2, "usage.unknownCommand", &format!("未知命令: {other}\n{USAGE}")),
@@ -59,6 +76,7 @@ edz <command> [args]
                                 完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
   skills list|get|install       内嵌 agent 指令（get <core|commands|workflows> [--full] [--raw]）
+  audit [--tail N]              本地审计留痕（命令/桥事件；不含 ads 全文与凭据）
   bridge serve [--daemon]       桥接服务（--daemon 后台守护无窗口；缺省前台）
   bridge status|send|stop       快照/发命令/停自家 serve（M2）
   import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
@@ -72,15 +90,23 @@ enum Op {
 }
 
 fn ok(data: serde_json::Value) -> ExitCode {
-    println!("{}", json!({ "ok": true, "data": data }));
+    let v = json!({ "ok": true, "data": data });
+    audit::set_result(0, &v);
+    println!("{v}");
     ExitCode::SUCCESS
 }
 
 fn fail(code: u8, err_code: &str, message: &str) -> ExitCode {
-    println!(
-        "{}",
-        json!({ "ok": false, "error": { "code": err_code, "message": message } })
-    );
+    let v = json!({ "ok": false, "error": { "code": err_code, "message": message } });
+    audit::set_result(code, &v);
+    println!("{v}");
+    ExitCode::from(code)
+}
+
+/// 带 data 的失败出口（convert 校验不过等）与 ok/fail 同一审计纪律。
+fn emit(code: u8, v: serde_json::Value) -> ExitCode {
+    audit::set_result(code, &v);
+    println!("{v}");
     ExitCode::from(code)
 }
 
@@ -92,7 +118,7 @@ fn cmd_info() -> ExitCode {
         "engine": {
             "edzWorker": edz_worker::get_version(),
         },
-        "commands": ["info", "probe", "extract", "convert", "validate", "skills", "bridge", "import", "doctor", "mcp"],
+        "commands": ["info", "probe", "extract", "convert", "validate", "skills", "audit", "bridge", "import", "doctor", "mcp"],
         "bridgeSubcommands": ["serve", "serve --daemon", "status", "send", "stop"],
         "skillsSubcommands": ["list", "get <core|commands|workflows> [--full] [--raw]", "install [--dir <目录>] [--force]"],
         "mapper": {
@@ -114,6 +140,11 @@ fn cmd_info() -> ExitCode {
             "wasm": {
                 "maxExpandedBytes": ResourceLimits::wasm().max_expanded_size,
             }
+        },
+        "audit": {
+            "enabled": true,
+            "log": audit::log_path().to_string_lossy(),
+            "note": "每条命令与桥事件留痕（时间/命令/exit/关键元数据）；不含 ads 全文与凭据",
         },
         "milestone": "M2-c"
     }))
@@ -224,8 +255,7 @@ fn cmd_bridge(args: &[String]) -> ExitCode {
             match rt().block_on(bridge::send(&cmd, args_json, wait, 300)) {
                 Ok(v) => {
                     if v["ok"].as_bool() == Some(false) {
-                        println!("{}", json!({"ok":false,"error":v["error"],"data":v["data"]}));
-                        ExitCode::from(1)
+                        emit(1, json!({"ok":false,"error":v["error"],"data":v["data"]}))
                     } else { ok(v) }
                 }
                 Err(e) => fail(3, "bridge.down", &format!("{e}")),
@@ -251,8 +281,7 @@ fn cmd_doctor(args: &[String]) -> ExitCode {
         "skip": checks.iter().filter(|c| c.status=="skip").count(),
     });
     if any_fail {
-        println!("{}", json!({"ok":false,"data":{"checks":arr,"summary":summary}}));
-        ExitCode::from(1)
+        emit(1, json!({"ok":false,"data":{"checks":arr,"summary":summary}}))
     } else {
         ok(json!({"checks":arr,"summary":summary}))
     }
@@ -301,8 +330,7 @@ fn cmd_import(args: &[String]) -> ExitCode {
     if res["ok"].as_bool() == Some(false) {
         let code = res["error"]["code"].as_str().unwrap_or("import.failed");
         let exit = if code.starts_with("eleace.") || code.starts_with("design.") || code.starts_with("cap.") { 5 } else { 1 };
-        println!("{}", json!({"ok":false,"error":res["error"],"data":res["data"]}));
-        return ExitCode::from(exit);
+        return emit(exit, json!({"ok":false,"error":res["error"],"data":res["data"]}));
     }
     ok(json!({"import": res["data"], "reminder": "弹窗已开：请去浏览器勾选并人工点确定（入库永远人工）"}))
 }
@@ -339,6 +367,7 @@ fn cmd_skills(args: &[String]) -> ExitCode {
             match skills::get_json(name, full) {
                 Some(v) => {
                     if raw {
+                        audit::set_result_raw(0, true, None);
                         println!("{}", v["content"].as_str().unwrap_or(""));
                         ExitCode::SUCCESS
                     } else {
@@ -377,6 +406,32 @@ fn cmd_skills(args: &[String]) -> ExitCode {
         }
         _ => fail(2, "usage.unknownCommand", "skills list|get <core|commands|workflows> [--full] [--raw]|install [--dir D] [--force]"),
     }
+}
+
+/// audit — 本地审计留痕查询（spec §6.4）。只读；agent 汇报引用真实结果用它对账。
+fn cmd_audit(args: &[String]) -> ExitCode {
+    let mut n: usize = 20;
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--tail" => {
+                i += 1;
+                match args.get(i).and_then(|s| s.parse::<usize>().ok()) {
+                    Some(v) if v > 0 => n = v.min(1000),
+                    _ => return fail(2, "usage.missingValue", "--tail 需要正整数"),
+                }
+            }
+            a => return fail(2, "usage.unknownFlag", &format!("未知参数: {a}")),
+        }
+        i += 1;
+    }
+    let entries = audit::tail(n);
+    ok(json!({
+        "log": audit::log_path().to_string_lossy(),
+        "count": entries.len(),
+        "entries": entries,
+        "note": "留痕不含 ads 全文与凭据；kind=cmd 是命令，kind=event 是桥事件（import.result/import.confirmed）",
+    }))
 }
 
 fn cmd_convert(args: &[String]) -> ExitCode {
@@ -477,8 +532,7 @@ fn cmd_convert(args: &[String]) -> ExitCode {
         ok(data)
     } else {
         // 校验不过：产物已落盘供诊断，但 exit 1（与 mapper 语义一致：不 throw，交调用方裁决）
-        println!("{}", json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过，产物已落盘供诊断" }, "data": data }));
-        ExitCode::from(1)
+        emit(1, json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过，产物已落盘供诊断" }, "data": data }))
     }
 }
 
@@ -507,8 +561,7 @@ fn cmd_validate(args: &[String]) -> ExitCode {
     if valid {
         ok(json!({ "file": input, "validation": v }))
     } else {
-        println!("{}", json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过" }, "data": { "file": input, "validation": v } }));
-        ExitCode::from(1)
+        emit(1, json!({ "ok": false, "error": { "code": "validation.failed", "message": "ADS 校验未通过" }, "data": { "file": input, "validation": v } }))
     }
 }
 

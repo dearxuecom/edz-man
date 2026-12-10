@@ -11,8 +11,9 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 | `src/embed.rs` | 内嵌 mapper（QuickJS）执行层：convert / validate / unpack。**大载荷分段序列化**（见下） |
 | `src/bridge.rs` | M2 桥：serve/status/send/put_payload。**零配对 Origin 校验**（见下） |
 | `src/doctor.rs` | D1-D10 全链体检；`--fix` 只修自有组件（拉起 serve / 清自有临时文件） |
-| `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 **10 个 tools**（含 `edz_skills`），newline-delimited JSON-RPC |
+| `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 **11 个 tools**（含 `edz_skills`/`edz_audit`），newline-delimited JSON-RPC |
 | `src/skills.rs` | 内嵌 agent 指令（薄壳化）：`skills list/get/install`；只 `include_str!`，不复制指令文本 |
+| `src/audit.rs` | 本地审计（spec §6.4）：`%LOCALAPPDATA%\edz\audit.log` JSONL，1MB 滚动留一代；cmd 由 main 统一出口留痕，result/event 由 serve 留痕；白名单小元数据，**无 ads 全文与凭据**；`EDZ_AUDIT_DIR` 可重定向（e2e 隔离） |
 | `embed/mapper.iife.js` | **构建产物勿手改**：`scripts/build-mapper-iife.mjs` 从 `packages/ads-mapper/dist` 打包，`--check` 验 sha256 |
 | `embed/mapper.iife.sha256` | 同源校验和（`edz info` 回显） |
 | `embed/skills/*.md` | **构建产物勿手改**：`scripts/build-skill-embed.mjs` 从 `apps/skills/edz-eleace/**` 派生，`--check` 验 sha256 |
@@ -28,14 +29,18 @@ edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-rema
 edz validate <file.ads>           # ADS 结构校验（内嵌 zod 同源 schema）
 edz skills list|get <name> [--full] [--raw]   # 内嵌 agent 指令（core/commands/workflows）
 edz skills install [--dir D] [--force]        # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）
+edz audit [--tail N]              # 本地审计留痕（cmd + 桥事件；无 ads 全文与凭据）
 edz bridge serve [--daemon] [--port N]  # 桥服务（默认 47632，占用顺延 47632-47641；--daemon 后台守护无窗口、幂等，日志 %LOCALAPPDATA%\edz\serve.log）
 edz bridge stop                   # 停自家 serve（核实 pid 命令行后按 pid 杀，绝不按映像名）
 edz bridge status                 # 快照（bridge/ext.ok/hello/capabilities）
 edz bridge send <cmd> [--args JSON] [--wait]   # 白名单 getStatus/importAds/readContext
 edz import <file.edz|.ads> [--wait]  # convert(若 edz)+过桥开导入弹窗（入库人工点）
 edz doctor [--json] [--fix]       # D1-D10 体检
-edz mcp                           # stdio MCP server
+edz mcp                           # stdio MCP server（11 tools）
 ```
+
+**审计纪律（audit.rs）**：新增命令出口必须经 `ok/fail/emit`（统一登记 exit/error/meta 供留痕）；
+非 JSON 出口（如 `skills get --raw`、help）手工 `audit::set_result_raw`。绕过统一出口 = 该命令不留痕。
 
 构建：`cargo build -p edz-cli`（debug）/ `cargo build -p edz-cli --release`。
 纯转换瘦身：`--no-default-features`（去 bridge）。`scripts\bridge.bat` 双击起 serve（优先 release）。

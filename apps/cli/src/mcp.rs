@@ -79,6 +79,13 @@ fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{"file":{"type":"string","description":"EDZ 或 .ads 文件路径"}},"required":["file"]}),
         },
         ToolDef {
+            name: "edz_audit",
+            description: "本地审计留痕（最近 N 条命令/桥事件：时间/命令/exit/关键元数据）。汇报结果前对账用；不含 ads 全文与凭据。",
+            schema: json!({"type":"object","properties":{
+                "tail":{"type":"number","description":"最近条数（默认 20，上限 1000）"}
+            }}),
+        },
+        ToolDef {
             name: "edz_read_context",
             description: "eleace 私库只读查询（L1 免确认）。key: loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials。",
             schema: json!({"type":"object","properties":{
@@ -127,6 +134,11 @@ fn build_args(name: &str, args: &Value) -> Result<Vec<String>, String> {
             a
         }
         "edz_import" => vec!["import".into(), s("file").ok_or("缺 file")?, "--wait".into()],
+        "edz_audit" => {
+            let mut a = vec!["audit".into()];
+            if let Some(n) = args["tail"].as_u64() { a.push("--tail".into()); a.push(n.to_string()); }
+            a
+        }
         "edz_read_context" => {
             let key = s("key").ok_or("缺 key")?;
             let mut a = vec!["bridge".into(), "send".into(), "readContext".into(), "--args".into()];

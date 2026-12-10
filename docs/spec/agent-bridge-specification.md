@@ -102,6 +102,7 @@ edz info                              # 版本/能力/protocol + mapper/skill �
 edz skills list                       # 内嵌 agent 指令清单 + bundle 指纹（薄壳化，§5.1）
 edz skills get <core|commands|workflows> [--full] [--raw]  # 现吐与 exe 同版本的指令正文
 edz skills install [--dir D] [--force]  # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）
+edz audit [--tail N]                  # 本地审计留痕查询（§6.4；默认 20 条，上限 1000）
 edz doctor [--json] [--fix]           # 环境体检：全链逐层检查+诊断+可修项自动修（M2，§3.3）
 edz import <file.edz|file.ads> [--wait]  # 编排：必要时 convert → 桥发 importAds → 等弹窗结果（M2）
 edz bridge serve [--daemon] [--port 47632]  # 起桥接服务（--daemon 后台守护无窗口；占用自动顺延，§4.1）
@@ -344,7 +345,12 @@ apps/skills/edz-eleace/**                      ← 唯一真源（人手改这�
    `readContext` 返回前必须递归剔除凭据键（`token/authorization/accessToken/refreshToken/jwt/password/secret/sessionToken`，大小写不敏感），
    否则「只读白名单」会把凭据顺着桥送到 agent。真机断言：返回 22 个业务键，凭据键 0 个。
 3. **本地回环**：桥只绑 127.0.0.1 + Origin 校验握手（零配对）；不开放局域网。
-4. **审计**：CLI 记录每条 cmd/result/confirm 到本地日志（时间/命令/结果，不含 ads 全文）；agent 汇报须引用真实结果。
+4. **审计（已实现，`audit.rs` + `edz audit`，冒烟 20/0）**：CLI 记录每条 cmd/result/confirm 到本地日志
+   `%LOCALAPPDATA%\edz\audit.log`（JSONL，1MB 滚动只留一代 `audit.log.1`）。
+   - **cmd**：main 统一出口（ok/fail/emit）登记后留痕——时间/命令/参数摘要（路径只留文件名、内联 JSON 记 `<json>`）/exit/error.code/耗时/关键元数据。
+   - **result/confirm**：serve 守护进程收到扩展的 `result`/`event` 帧时留痕（`import.result`/`import.confirmed` 等）——取消/入库确认这类事后事件只有 serve 看得到。
+   - **脱敏（硬）**：结果只按白名单键抽小标量（材料数/字节数/modalFound 等，深度 ≤3、≤24 项、字符串截断），凭据键整棵子树剔除；**绝不写 ads 全文**。
+   - best-effort：写失败绝不影响命令结果；`EDZ_AUDIT_DIR`/`EDZ_AUDIT_MAX_BYTES` 可重定向（e2e 隔离）。agent 汇报须引用真实结果，对账用 `edz audit --tail N`（MCP `edz_audit`）。
 5. **自然语言≠绕过确认**：NL 只是意图入口，落到 L2/L3 仍走同一闸门。
 
 ---

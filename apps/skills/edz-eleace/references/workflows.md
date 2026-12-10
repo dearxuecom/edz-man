@@ -80,10 +80,11 @@ edz validate file.ads
 
 ## 7. MCP 宿主（WorkBuddy 等）
 
-配 `edz mcp`（stdio）后，上述命令对应 tools（10 个）：
-edz_info / **edz_skills** / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / edz_read_context。
+配 `edz mcp`（stdio）后，上述命令对应 tools（11 个）：
+edz_info / **edz_skills** / edz_probe / edz_convert / edz_validate / edz_doctor / edz_bridge_status / edz_bridge_serve / edz_import / **edz_audit** / edz_read_context。
 tool 返回即 CLI JSON；`isError:true` 读 error.code 走 core §3 处置表。
 `edz_bridge_serve` 是 detached 拉起，返回 pid 即成功，不阻塞。
+`edz_audit {tail:N}` 查本地留痕对账（含用户取消/入库确认的 import.confirmed 事件）；汇报须引用真实结果。
 
 ## 8. 第一次接触本技能 / 拿不准命令面
 
