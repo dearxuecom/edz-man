@@ -5,9 +5,10 @@
  * 白名单 v1：getStatus / importAds（设计规格 §4.2）。
  * MV3 休眠：chrome.alarms 每 25s 唤醒 → 检查桥状态，断了重连。
  */
-import { connect, onCommand, emit, sendCapabilities, pair, currentState } from '../lib/bridge';
+import { connect, onCommand, emit, sendCapabilities, currentState } from '../lib/bridge';
 import { probeCapabilities } from '../lib/capabilities';
-import { findEleaceTab, importAdsToEleace } from '../lib/ea-import';
+import { findEleaceTab, importAdsToEleace, takeConfirmObservation } from '../lib/ea-import';
+import { probeLogin, readContext } from '../lib/ea-read';
 
 export default defineBackground(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -17,11 +18,23 @@ export default defineBackground(() => {
     if (cmd === 'getStatus') {
       const tab = await findEleaceTab();
       const caps = tab?.id ? await probeCapabilities(tab.id) : null;
+      const login = tab?.id ? await probeLogin(tab.id) : null;
       return {
         ext: { version: chrome.runtime.getManifest().version },
         designTab: tab ? { id: tab.id, url: tab.url, visible: true } : null,
         capabilities: caps,
+        login,
       };
+    }
+    if (cmd === 'readContext') {
+      // M4 只读白名单（L1，免确认）：key ∈ READ_CONTEXT_KEYS
+      const a = args as { key?: string; body?: Record<string, unknown> };
+      if (!a.key) throw new Error('readContext 需要 key');
+      const tab = await findEleaceTab();
+      if (!tab?.id) throw new Error('design.notOpen: 请打开 eleace.cn/design 页');
+      const r = await readContext(tab.id, a.key, a.body);
+      if (!r.ok) throw new Error(r.error ?? 'readContext 失败');
+      return r.data;
     }
     if (cmd === 'importAds') {
       const a = args as { adsUrl?: string; adsJson?: string };
@@ -47,6 +60,10 @@ export default defineBackground(() => {
       const res = await importAdsToEleace(tab.id, adsJson);
       if (res.ok) {
         emit('import.result', { ok: true, ...res.value });
+        // M4：弹窗开成功 → 进入确认观察（alarms 周期 pollConfirm）
+        if (res.value?.modalFound && tab.id) {
+          pendingImport = { tabId: tab.id, materialCount: res.value.materialCount ?? 0 };
+        }
         return res.value;
       }
       emit('import.result', { ok: false, error: res.error });
@@ -54,6 +71,47 @@ export default defineBackground(() => {
     }
     throw new Error(`cmd.notWhitelisted: ${cmd}`);
   });
+
+  // ---- M4 import.confirmed 观察：有待确认导入时周期取走页面观察结果 ----
+  let pendingImport: { tabId: number; materialCount: number } | null = null;
+  async function pollConfirm() {
+    if (!pendingImport || currentState() !== 'connected') return;
+    const obs = await takeConfirmObservation(pendingImport.tabId);
+    if (!obs) return;
+    // 服务端入库成功（create-material code 200）→ 发 import.confirmed，结束观察
+    const okReq = obs.requests.find((r) => (r as { code?: number }).code === 200) as
+      | { data?: unknown } | undefined;
+    if (obs.done && okReq) {
+      emit('import.confirmed', {
+        materialCount: pendingImport.materialCount,
+        serverData: okReq.data ?? null,
+        clickedAt: obs.clickedAt,
+      });
+      pendingImport = null;
+      return;
+    }
+    // 用户点了确定但请求失败 → 如实上报失败事件（不重试）
+    const failReq = obs.requests.find((r) => {
+      const c = (r as { code?: number }).code;
+      return c !== undefined && c !== 200;
+    });
+    if (failReq) {
+      emit('import.confirmed', { ok: false, materialCount: pendingImport.materialCount, request: failReq });
+      pendingImport = null;
+      return;
+    }
+    // 用户主动点取消 → 如实上报取消（不重试）
+    if (obs.cancelled) {
+      emit('import.confirmed', { ok: false, reason: 'cancelled', materialCount: pendingImport.materialCount, cancelledAt: obs.cancelledAt });
+      pendingImport = null;
+      return;
+    }
+    // 弹窗消失且曾点确定但未观察到入库 → 用户确定后关闭/失败，结束观察
+    if (!obs.modalPresent && obs.clicked) {
+      emit('import.confirmed', { ok: false, reason: 'modalClosed', materialCount: pendingImport.materialCount });
+      pendingImport = null;
+    }
+  }
 
   // ---- 桥连接 + 能力探测 ----
   async function ensureBridge() {
@@ -66,6 +124,7 @@ export default defineBackground(() => {
         if (caps) sendCapabilities(caps);
       }
     }
+    await pollConfirm();
   }
   void ensureBridge();
 
@@ -75,15 +134,16 @@ export default defineBackground(() => {
     if (a.name === 'bridge-keepalive') void ensureBridge();
   });
 
-  // 侧栏消息：配对 / 状态查询 / 手动重连
+  // 侧栏消息：手动重连 / 状态查询（零配对，无需贴码）
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg?.type === 'bridge-pair') {
-      void pair(String(msg.code)).then((ok) => sendResponse({ ok }));
-      return true;
-    }
     if (msg?.type === 'bridge-reconnect') {
       void connect().then(() => sendResponse({ state: currentState() }));
       return true;
+    }
+    if (msg?.type === 'bridge-status') {
+      // 侧栏初始渲染主动问 SW（storage 可能滞后/被清）
+      sendResponse({ state: currentState() });
+      return false;
     }
     return false;
   });

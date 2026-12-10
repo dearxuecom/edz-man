@@ -12,17 +12,17 @@
       <div id="engine" class="engine">引擎加载中…</div>
     </header>
 
-    <section id="bridge-box" class="bridge-box">
-      <div class="bridge-row">
-        <span id="bridge-lamp" class="lamp lamp-gray" title="CLI 桥连接状态"></span>
-        <span id="bridge-text" class="bridge-text">CLI 未连接</span>
-        <button id="bridge-reconnect" type="button" class="ghost tiny">重连</button>
+    <section id="bridge-box" class="connection-card is-unavailable" aria-live="polite">
+      <span id="bridge-lamp" class="status-dot" aria-hidden="true"></span>
+      <div class="connection-copy">
+        <strong id="bridge-text">CLI 未连接</strong>
+        <span id="bridge-hint">启动 edz bridge serve 后自动连接，无需任何设置</span>
       </div>
-      <div id="bridge-pair-row" class="bridge-row" hidden>
-        <input id="bridge-code" type="text" maxlength="6" placeholder="6 位配对码" class="pair-input" />
-        <button id="bridge-pair" type="button" class="tiny">配对</button>
-      </div>
-      <div id="bridge-hint" class="hint" hidden></div>
+      <button id="bridge-reconnect" type="button" class="icon-button" title="重新连接" aria-label="重新连接">
+        <svg viewBox="0 0 20 20" aria-hidden="true" width="16" height="16">
+          <path d="M15.1 6.1A6 6 0 1 0 16 10h-1.8a4.2 4.2 0 1 1-1.1-2.8l-2 .1.1 1.7 4.8-.2-.2-4.8-1.7.1.1 1.7c.3.1.6.2.9.3Z"/>
+        </svg>
+      </button>
     </section>
 
     <section id="drop" class="drop">

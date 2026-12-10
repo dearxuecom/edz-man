@@ -233,14 +233,16 @@ function render(r: ConvertResult, inter: IntermediatePackage, secs: string) {
     ['宏', ads.resources?.macros?.length ?? 0],
     ['布局', ads.resources?.layouts?.length ?? 0],
     ['图片', ads.resources?.pictures?.length ?? 0],
-    ['品牌', ads.brands?.length ?? 0],
-    ['分类', ads.categories?.length ?? 0],
+    ['品牌', ads.resources?.brands?.length ?? 0],
+    ['分类树根', ads.resources?.categoryTree?.length ?? 0],
   ];
   statsEl.innerHTML = counts.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
 
+  const lossCount = r.report.parts.reduce((n, p) => n + (p.losses?.length ?? 0), 0);
+  const noteCount = r.report.parts.reduce((n, p) => n + (p.notes?.length ?? 0), 0);
   summaryEl.innerHTML = [
     `<div>部件 <b>${s.parts}</b>｜有宏 ${s.withMacro}｜无宏 ${s.withoutMacro}｜功能行 ${s.featureRows}</div>`,
-    `<div>损失 ${s.losses} 项｜备注 ${s.notes} 条｜诊断 ${r.diagnostics.length} 条</div>`,
+    `<div>损失 ${lossCount} 项｜备注 ${noteCount} 条｜诊断 ${r.diagnostics.length} 条</div>`,
     `<div>源文件 ${esc(inter.metadata?.source_file ?? '')}｜引擎 ${esc(inter.metadata?.engine ?? '')}</div>`,
   ].join('');
 
@@ -415,52 +417,41 @@ importBtn.addEventListener('click', async () => {
     importBtn.disabled = false;
   }
 });
-// ---- M2 桥状态灯（四态：disconnected/handshaking/connected/stale） ----
-const bridgeLamp = $<HTMLSpanElement>('bridge-lamp');
-const bridgeText = $<HTMLSpanElement>('bridge-text');
-const bridgePairRow = $<HTMLDivElement>('bridge-pair-row');
-const bridgeCode = $<HTMLInputElement>('bridge-code');
-const bridgeHint = $<HTMLDivElement>('bridge-hint');
+// ---- M2 桥连接状态卡（四态；零配对全自动；参照 WorkBuddy 官方扩展 UI） ----
+const bridgeBox = $<HTMLElement>('bridge-box');
+const bridgeText = $<HTMLElement>('bridge-text');
+const bridgeHint = $<HTMLSpanElement>('bridge-hint');
+const bridgeRefresh = $<HTMLButtonElement>('bridge-reconnect');
 
 interface BridgeStatusView {
   state: 'disconnected' | 'handshaking' | 'connected' | 'stale';
   port: number | null;
-  paired: boolean;
   lastError: string | null;
 }
 
 function renderBridge(s: BridgeStatusView | undefined) {
   const st = s?.state ?? 'disconnected';
-  bridgeLamp.className = 'lamp ' + (
-    st === 'connected' ? 'lamp-green' :
-    st === 'handshaking' ? 'lamp-yellow' :
-    st === 'stale' ? 'lamp-yellow' : 'lamp-gray'
+  // 卡片色调：connected 绿 / handshaking+stale 黄（呼吸）/ disconnected 红
+  bridgeBox.className = 'connection-card ' + (
+    st === 'connected' ? 'is-connected' :
+    (st === 'handshaking' || st === 'stale') ? 'is-connecting' : 'is-unavailable'
   );
   if (st === 'connected') {
-    bridgeText.textContent = `CLI 已连接（端口 ${s?.port ?? '?'}）`;
-    bridgePairRow.hidden = true;
-    bridgeHint.hidden = true;
+    bridgeText.textContent = 'CLI 已连接';
+    bridgeHint.textContent = `端口 ${s?.port ?? '?'} · 转换与导入就绪`;
+    bridgeHint.hidden = false;
   } else if (st === 'handshaking') {
-    bridgeText.textContent = '配对中…';
-    bridgePairRow.hidden = true;
-    bridgeHint.hidden = true;
+    bridgeText.textContent = '连接中…';
+    bridgeHint.textContent = '正在自动发现本地 edz 桥';
+    bridgeHint.hidden = false;
   } else if (st === 'stale') {
-    bridgeText.textContent = '连接疑似断开，重连中…';
-    bridgePairRow.hidden = true;
-    bridgeHint.hidden = true;
+    bridgeText.textContent = '连接疑似断开';
+    bridgeHint.textContent = '重连中，稍候自动恢复';
+    bridgeHint.hidden = false;
   } else {
-    // disconnected：未配对显示贴码行；已配对显示启动指引
-    if (s?.paired) {
-      bridgeText.textContent = 'CLI 未连接';
-      bridgePairRow.hidden = true;
-      bridgeHint.hidden = false;
-      bridgeHint.textContent = '启动桥：终端跑 edz bridge serve（或双击 scripts\\bridge.bat），扩展会自动重连。离线转换不受影响。';
-    } else {
-      bridgeText.textContent = 'CLI 未配对';
-      bridgePairRow.hidden = false;
-      bridgeHint.hidden = false;
-      bridgeHint.textContent = '先启动 edz bridge serve，把终端打印的 6 位配对码贴到上面。';
-    }
+    bridgeText.textContent = 'CLI 未连接';
+    bridgeHint.textContent = '双击 scripts\\bridge.bat 启动桥，扩展会自动连接（离线转换不受影响）';
+    bridgeHint.hidden = false;
   }
 }
 
@@ -470,14 +461,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
     renderBridge(changes.bridgeStatus.newValue as BridgeStatusView | undefined);
   }
 });
+// 初始主动问 SW（storage 可能滞后/被清；SW 已连时 connect() 不重写 storage）
+void chrome.runtime.sendMessage({ type: 'bridge-status' }).then((r) => {
+  if (r?.state) {
+    void chrome.storage.local.get('bridgeStatus').then((s) => {
+      const cur = s.bridgeStatus as BridgeStatusView | undefined;
+      if (!cur || cur.state !== r.state) {
+        renderBridge({ state: r.state, port: cur?.port ?? null, lastError: cur?.lastError ?? null });
+      }
+    });
+  }
+}).catch(() => {});
 
-$<HTMLButtonElement>('bridge-reconnect').addEventListener('click', () => {
-  void chrome.runtime.sendMessage({ type: 'bridge-reconnect' });
-});
-$<HTMLButtonElement>('bridge-pair').addEventListener('click', () => {
-  const code = bridgeCode.value.trim();
-  if (code.length !== 6) { bridgeHint.hidden = false; bridgeHint.textContent = '配对码是 6 位'; return; }
-  void chrome.runtime.sendMessage({ type: 'bridge-pair', code }).then((r) => {
-    if (!r?.ok) { bridgeHint.hidden = false; bridgeHint.textContent = '配对失败：确认 serve 在跑且码正确（码区分大小写，重启 serve 会换新码）'; }
+bridgeRefresh.addEventListener('click', () => {
+  bridgeRefresh.classList.add('is-spinning');
+  void chrome.runtime.sendMessage({ type: 'bridge-reconnect' }).finally(() => {
+    setTimeout(() => bridgeRefresh.classList.remove('is-spinning'), 600);
   });
 });

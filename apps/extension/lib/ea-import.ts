@@ -33,6 +33,110 @@ export type ImportValue = {
 };
 export type ImportResult = { ok: true; value: ImportValue | null } | { ok: false; error: string };
 
+/**
+ * M4 import.confirmed 观察器（只读观察，绝不代点）：
+ * 弹窗出现后挂两个被动信号——
+ * 1) capture-phase click 监听：记录用户点在「确定/导入/确认」类按钮上（事实：用户点了）；
+ * 2) fetch/XHR 被动拦截：记录发往 pdm/api/material/create-material 的写请求及其响应
+ *    （事实：服务端入库结果）。两者都不修改页面行为、不代发请求。
+ * 结果经 window.__edzImportConfirm 暴露，background 轮询取走后清除。
+ */
+function mainWorldArmConfirmObserver(): { armed: boolean } {
+  const w = window as unknown as {
+    __edzImportConfirm?: { clicked?: boolean; clickedAt?: number; cancelled?: boolean; cancelledAt?: number; requests?: unknown[]; done?: boolean };
+    __edzConfirmObserverArmed?: boolean;
+  };
+  if (w.__edzConfirmObserverArmed) return { armed: true };
+  w.__edzConfirmObserverArmed = true;
+  w.__edzImportConfirm = { requests: [] };
+  const state = w.__edzImportConfirm!;
+
+  // 1) 用户点击确定类按钮（capture，只记录不干预）
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const modal = document.querySelector('.adz-import-modal');
+      if (!modal) return;
+      const target = ev.target as HTMLElement | null;
+      const btn = target?.closest?.('button');
+      if (!btn || !modal.contains(btn)) return;
+      // Ant Design 两汉字按钮插空格（「确 定」「取 消」），去空白再匹配
+      const label = (btn.textContent ?? '').replace(/\s+/g, '');
+      if (/取消/.test(label)) {
+        // 用户主动取消（点取消按钮）：独立标志，pollConfirm 据此发 ok:false reason:cancelled
+        state.cancelled = true;
+        state.cancelledAt = Date.now();
+      } else if (/确定|确认|导入|保存/.test(label)) {
+        state.clicked = true;
+        state.clickedAt = Date.now();
+      }
+    },
+    true,
+  );
+
+  // 2) 被动 fetch 拦截：只记录 create-material 的请求/响应（不改请求）
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const p = origFetch(input, init);
+    if (/pdm\/api\/material\/create-material/.test(url)) {
+      p.then((r) => r.clone().json().then(
+        (j: { code?: number; data?: unknown; message?: string }) => {
+          state.requests!.push({ at: Date.now(), code: j.code, message: j.message, data: j.data });
+          if (j.code === 200) state.done = true;
+        },
+        () => { state.requests!.push({ at: Date.now(), parseError: true }); },
+      )).catch(() => { /* 网络错误也记录 */ state.requests!.push({ at: Date.now(), networkError: true }); });
+    }
+    return p;
+  } as typeof window.fetch;
+
+  // 3) 被动 XHR 拦截（页面可能走 axios/XHR）
+  const OrigOpen = XMLHttpRequest.prototype.open;
+  const OrigSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    (this as unknown as { __edzUrl?: string }).__edzUrl = String(url);
+    return OrigOpen.apply(this, [method, url, ...rest] as Parameters<typeof OrigOpen>);
+  };
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, ...a: unknown[]) {
+    const url = (this as unknown as { __edzUrl?: string }).__edzUrl ?? '';
+    if (/pdm\/api\/material\/create-material/.test(url)) {
+      this.addEventListener('load', () => {
+        try {
+          const j = JSON.parse(this.responseText) as { code?: number; data?: unknown; message?: string };
+          state.requests!.push({ at: Date.now(), code: j.code, message: j.message, data: j.data });
+          if (j.code === 200) state.done = true;
+        } catch { state.requests!.push({ at: Date.now(), parseError: true }); }
+      });
+    }
+    return OrigSend.apply(this, a as Parameters<typeof OrigSend>);
+  };
+  return { armed: true };
+}
+
+/** 取走确认观察结果（取后清空 requests/标志，防重复上报） */
+function mainWorldTakeConfirm(): { clicked: boolean; clickedAt: number | null; cancelled: boolean; cancelledAt: number | null; done: boolean; requests: unknown[]; modalPresent: boolean } | null {
+  const w = window as unknown as {
+    __edzImportConfirm?: { clicked?: boolean; clickedAt?: number; cancelled?: boolean; cancelledAt?: number; requests?: unknown[]; done?: boolean };
+  };
+  const s = w.__edzImportConfirm;
+  if (!s) return null;
+  const out = {
+    clicked: !!s.clicked,
+    clickedAt: s.clickedAt ?? null,
+    cancelled: !!s.cancelled,
+    cancelledAt: s.cancelledAt ?? null,
+    done: !!s.done,
+    requests: s.requests ?? [],
+    modalPresent: !!document.querySelector('.adz-import-modal'),
+  };
+  s.requests = [];
+  s.clicked = false;
+  s.cancelled = false;
+  s.done = false;
+  return out;
+}
+
 /** 在 eleace 页面 MAIN world 里执行 AICmd.run('importAds', adsJson)，并验证弹窗真的出现。 */
 function mainWorldImportAds(adsJson: string): Promise<ImportResult> | ImportResult {
   const w = window as unknown as { AICmd?: { run?: (c: string, ...a: unknown[]) => unknown } };
@@ -126,5 +230,38 @@ export async function importAdsToEleace(tabId: number, adsJson: string): Promise
     func: mainWorldImportAds,
     args: [adsJson],
   });
-  return (res?.result as ImportResult | undefined) ?? { ok: false, error: '页面无返回（可能已跳转/关闭）' };
+  const out = (res?.result as ImportResult | undefined) ?? { ok: false, error: '页面无返回（可能已跳转/关闭）' };
+  // M4：弹窗开成功后挂确认观察器（被动，不代点）
+  if (out.ok && out.value?.modalFound) {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: mainWorldArmConfirmObserver,
+    }).catch(() => { /* 观察器挂失败不影响导入本身 */ });
+  }
+  return out;
+}
+
+export type ConfirmObservation = {
+  clicked: boolean;
+  clickedAt: number | null;
+  cancelled: boolean;
+  cancelledAt: number | null;
+  done: boolean;
+  requests: unknown[];
+  modalPresent: boolean;
+};
+
+/** M4：轮询取走确认观察结果（background alarms 周期调用） */
+export async function takeConfirmObservation(tabId: number): Promise<ConfirmObservation | null> {
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: mainWorldTakeConfirm,
+    });
+    return (res?.result as ConfirmObservation | undefined) ?? null;
+  } catch {
+    return null;
+  }
 }

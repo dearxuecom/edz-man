@@ -110,14 +110,40 @@ summary { cursor: pointer; font-weight: 600; font-size: 12px; }
   white-space: nowrap;
 }
 .hint { font-size: 11px; color: var(--muted); margin: 4px 0; }
-/* M2 桥状态灯 */
-.bridge-box { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
-.bridge-row { display: flex; align-items: center; gap: 6px; }
-.lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.lamp-gray { background: #9aa0a6; }
-.lamp-yellow { background: #f5b400; }
-.lamp-green { background: #22a06b; }
-.lamp-red { background: #d64545; }
-.bridge-text { flex: 1; font-size: 12px; }
+/* M2 桥连接状态卡（参照 WorkBuddy 官方扩展：圆点 + 粗体状态 + 一句人话指引 + 刷新） */
+.connection-card {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 56px; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid #cdece4; border-radius: 12px;
+  background: rgba(238, 251, 247, 0.88);
+}
+.status-dot {
+  width: 9px; height: 9px; flex: 0 0 auto;
+  border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 50%;
+  background: #0ec8a9; box-shadow: 0 0 0 3px rgba(14, 200, 169, 0.14);
+}
+.connection-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.connection-copy strong { font-size: 13px; line-height: 17px; }
+.connection-copy span {
+  overflow: hidden; color: #60706c; font-size: 11px; line-height: 15px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.connection-card.is-connecting { border-color: #e4e7db; background: rgba(251, 251, 245, 0.9); }
+.connection-card.is-connecting .status-dot {
+  background: #e9b949; box-shadow: 0 0 0 3px rgba(233, 185, 73, 0.14);
+  animation: breathe 1.2s ease-in-out infinite alternate;
+}
+.connection-card.is-unavailable { border-color: #f0d8d5; background: rgba(255, 246, 245, 0.92); }
+.connection-card.is-unavailable .status-dot {
+  background: #d95d50; box-shadow: 0 0 0 3px rgba(217, 93, 80, 0.12);
+}
+@keyframes breathe { from { opacity: 0.45; } to { opacity: 1; } }
+.icon-button {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 auto;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.icon-button:hover { background: var(--chip); }
+.icon-button.is-spinning svg { animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .tiny { font-size: 11px; padding: 2px 8px; }
-.pair-input { width: 90px; font-size: 12px; padding: 2px 6px; text-transform: uppercase; }

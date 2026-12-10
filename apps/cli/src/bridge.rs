@@ -2,16 +2,24 @@
 //!
 //! - serve：127.0.0.1 默认 47632，占用顺延候选段 47632-47641；
 //!   实际端口写发现文件 %LOCALAPPDATA%\edz\bridge.json（原子写）。
-//! - 配对：首启生成 6 位配对码（打印到 stderr + 发现文件），扩展贴码换长效 token。
-//! - 握手：hello + token 验证，拒假桥/错 token。
+//! - 零配对（傻瓜式）：扩展自动扫候选段，握手即连，用户不贴任何码。
+//!   身份验证靠浏览器强制的 Origin 头：extension 角色必须来自
+//!   chrome-extension://（网页 JS 无法伪造 Origin）；cli 角色无 Origin
+//!   （本机进程才可发无 Origin 的 ws；浏览器页面一律带 Origin）。
+//!   网页脚本连桥 → Origin 是 http(s):// → 拒。入库永远人工点确定（L3）。
+//! - 握手：hello + Origin/角色校验 + protocol 匹配，拒假桥/错协议。
 //! - 大载荷：临时 http 端点（同端口 /payload/<one-shot-token>），取后即焚。
 //! - status/send：一次性命令，经发现文件找到 serve，走同一 ws 协议（role:"cli"）。
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// 扩展会话唯一 id：防旧连接的滞后 close 清掉新会话
+static NEXT_EXT_ID: AtomicU64 = AtomicU64::new(1);
 
 use anyhow::{anyhow, Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -27,12 +35,20 @@ pub const PORT_CANDIDATES: u16 = 10; // 47632..=47641
 const PROTOCOL: u32 = 1;
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// 大载荷帧上限：putPayload 把整包 ads gzip base64 作单条 ws 文本帧发送，
+/// 西门子级（gzip ~15MB → base64 ~20MB）会超 tungstenite 默认 16MiB 帧上限。
+/// 放宽到 256MiB（仍有限，防恶意内存耗尽）；serve 接收侧与 cli 发送侧同配。
+fn ws_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
+    tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+        .max_message_size(Some(256 << 20))
+        .max_frame_size(Some(256 << 20))
+}
+
 #[derive(Clone)]
 pub struct Discovery {
     pub port: u16,
     pub pid: u32,
     pub protocol: u32,
-    pub pairing_code: Option<String>, // 未配对时存在
 }
 
 pub fn discovery_path() -> PathBuf {
@@ -47,7 +63,6 @@ pub fn read_discovery() -> Option<Discovery> {
         port: v["port"].as_u64()? as u16,
         pid: v["pid"].as_u64()? as u32,
         protocol: v["protocol"].as_u64()? as u32,
-        pairing_code: v["pairingCode"].as_str().map(|s| s.to_string()),
     })
 }
 
@@ -56,7 +71,6 @@ fn write_discovery(d: &Discovery) -> Result<()> {
     std::fs::create_dir_all(p.parent().unwrap())?;
     let v = json!({
         "port": d.port, "pid": d.pid, "protocol": d.protocol,
-        "pairingCode": d.pairing_code,
     });
     let tmp = p.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&v)?)?;
@@ -72,10 +86,7 @@ fn gen_code(len: usize) -> String {
 
 /// serve 内部共享态
 struct State {
-    /// 长效 token（配对后生成；持久化到 token 文件）
-    token: Mutex<Option<String>>,
-    pairing_code: Mutex<String>,
-    /// 扩展会话：发送通道 + 最近心跳
+    /// 扩展会话：发送通道 + 最近心跳 + 唯一 id
     ext: Mutex<Option<ExtSession>>,
     /// 一次性 payload：token → bytes
     payloads: Mutex<HashMap<String, Vec<u8>>>,
@@ -86,13 +97,10 @@ struct State {
 }
 
 struct ExtSession {
+    id: u64,
     tx: mpsc::UnboundedSender<String>,
     last_seen: Instant,
     hello: Value,
-}
-
-fn token_path() -> PathBuf {
-    discovery_path().parent().unwrap().join("token")
 }
 
 pub async fn serve(port: Option<u16>) -> Result<()> {
@@ -108,12 +116,7 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
     }
     let listener = listener.ok_or_else(|| anyhow!("bridge.portExhausted: {base}..{} 全被占用", base + PORT_CANDIDATES - 1))?;
 
-    // token：已有则复用（重启不换配对）；否则等配对
-    let existing_token = std::fs::read_to_string(token_path()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let pairing_code = gen_code(6);
     let state = Arc::new(State {
-        token: Mutex::new(existing_token.clone()),
-        pairing_code: Mutex::new(pairing_code.clone()),
         ext: Mutex::new(None),
         payloads: Mutex::new(HashMap::new()),
         pending: Mutex::new(HashMap::new()),
@@ -124,15 +127,10 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
         port: bound,
         pid: std::process::id(),
         protocol: PROTOCOL,
-        pairing_code: if existing_token.is_some() { None } else { Some(pairing_code.clone()) },
     })?;
 
     eprintln!("edz bridge serve 监听 ws://127.0.0.1:{bound}");
-    if existing_token.is_none() {
-        eprintln!("配对码: {pairing_code}  （贴进扩展侧栏设置完成配对）");
-    } else {
-        eprintln!("已有配对 token，扩展可直接重连");
-    }
+    eprintln!("扩展会自动发现并连接（零配对）；入库永远人工点确定");
 
     loop {
         let (stream, _peer) = listener.accept().await?;
@@ -146,7 +144,7 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
 }
 
 /// 同端口分流：ws Upgrade → ws 会话；GET /payload/<token> → 一次性下载；其余 404。
-async fn handle_conn(mut stream: TcpStream, st: Arc<State>, port: u16) -> Result<()> {
+async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()> {
     // 偷看首块判断 HTTP 形态（ws 握手也是 HTTP GET + Upgrade）
     let mut buf = vec![0u8; 8192];
     let n = stream.peek(&mut buf).await?;
@@ -154,11 +152,19 @@ async fn handle_conn(mut stream: TcpStream, st: Arc<State>, port: u16) -> Result
     if head.starts_with("GET /payload/") {
         return serve_payload(stream, st, &head).await;
     }
-    // ws 升级
-    let ws = tokio_tungstenite::accept_async(stream).await.context("ws 握手失败")?;
+    // ws 升级（accept_hdr_async 捕获 Origin 头——浏览器强制字段，网页 JS 无法伪造）
+    let origin_hdr = Arc::new(std::sync::Mutex::new(None::<String>));
+    let oh = origin_hdr.clone();
+    let ws = tokio_tungstenite::accept_hdr_async_with_config(stream, move |req: &tokio_tungstenite::tungstenite::handshake::server::Request, resp| {
+        if let Some(o) = req.headers().get("origin") {
+            *oh.lock().unwrap() = o.to_str().ok().map(|s| s.to_string());
+        }
+        Ok(resp)
+    }, Some(ws_config())).await.context("ws 握手失败")?;
+    let origin = origin_hdr.lock().unwrap().clone();
     let (mut sink, mut source) = ws.split();
 
-    // 首帧必须 hello（10s 内），token 或配对码验证
+    // 首帧必须 hello（10s 内）
     let hello = match tokio::time::timeout(Duration::from_secs(10), source.next()).await {
         Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(&t).unwrap_or(Value::Null),
         _ => { let _ = sink.send(Message::text(r#"{"type":"error","code":"hello.timeout"}"#)).await; return Ok(()); }
@@ -168,36 +174,31 @@ async fn handle_conn(mut stream: TcpStream, st: Arc<State>, port: u16) -> Result
         return Ok(());
     }
     let role = hello["role"].as_str().unwrap_or("");
-    let provided = hello["token"].as_str().unwrap_or("");
-    let pair = hello["pairingCode"].as_str().unwrap_or("");
+    let proto_ok = hello["protocol"].as_u64() == Some(PROTOCOL as u64);
 
-    let authed = {
-        let token_guard = st.token.lock().await;
-        match (&*token_guard, role) {
-            (Some(t), _) if provided == t => true,
-            // cli 控制连接与扩展同等待遇：未配对时也可贴配对码（本机 CLI 读得到码）
-            (None, "extension" | "cli") if pair == *st.pairing_code.lock().await => {
-                // 配对成功：发长效 token（先释放锁再写）
-                let new_token = gen_code(40);
-                drop(token_guard);
-                *st.token.lock().await = Some(new_token.clone());
-                let _ = std::fs::write(token_path(), &new_token);
-                if let Some(mut d) = read_discovery() { d.pairing_code = None; let _ = write_discovery(&d); }
-                let _ = sink.send(Message::text(json!({"type":"paired","token":new_token}).to_string())).await;
-                true
-            }
-            _ => false,
-        }
+    // 零配对身份验证（傻瓜式：用户不贴任何码）：
+    // - extension：Origin 必须 chrome-extension://（或 moz-extension://）。
+    //   浏览器对 ws 强制带真实 Origin，恶意网页是 http(s):// → 拒。
+    // - cli：必须无 Origin（本机非浏览器进程；浏览器页面一律带 Origin）。
+    // - 协议号必须匹配（防假桥/旧版混连）。
+    let authed = proto_ok && match role {
+        "extension" => origin.as_deref().map(|o| o.starts_with("chrome-extension://") || o.starts_with("moz-extension://")).unwrap_or(false),
+        "cli" => origin.is_none(),
+        _ => false,
     };
     if !authed {
-        let _ = sink.send(Message::text(r#"{"type":"error","code":"auth.failed"}"#)).await;
+        let code = if !proto_ok { "protocol.mismatch" } else { "auth.failed" };
+        let _ = sink.send(Message::text(json!({"type":"error","code":code}).to_string())).await;
         return Ok(());
     }
 
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let my_ext_id = NEXT_EXT_ID.fetch_add(1, Ordering::SeqCst);
     match role {
         "extension" => {
-            *st.ext.lock().await = Some(ExtSession { tx: tx.clone(), last_seen: Instant::now(), hello: hello.clone() });
+            // 新扩展顶掉旧会话（踢掉旧连接，避免双活）
+            if let Some(old) = st.ext.lock().await.take() { let _ = old.tx.send(json!({"type":"kicked","reason":"replaced"}).to_string()); }
+            *st.ext.lock().await = Some(ExtSession { id: my_ext_id, tx: tx.clone(), last_seen: Instant::now(), hello: hello.clone() });
             let _ = sink.send(Message::text(json!({"type":"hello.ok","protocol":PROTOCOL,"port":port}).to_string())).await;
         }
         "cli" => {
@@ -268,7 +269,7 @@ async fn handle_conn(mut stream: TcpStream, st: Arc<State>, port: u16) -> Result
                 // cli → 扩展 命令转发
                 let id = v["id"].as_str().unwrap_or("").to_string();
                 let cmd = v["cmd"].as_str().unwrap_or("");
-                if !matches!(cmd, "getStatus" | "importAds") {
+                if !matches!(cmd, "getStatus" | "importAds" | "readContext") {
                     let _ = tx.send(json!({"type":"result","id":id,"ok":false,"error":{"code":"cmd.notWhitelisted","message":format!("命令不在白名单: {cmd}")}}).to_string());
                     continue;
                 }
@@ -300,13 +301,20 @@ async fn handle_conn(mut stream: TcpStream, st: Arc<State>, port: u16) -> Result
             _ => {}
         }
     }
-    // 清理
-    if role == "extension" { *st.ext.lock().await = None; }
+    // 清理：只清自己的会话（防旧连接滞后 close 清掉新会话）
+    if role == "extension" {
+        let mut ext = st.ext.lock().await;
+        if ext.as_ref().map(|s| s.id) == Some(my_ext_id) { *ext = None; }
+    }
+    if role == "cli" {
+        st.cli_tx.lock().await.retain(|c| !c.same_channel(&tx));
+    }
     send_task.abort();
     Ok(())
 }
 
 async fn serve_payload(mut stream: TcpStream, st: Arc<State>, head: &str) -> Result<()> {
+    use tokio::io::AsyncReadExt;
     // 首行: GET /payload/<token> HTTP/1.1
     let path = head.split_whitespace().nth(1).unwrap_or("");
     let token = path.trim_start_matches("/payload/").split(['?', ' ']).next().unwrap_or("");
@@ -325,7 +333,19 @@ async fn serve_payload(mut stream: TcpStream, st: Arc<State>, head: &str) -> Res
         }
     }
     stream.flush().await?;
-    let _ = stream.shutdown().await;
+    // 大响应体（西门子级 ~15MB）：写完即 full shutdown + drop socket 会 RST 截断，
+    // 客户端 fetch 报 terminated。改半关写侧（发 FIN）再 drain 读到 EOF，
+    // 让客户端把 body 收全后再优雅关闭。30s 上限防慢客户端挂死。
+    let _ = stream.shutdown().await; // tokio TcpStream::shutdown = Shutdown::Write（半关）
+    let mut sink = [0u8; 4096];
+    let _ = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            match stream.read(&mut sink).await {
+                Ok(0) | Err(_) => break,
+                Ok(_) => continue,
+            }
+        }
+    }).await;
     Ok(())
 }
 
@@ -368,31 +388,19 @@ type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<T
 
 async fn cli_connect(port: u16) -> Result<Ws> {
     let url = format!("ws://127.0.0.1:{port}");
-    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.context("连接 serve 失败")?;
-    let token = std::fs::read_to_string(token_path()).ok().map(|s| s.trim().to_string()).unwrap_or_default();
-    let mut hello = json!({"type":"hello","role":"cli","protocol":PROTOCOL,"token":token});
-    if token.is_empty() {
-        if let Some(d) = read_discovery() {
-            if let Some(code) = d.pairing_code { hello["pairingCode"] = json!(code); }
-        }
-    }
+    let (mut ws, _) = tokio_tungstenite::connect_async_with_config(&url, Some(ws_config()), false).await.context("连接 serve 失败")?;
+    // cli 角色：无 Origin（tungstenite 客户端默认不发）→ serve 认本机进程
+    let hello = json!({"type":"hello","role":"cli","protocol":PROTOCOL});
     ws.send(Message::text(hello.to_string())).await?;
-    // 可能先收 paired（首次自举）再收 hello.ok
-    let mut got_ok = false;
-    for _ in 0..2 {
-        match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
-            Ok(Some(Ok(Message::Text(t)))) => {
-                let v: Value = serde_json::from_str(&t)?;
-                match v["type"].as_str().unwrap_or("") {
-                    "hello.ok" => { got_ok = true; break; }
-                    "paired" => continue,
-                    _ => return Err(anyhow!("auth.failed: {v}")),
-                }
+    match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+        Ok(Some(Ok(Message::Text(t)))) => {
+            let v: Value = serde_json::from_str(&t)?;
+            if v["type"].as_str() != Some("hello.ok") {
+                return Err(anyhow!("auth.failed: {v}"));
             }
-            _ => return Err(anyhow!("hello 超时")),
         }
+        _ => return Err(anyhow!("hello 超时")),
     }
-    if !got_ok { return Err(anyhow!("hello.ok 未收到")); }
     Ok(ws)
 }
 
