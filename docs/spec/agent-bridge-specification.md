@@ -8,14 +8,14 @@
 
 ## 1. 愿景与架构
 
-**一句话**：desktop agent 用自然语言下达意图 → skill/MCP 翻译成结构化命令 → `edz.exe` 完成转换与调度 → Chrome 扩展在 eleace 页面落地 → 结果沿原路返回 agent。
+**一句话**：desktop agent 用自然语言下达意图 → skill/MCP 翻译成结构化命令 → `edz` CLI（三平台单文件）完成转换与调度 → Chrome 扩展在 eleace 页面落地 → 结果沿原路返回 agent。
 
 ```
 用户（自然语言）
   ↕
 Desktop Agent（WorkBuddy / Claude Desktop / Cursor …）
   ↕  ① skill（工作流+安全规矩）+ MCP/stdio 或 shell --json
-apps/cli —— edz.exe（Rust 单文件，内嵌转换引擎）
+apps/cli —— edz（Rust 单文件，内嵌转换引擎；Win/macOS/Linux）
   │   ├─ 转换：edz → ads（Rust 提取 + 内嵌 mapper，native 档无 WASM 内存顶）
   │   └─ ② 桥接：本地 WebSocket（127.0.0.1）
   ↕
@@ -32,7 +32,7 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 
 | 模块 | 是什么 | 负责 | 绝不负责 |
 |---|---|---|---|
-| **apps/cli** | 单文件 `edz.exe`（Rust，复用现有 crates + 内嵌 mapper dist） | **转换（edz→ads，含大文件）**、探测/校验、桥接会话管理、命令路由、结果/事件回传 | 不直连 eleace 服务器；不代用户确认入库；不存用户凭据 |
+| **apps/cli** | 单文件 `edz`（Windows 为 `edz.exe`；Rust，复用现有 crates + 内嵌 mapper dist，三平台 §3.1.1） | **转换（edz→ads，含大文件）**、探测/校验、桥接会话管理、命令路由、结果/事件回传 | 不直连 eleace 服务器；不代用户确认入库；不存用户凭据 |
 | **apps/extension** | 现有 MV3 扩展（演进） | 页面侧执行（导入弹窗/AICmd/REST 读）、登录态持有、人工确认 UI、事件上报；WASM 离线转换保留为无 CLI 时的人类兜底 | 不主动连外网；桥未连时离线功能照常 |
 | **apps/skills** | 纯文本能力包（SKILL.md + references），装进 WorkBuddy 等 | 教 agent：命令面、工作流、错误处置、安全规矩 | 不含可执行逻辑；不存凭据 |
 
@@ -53,7 +53,7 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 
 **由事实推出的最短链**：F1+F2+F3 ⇒ 必须有扩展；F5 ⇒ 必须有本地中间人；F4 ⇒ 中间人承担转换（大文件唯一活路）；F6 ⇒ 终点是"弹窗+人工点确定"；F7 ⇒ ws+http 端点；F8 ⇒ 先决条件层+能力协商层（全只读）。
 
-`agent → edz.exe → 扩展 → 页面弹窗 → 人`，每一跳都有不可删的理由。CDP 调试端口直操浏览器权限过大且不稳定，只作开发调试，不作产品通道。
+`agent → edz → 扩展 → 页面弹窗 → 人`，每一跳都有不可删的理由。CDP 调试端口直操浏览器权限过大且不稳定，只作开发调试，不作产品通道。
 
 ---
 
@@ -61,13 +61,29 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 
 ### 3.1 形态与转换引擎
 
-- **单文件可执行**：独立 `apps/cli` crate（根 Cargo workspace 成员），path 依赖 `crates/edz-worker`。名称 `edz`（`edz.exe`），解压即用，无安装器。
+- **单文件可执行**：独立 `apps/cli` crate（根 Cargo workspace 成员），path 依赖 `crates/edz-worker`。名称 `edz`（Windows `edz.exe`），解压即用，无安装器；三平台构建见 §3.1.1。
 - **转换引擎内嵌，真单 exe**：
   - Rust 侧：`edz-worker` native 档解包/提取（≤2GB，无 WASM 内存顶）。
   - mapper 侧：`packages/ads-mapper` dist 用 esbuild 打成**单文件 IIFE**（pako/zod/uuid 全内联，纯计算无 Node API），`include_bytes!` 进 exe，用**内嵌 QuickJS（rquickjs）**执行。
   - **同一份 mapper dist** 供 exe 与扩展 WASM 链使用，构建期 sync 脚本校验一致 → 无第二份实现漂移。
   - 不依赖本机 Node；不嵌 V8/deno 级重型运行时（QuickJS ~1MB 级，mapper 是 JSON 变换，性能足够；验收以 baselines 逐字段一致 + ABB/西门子真样本跑通为准）。
 - 大文件是 exe 转换的**存在理由**（F4）：超 WASM 预算的 edz 只有 native 通道能转，`edz convert` 是核心命令不是增强。
+
+### 3.1.1 跨平台（Windows / macOS / Linux）
+
+**全链无平台锁定点**：Rust crates（edz-worker 仅 wasm32/not-wasm32 两档 cfg，无 Windows 专属依赖）、QuickJS（rquickjs，纯 C，三平台可编译）、mapper dist（纯 JS）、ws 回环 + http 端点（各 OS 行为一致）、Chrome 扩展（同一份 zip 三平台通用）。桥协议不用 NM → **零注册表/零系统安装步骤**，这正是选 ws 的红利之一。
+
+| 项 | 约定 |
+|---|---|
+| 构建目标 | `x86_64-pc-windows-msvc` → `edz.exe`；`aarch64-apple-darwin` + `x86_64-apple-darwin` → `edz`（或 lipo universal）；`x86_64-unknown-linux-gnu`（musl 静态可选）→ `edz` |
+| 产物命名 | `edz-<version>-<target>.{zip,tar.gz}`，解压即用；skill 里 `edz info` 自检不区分平台 |
+| 路径 | CLI 内部一律 `std::path`，禁手写 `\`/`/` 拼接；edz/ads 路径参数接受两分隔符（Windows）；临时 http 端点落盘文件用系统 temp 目录 API |
+| 拉起 serve | Windows：`scripts\bridge.bat`；macOS/Linux：`scripts/bridge.sh`；agent 拉起方式三平台同（后台进程 + `--json`） |
+| macOS 签名 | 未签名二进制有 Gatekeeper quarantine：分发说明写明 `xattr -d com.apple.quarantine edz` 或右键打开；正式分发再上签名+公证（本期不做） |
+| 回环端口 | 127.0.0.1:8765 三平台一致；Linux 无防火墙弹窗，Windows 首次监听可能弹防火墙授权（仅回环通常不弹，文档备注） |
+| CI 验收 | M1 验收基线在 Windows 跑（现有环境）；macOS/Linux 至少 `convert` ABB 样本产物与 baselines 一致才发版（CI matrix，无实机则 GitHub Actions runner） |
+
+**平台差异只允许出现在**：构建/分发/拉起脚本层。命令面、协议、产物契约、安全模型三平台**完全一致**，skill 一份通吃。
 
 ### 3.2 命令面（stdout JSON，exit code 语义化）
 
@@ -129,7 +145,7 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 
 ### 4.3 连接生命周期
 
-- **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → 起 `edz bridge serve` 后台进程）；或用户双击 `scripts\bridge.bat`。不做开机自启、不做系统服务。
+- **谁拉起 serve**：agent 按需拉起（skill 写明：bridge status 报不可达 → 起 `edz bridge serve` 后台进程）；或用户双击 `scripts\bridge.bat`（macOS/Linux：`scripts/bridge.sh`）。不做开机自启、不做系统服务。
 - 扩展 background 启动即试连，指数退避重连（1s→30s 封顶）；MV3 worker 休眠用 `chrome.alarms` 周期唤醒保活。
 - CLI 未起 → 扩展静默重试，侧栏显示「CLI 未连接」，离线转换不受影响（**桥接是增量不是前置**）。
 - **配对**：首次 `edz bridge serve` 打印 6 位配对码 → 用户贴进扩展侧栏设置 → 换长效 token 存 `chrome.storage.local`；此后握手带 token。只绑 127.0.0.1，拒绝无 token/错 token 连接（本机恶意进程也可连回环，配对码成本一次性且极低）。
