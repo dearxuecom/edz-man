@@ -15,6 +15,8 @@ use serde_json::json;
 mod embed;
 #[cfg(feature = "bridge")]
 mod bridge;
+#[cfg(feature = "bridge")]
+mod doctor;
 
 const PROTOCOL: u32 = 1;
 
@@ -31,6 +33,8 @@ fn main() -> ExitCode {
         "bridge" => cmd_bridge(&args),
         #[cfg(feature = "bridge")]
         "import" => cmd_import(&args),
+        #[cfg(feature = "bridge")]
+        "doctor" => cmd_doctor(&args),
         "" | "help" | "--help" | "-h" => {
             eprintln!("{}", USAGE);
             ExitCode::from(2)
@@ -47,6 +51,9 @@ edz <command> [args]
   convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark]
                                 完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
+  bridge serve|status|send      桥接服务/快照/发命令（M2）
+  import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
+  doctor [--json] [--fix]       全链环境体检 D1-D10
 所有命令 stdout 输出 JSON。退出码 0/1/2/3/4/5 见设计规格 §3.2。";
 
 enum Op {
@@ -75,7 +82,7 @@ fn cmd_info() -> ExitCode {
         "engine": {
             "edzWorker": edz_worker::get_version(),
         },
-        "commands": ["info", "probe", "extract", "convert", "validate"],
+        "commands": ["info", "probe", "extract", "convert", "validate", "bridge", "import", "doctor"],
         "mapper": {
             "embedded": true,
             "sha256": embed::MAPPER_SHA.lines().next().unwrap_or("").split(' ').next().unwrap_or(""),
@@ -90,7 +97,7 @@ fn cmd_info() -> ExitCode {
                 "maxExpandedBytes": ResourceLimits::wasm().max_expanded_size,
             }
         },
-        "milestone": "M1-b"
+        "milestone": "M2-c"
     }))
 }
 
@@ -170,6 +177,29 @@ fn cmd_bridge(args: &[String]) -> ExitCode {
             }
         }
         _ => fail(2, "usage.unknownCommand", "bridge serve|status|send"),
+    }
+}
+
+#[cfg(feature = "bridge")]
+fn cmd_doctor(args: &[String]) -> ExitCode {
+    let fix = args.iter().any(|a| a == "--fix");
+    let json_out = args.iter().any(|a| a == "--json");
+    let (checks, any_fail) = rt().block_on(doctor::run(fix));
+    if !json_out { doctor::print_human(&checks); }
+    let arr: Vec<serde_json::Value> = checks.iter().map(|c| {
+        json!({"id":c.id,"name":c.name,"status":c.status,"detail":c.detail,"remedy":c.remedy,"fixable":c.fixable})
+    }).collect();
+    let summary = json!({
+        "pass": checks.iter().filter(|c| c.status=="pass").count(),
+        "fail": checks.iter().filter(|c| c.status=="fail").count(),
+        "warn": checks.iter().filter(|c| c.status=="warn").count(),
+        "skip": checks.iter().filter(|c| c.status=="skip").count(),
+    });
+    if any_fail {
+        println!("{}", json!({"ok":false,"data":{"checks":arr,"summary":summary}}));
+        ExitCode::from(1)
+    } else {
+        ok(json!({"checks":arr,"summary":summary}))
     }
 }
 
