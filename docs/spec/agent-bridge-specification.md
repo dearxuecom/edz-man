@@ -46,7 +46,7 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 | F2 | 登录态（cookie/session）在**用户浏览器**里 | exe 自己发 HTTP 做不到，也不该拿用户凭据 |
 | F3 | 往页面注入代码的合法机制只有**浏览器扩展** | 扩展这一跳不可省 |
 | F4 | 转换是纯计算，不需登录态/页面；**WASM 有 512MB/3072MB 内存顶，大文件必须 native** | 转换放本地 exe（native 档 2GB），扩展 WASM 只作离线兜底 |
-| F5 | desktop agent 能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有本地中间人 |
+| F5 | desktop agent 能调本地程序（shell/MCP），**不能直接操作用户浏览器页面** | agent 与页面之间必须有本地中间人。**解法就是桥**：CLI `bridge serve` 监听 127.0.0.1:8765，扩展 service worker 作为 ws **客户端主动外连**（扩展连本地回环是 Chrome 允许的标准能力，无需 NM/注册表/调试端口）；agent↔CLI 走 shell/MCP。两段接起来 = agent↔扩展全链双向（§4） |
 | F6 | 入库是**不可逆写操作** | 最终确认必须是人，任何自动化不得替代 |
 | F7 | ADS 包可达 10MB+ | 扩展↔exe 通道必须能过大载荷 → NM 1MB 上限不够，用本地 ws + 临时 http 端点 |
 | F8 | eleace 是**无契约保证的第三方页面**：AICmd/全局随 bundle 更新可能变（api-map 只是 2026-12-05 快照）；登录态会过期 | 能力**运行时探测**（§4.5）；先决条件**每次写链前检查**（§4.4） |
@@ -136,7 +136,30 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 - native 档限额：解包 ≤2GB、内联 ≤256MB（3D ≤128MB）、单资产 ≤8MB/3D ≤24MB。
 - **产物契约唯一**：与 `scripts/e2e/baselines/` 除 exportedAt 逐字段一致 = 回归通过。诊断/报告/待补清单语义不变（FEATURE_APPROX、NAME_OVERRIDE、edzImport 留证）。
 - **agent 链一律 exe 转换**（单一路径，大文件天然覆盖）；扩展 WASM 链保留给无 CLI 场景的人类离线使用，两侧产物契约相同。
+- **无 CLI 时的大文件（人类离线场景，不留死路）**：扩展侧栏 `probe` 判定超 WASM 预算 → **不硬转**（OOM 假死是最差体验），明确提示「此文件 X MB 超浏览器上限，请用 edz CLI 转换（获取指引）或换小文件」；侧栏提供「CLI 已转好的 .ads 直接导入」入口（ads 不经 WASM 转换，只走弹窗链，大 ads 受 ③④⑤ 跳预算约束）。
 - `edz import` 内部路由：入参是 .edz → 先 convert；是 .ads → validate 后直接过桥。ads 载荷经临时 http 端点给扩展（§4.2），不走 ws 大帧。
+
+**大文件全链闭环（每一跳的预算与超限处置，不留断头路）**：
+
+```
+大 edz（超 WASM 512MB/3072MB 顶）
+ → ① edz convert：native 档 2GB，无 WASM 顶（CLI 本地，M1）
+ → ② ads 产物（可达 10MB+，甚至更大）：CLI 临时 http 端点，扩展 fetch（③）
+ → ③ 扩展下载 ads：service worker fetch 到内存/IndexedDB，不经页面 JS 堆
+ → ④ 导入弹窗：ea-import 在页面内构建弹窗（现有机制，ABB 276 材料已真机验证）
+ → ⑤ 人点确定 → eleace 服务端入库（页面自身上传链，扩展不代传）
+```
+
+| 跳 | 预算/风险 | 超限处置（必须实现，不是"以后再说"） |
+|---|---|---|
+| ① edz→ads | native 解包 ≤2GB；超 2GB 的 edz | `probe` 预判 → exit 1 `input.tooLarge`，报告实际大小与上限，**不进转换** |
+| ② ads 过桥 | http 端点无 1MB 限（这正是弃 ws 大帧/NM 的原因）；磁盘余量 | doctor D10 预检；端点流式写盘，不全量驻内存 |
+| ③ 扩展取 ads | service worker 内存（Chrome 无硬顶但几百 MB 级会卡）；**页面 JS 堆才是真瓶颈** | 扩展侧 `probe` 报告 ads 字节数；>50MB 走 IndexedDB 暂存分块读；弹窗构建按需流式，不整包 JSON.parse 驻页面堆 |
+| ④ 弹窗渲染 | 材料数极大时 DOM 卡顿（现有弹窗为数百材料设计） | 材料数 >2000 → 弹窗分页/虚拟列表（M2 实测 ABB 276 无虞；上限阈值实现期实测定） |
+| ⑤ 入库上传 | eleace 服务端自身的请求体上限（**未知，第三方黑盒**） | 实测探明（用递增样本试到拒绝为止，只读性质试探不算写）；探明前 `importAds` 对超限 ads 先警告；服务端拒 → 如实报错，不重试轰炸 |
+
+- **原则：每跳先 probe 后执行**。`edz probe` 报 edz 大小/预算判定；`importAds` 前扩展报 ads 大小/材料数判定。任何一跳超限 → 明确 exit code + 哪一跳 + 实际上限，**绝不静默截断或假成功**。
+- ⑤ 是外部黑盒，上限探明前列为 M2 验收项（ABB/西门子真样本全链含入库成功 = 已知范围内闭环成立）。
 
 ---
 
