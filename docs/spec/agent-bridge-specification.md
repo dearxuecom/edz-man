@@ -144,7 +144,7 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 - native 档限额：解包 ≤2GB、内联 ≤256MB（3D ≤128MB）、单资产 ≤8MB/3D ≤24MB。
 - **产物契约唯一**：与 `scripts/e2e/baselines/` 除 exportedAt 逐字段一致 = 回归通过。诊断/报告/待补清单语义不变（FEATURE_APPROX、NAME_OVERRIDE、edzImport 留证）。
 - **agent 链一律 exe 转换**（单一路径，大文件天然覆盖）；扩展 WASM 链保留给无 CLI 场景的人类离线使用，两侧产物契约相同。
-- **无 CLI 时的大文件（人类离线场景，不留死路）**：扩展侧栏 `probe` 判定超 WASM 预算 → **不硬转**（OOM 假死是最差体验），明确提示「此文件 X MB 超浏览器上限，请用 edz CLI 转换（获取指引）或换小文件」；侧栏提供「CLI 已转好的 .ads 直接导入」入口（ads 不经 WASM 转换，只走弹窗链，大 ads 受 ③④⑤ 跳预算约束）。
+- **无 CLI 时的大文件（人类离线场景，不留死路）——已实现（`ads-import-e2e` headed 13/0）**：扩展侧栏 `probe` 判定超 WASM 预算 → **不硬转**（OOM 假死是最差体验），文案给人话三条活路：① 调高解包上限再试（≤3072MB 硬顶）② 对 AI 助手说「用 edz 把这个文件转成 ads」（本机转，多大都行）③ 拿到 .ads 拖回侧栏直接导入；**禁止出现 bat/命令/端口/仓库路径等开发者黑话**。侧栏拖放区同时收 `.edz/.ads`：`.ads` 只走 `unpackAds + validateAds`（**不经 WASM 转换**，故无 3GB 解包顶），校验通过 → 复用同一 `importAdsToEleace` 弹窗链；解压失败/校验不过如实报错并禁导。入库仍人工点确定。
 - `edz import` 内部路由：入参是 .edz → 先 convert；是 .ads → 直接过桥。ads 载荷两段（§4.2 实测）：CLI→桥 putPayload 走 ws 单帧（base64，帧上限 256MiB）；桥→扩展走临时 http 端点（一次性 URL，取后即焚）。
 
 **大文件全链闭环（每一跳的预算与超限处置，不留断头路）**：

@@ -42,6 +42,7 @@ chromium 可用 `EDZ_E2E_CHROME` 覆盖；样本可用 `EDZ_E2E_SAMPLE` 覆盖�
 | `bridge-payload-e2e.mjs` | `node scripts/e2e/bridge-payload-e2e.mjs` | serve 在跑（不需浏览器） | 24MB base64 单帧 putPayload → http 取回字节一致 → 取后即焚 404（5/0） |
 | `mcp-smoke.mjs` | `node scripts/e2e/mcp-smoke.mjs [x.ads]` | CLI 已构建（省略 ads 会自动转 ABB，约 40s） | MCP 协议面 + **10 tools**（含 edz_skills）+ 未知 method/tool（10/0） |
 | `skills-smoke.mjs` | `node scripts/e2e/skills-smoke.mjs` | CLI 已构建 + `build-skill-embed.mjs` 跑过 | **薄壳化**：exe 吐的正文与真源逐字同源 / --full/--raw / 薄壳 frontmatter+硬规矩 / install 幂等与拒覆盖与不删用户文件 / info.bundle / MCP edz_skills（**24/0**，秒级，不需桥与浏览器） |
+| `ads-import-e2e.mjs` | `node scripts/e2e/ads-import-e2e.mjs [--headless]` | CLI+扩展已构建；headed 需登录态 | 侧栏 **.ads 直导**（spec §3.4）：accept/面板/**未进 WASM 链**（convert 禁用+无进度条）/解压校验/坏包禁导/超预算三条活路无黑话；headed 真开弹窗**只点取消**（headless 10/0，headed 13/0）。收尾自删临时产物——**删后立刻回收站四步复核** |
 | `ads-compare.mjs` | `node scripts/e2e/ads-compare.mjs <a.ads> <b.ads>` | — | 除 exportedAt 逐字段语义比对，输出 IDENTICAL / DIFFS=n |
 
 ⚠️ **`baselines/final-*.ads` 是 0.8.0 期基准**，与当前 mapper（0.9.0 宏链/功能映射改动后）产物**不再逐字段一致**。

@@ -27,9 +27,23 @@
     </section>
 
     <section id="drop" class="drop">
-      <input id="file" type="file" accept=".edz" hidden />
+      <input id="file" type="file" accept=".edz,.ads" hidden />
       <div class="drop-hint">拖入或点击选择 <b>.edz</b> 文件</div>
+      <div class="drop-sub">已有转好的 <b>.ads</b>？也可以直接拖进来导入</div>
       <div id="fileinfo" class="fileinfo" hidden></div>
+    </section>
+
+    <section id="ads-box" class="ads-box" hidden>
+      <div id="ads-info" class="ads-info"></div>
+      <div class="row">
+        <button id="ads-import" type="button">导入到 eleace 私库</button>
+        <button id="ads-clear" type="button" class="ghost">换一个文件</button>
+      </div>
+      <div id="ads-status" class="import-status" hidden></div>
+      <p class="hint">
+        这个 .ads 不在浏览器里重新转换，直接送进导入弹窗，所以<b>再大的文件也能导</b>。
+        最终入库仍由你在弹窗里点「确定」。
+      </p>
     </section>
 
     <section class="opts">

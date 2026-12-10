@@ -13,8 +13,11 @@
  */
 import {
   convertToAdsResult,
+  unpackAds,
+  validateAds,
   type IntermediatePackage,
   type ConvertResult,
+  type AdsPackage,
 } from 'ads-mapper';
 import { findEleaceTab, importAdsToEleace } from '../../lib/ea-import';
 
@@ -129,9 +132,15 @@ void (async () => {
 function pickFile(f: File | null) {
   errorEl.hidden = true;
   resultEl.hidden = true;
+  clearAds();
   if (!f) return;
+  if (/\.ads$/i.test(f.name)) {
+    // 已转好的 .ads：不进 WASM 转换链（spec §3.4「不留死路」——超预算大文件的唯一活路）
+    void loadAds(f);
+    return;
+  }
   if (!/\.edz$/i.test(f.name)) {
-    showError('请选择 .edz 文件（EPLAN 部件库归档）');
+    showError('请选择 .edz（EPLAN 部件库归档）或 .ads（已转好的包）');
     return;
   }
   selectedFile = f;
@@ -179,12 +188,16 @@ convertBtn.addEventListener('click', async () => {
     const probe = JSON.parse(m.probe_edz(bytes, file.name)) as EdzProbe;
     const budgetBytes = budgetMb * 1024 * 1024;
     if (probe.expandedBytes > budgetBytes) {
+      // 文案铁律（spec §4.3）：用户 UI 不出现命令/仓库路径/技术黑话。
+      // 且必须给出**活路**而不是死路：调档 → 助手转 → 转好的 .ads 拖回来导。
       throw new Error(
-        `解包后 ${fmtBytes(probe.expandedBytes)}，超当前预算 ${budgetMb} MB。` +
+        `这个文件解开后有 ${fmtBytes(probe.expandedBytes)}，超过浏览器当前上限 ${budgetMb} MB，` +
+          `在这里硬转会卡死页面，所以没有继续。你有三条路：` +
           (budgetMb < BUDGET_HARD_CAP_MB
-            ? `可在上方「解包上限」调高（硬顶 ${BUDGET_HARD_CAP_MB / 1024} GB，需大内存）；`
-            : '') +
-          `或用本仓库本地服务（pnpm dev:server）/ CLI 转换该文件。`,
+            ? `① 把上方「解包上限」调高再试（最高 ${BUDGET_HARD_CAP_MB / 1024} GB，需要较大内存）；`
+            : `① 已到浏览器最高上限，这台机器的浏览器转不了它；`) +
+          `② 对你的 AI 助手说「用 edz 把这个文件转成 ads」，它在本机转，多大的文件都行；` +
+          `③ 拿到转好的 .ads 后，直接拖回本侧栏即可导入（不再受浏览器上限限制）。`,
       );
     }
 
@@ -344,18 +357,19 @@ function setImportStatus(text: string, kind: 'ok' | 'bad' | 'busy') {
   importStatusEl.textContent = text;
 }
 
-importBtn.addEventListener('click', async () => {
-  if (!last) {
-    setImportStatus('请先转换一个 .edz 文件', 'bad');
-    return;
-  }
-  if (!last.result.validation.valid) {
-    setImportStatus('ADS 校验未通过，先下载报告诊断，不导入无效包。', 'bad');
-    return;
-  }
-  importBtn.disabled = true;
+/**
+ * 开导入弹窗（两条入口共用：WASM 转换产物 / 直接拖入的 .ads）。
+ * 只开弹窗，**绝不代点确定**——入库永远人工（L3 硬规矩）。
+ */
+async function openImportModal(
+  ads: AdsPackage,
+  btn: HTMLButtonElement,
+  setStatus: (text: string, kind: 'ok' | 'bad' | 'busy') => void,
+  showBanner: boolean,
+) {
+  btn.disabled = true;
   errorEl.hidden = true;
-  setImportStatus('正在找 eleace 标签页…', 'busy');
+  setStatus('正在找 eleace 标签页…', 'busy');
   try {
     let tab = await findEleaceTab();
     if (!tab?.id) {
@@ -369,14 +383,14 @@ importBtn.addEventListener('click', async () => {
     if (!tab?.id) throw new Error('eleace 标签页不可用');
 
     // ads 对象 → 字符串（页面侧 importAds 会 JSON.parse；字符串跨 world 传输最稳）
-    setImportStatus('正在注入 ADS 到页面…', 'busy');
-    const adsJson = JSON.stringify(last.result.ads);
+    setStatus('正在注入 ADS 到页面…', 'busy');
+    const adsJson = JSON.stringify(ads);
     let r = await importAdsToEleace(tab.id, adsJson);
     // AICmd 未就绪（页面还在加载编辑器）：轮询重试，最长 30s
     if (!r.ok && /AICmd 未就绪/.test(r.error)) {
       const t0 = Date.now();
       while (!r.ok && Date.now() - t0 < 30_000) {
-        setImportStatus('页面编辑器还在加载，等 AICmd 就绪…', 'busy');
+        setStatus('页面编辑器还在加载，等 AICmd 就绪…', 'busy');
         await new Promise((res) => setTimeout(res, 1500));
         r = await importAdsToEleace(tab.id, adsJson);
         if (r.ok || !/AICmd 未就绪/.test(r.error)) break;
@@ -386,12 +400,14 @@ importBtn.addEventListener('click', async () => {
     const n = r.value?.materialCount;
     const href = r.value?.href ?? '';
     if (r.value?.modalFound) {
-      setImportStatus(
+      setStatus(
         `导入弹窗已打开${n != null ? `（${n} 个材料）` : ''} —— 切到页面勾选部件并点「确定」入库。`,
         'ok',
       );
-      bannerEl.className = 'banner ok';
-      bannerEl.textContent = `导入弹窗已打开${n != null ? `（${n} 个材料）` : ''} —— 请在页面弹窗里确认后入库。`;
+      if (showBanner) {
+        bannerEl.className = 'banner ok';
+        bannerEl.textContent = `导入弹窗已打开${n != null ? `（${n} 个材料）` : ''} —— 请在页面弹窗里确认后入库。`;
+      }
     } else {
       // importAds 执行成功但弹窗没渲染：如实报告 + 诊断细节，不假成功
       const d = r.value?.diag;
@@ -399,23 +415,123 @@ importBtn.addEventListener('click', async () => {
         ? `诊断：弹窗DOM=${d.modalInDom ? '有' : '无'}，wrap.display=${d.wrapDisplay ?? '-'}，` +
           `尺寸=${d.rect ? d.rect.w + 'x' + d.rect.h : '-'}，ModalHost=${d.hasModalHost ? '有' : '无'}，画布=${d.hasCanvas ? '有' : '无'}。`
         : '';
-      setImportStatus(
+      setStatus(
         `命令已执行${n != null ? `（${n} 个材料）` : ''}，但页面没有出现导入弹窗。` +
           `注入目标：${href}。${diagTxt}` +
           `请在那个标签页里打开一个项目进入设计编辑器（能看到画布），再点一次导入；` +
-          `或改用「下载 .ads」后在 eleace「部件库 → 导入」手动上传。`,
+          `或在 eleace「部件库 → 导入」手动上传这个 .ads 文件。`,
         'bad',
       );
-      bannerEl.className = 'banner bad';
-      bannerEl.textContent = '命令已执行但弹窗未出现 —— 见按钮下方诊断。';
+      if (showBanner) {
+        bannerEl.className = 'banner bad';
+        bannerEl.textContent = '命令已执行但弹窗未出现 —— 见按钮下方诊断。';
+      }
     }
-    resultEl.hidden = false;
+    if (showBanner) resultEl.hidden = false;
     void chrome.tabs.update(tab.id, { active: true });
   } catch (e) {
-    setImportStatus(`导入失败：${String((e as Error)?.message ?? e)}`, 'bad');
+    setStatus(`导入失败：${String((e as Error)?.message ?? e)}`, 'bad');
   } finally {
-    importBtn.disabled = false;
+    btn.disabled = false;
   }
+}
+
+importBtn.addEventListener('click', () => {
+  if (!last) {
+    setImportStatus('请先转换一个 .edz 文件', 'bad');
+    return;
+  }
+  if (!last.result.validation.valid) {
+    setImportStatus('ADS 校验未通过，先下载报告诊断，不导入无效包。', 'bad');
+    return;
+  }
+  void openImportModal(last.result.ads, importBtn, setImportStatus, true);
+});
+
+/* ------------------------------------------------------------------ *
+ * 已转好的 .ads 直接导入（spec §3.4「不留死路」）
+ *
+ * 为什么必须有：浏览器 WASM 有 3 GB 硬顶，更大的 EDZ 在浏览器里转不了。
+ * 以前那种情况是死路（只能去命令行）。现在用户拿别处转好的 .ads 拖进来，
+ * **不经 WASM 转换**（只解压 gzip + 校验），直接走同一条弹窗链 → 大文件也能导。
+ * 入库仍人工点确定，与转换链完全一致的闸门。
+ * ------------------------------------------------------------------ */
+
+const adsBox = $<HTMLElement>('ads-box');
+const adsInfo = $<HTMLDivElement>('ads-info');
+const adsImportBtn = $<HTMLButtonElement>('ads-import');
+const adsStatusEl = $<HTMLDivElement>('ads-status');
+let loadedAds: { ads: AdsPackage; name: string } | null = null;
+
+function setAdsStatus(text: string, kind: 'ok' | 'bad' | 'busy') {
+  adsStatusEl.hidden = false;
+  adsStatusEl.className = 'import-status ' + kind;
+  adsStatusEl.textContent = text;
+}
+
+function clearAds() {
+  loadedAds = null;
+  adsBox.hidden = true;
+  adsStatusEl.hidden = true;
+  selectedFile = null;
+  fileInfo.hidden = true;
+  convertBtn.disabled = true;
+}
+
+$<HTMLButtonElement>('ads-clear').addEventListener('click', () => {
+  clearAds();
+  fileInput.value = '';
+});
+
+/** 读 .ads → 解压 + 校验（不进 WASM，无解包预算限制）→ 显示摘要待用户点导入。 */
+async function loadAds(f: File) {
+  adsBox.hidden = false;
+  adsImportBtn.disabled = true;
+  adsInfo.textContent = `正在读取 ${f.name}（${fmtBytes(f.size)}）…`;
+  setAdsStatus('正在解压并校验…', 'busy');
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    await tick();
+    const ads = unpackAds(bytes);
+    const v = validateAds(ads);
+    const mats = ads.materials?.length ?? 0;
+    const res = ads.resources ?? {};
+    const resCount = (res.macros?.length ?? 0) + (res.layouts?.length ?? 0) + (res.pictures?.length ?? 0);
+    loadedAds = { ads, name: f.name };
+    adsInfo.innerHTML =
+      `<div><b>${esc(f.name)}</b>（${fmtBytes(f.size)}）</div>` +
+      `<div>材料 <b>${mats}</b>｜资源 ${resCount}（宏 ${res.macros?.length ?? 0}／布局 ${res.layouts?.length ?? 0}／图 ${res.pictures?.length ?? 0}）</div>` +
+      `<div>校验 ${v.valid ? '<b class="ok-text">通过</b>' : '<b class="bad-text">未通过</b>'}` +
+      `｜错误 ${v.errors.length}｜警告 ${v.warnings.length}</div>` +
+      (v.errors.length
+        ? `<div class="bad-text">${v.errors.slice(0, 5).map(esc).join('<br>')}${v.errors.length > 5 ? '<br>…' : ''}</div>`
+        : '');
+    if (!v.valid) {
+      // 与转换链同一规矩：校验不过不导入，如实展示让用户裁决
+      setAdsStatus('这个 .ads 校验未通过，不导入无效包。请见上方错误，或重新转换。', 'bad');
+      adsImportBtn.disabled = true;
+      return;
+    }
+    adsStatusEl.hidden = true;
+    adsImportBtn.disabled = false;
+  } catch (e) {
+    loadedAds = null;
+    adsInfo.textContent = `${f.name}（${fmtBytes(f.size)}）`;
+    setAdsStatus(
+      `读不出这个 .ads：${String((e as Error)?.message ?? e)}。` +
+        `它应是本工具或 edz 转换助手产出的 .ads 文件（gzip 压缩的 ADS 包）。`,
+      'bad',
+    );
+    adsImportBtn.disabled = true;
+  }
+}
+
+adsImportBtn.addEventListener('click', () => {
+  if (!loadedAds) {
+    setAdsStatus('请先选一个 .ads 文件', 'bad');
+    return;
+  }
+  void openImportModal(loadedAds.ads, adsImportBtn, setAdsStatus, false);
 });
 // ---- M2 桥连接状态卡（四态；零配对全自动；参照 WorkBuddy 官方扩展 UI） ----
 const bridgeBox = $<HTMLElement>('bridge-box');

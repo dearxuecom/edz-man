@@ -46,7 +46,20 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 }
 .drop.over, .drop:hover { border-color: var(--accent); }
 .drop-hint { color: var(--muted); }
+.drop-sub { color: var(--muted); font-size: 11px; margin-top: 4px; opacity: 0.85; }
 .fileinfo { margin-top: 6px; font-weight: 600; word-break: break-all; }
+
+/* 已转好的 .ads 直接导入（大文件绕过 WASM 上限的活路，spec §3.4） */
+.ads-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  background: var(--chip);
+}
+.ads-info { font-size: 12px; line-height: 1.7; word-break: break-all; }
+.ok-text { color: var(--ok); }
+.bad-text { color: var(--bad); }
 
 .opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .inline { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }

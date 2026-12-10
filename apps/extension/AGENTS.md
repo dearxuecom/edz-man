@@ -9,8 +9,8 @@
 |---|---|
 | `wxt.config.ts` | manifest：permissions `sidePanel/storage/tabs/scripting`，host `https://*.eleace.cn/*`，CSP **`script-src 'self' 'wasm-unsafe-eval'`**（缺 wasm-unsafe-eval 则 WASM 被拦） |
 | `entrypoints/background.ts` | MV3 桥宿主（144 行）：onCommand 白名单 getStatus/importAds/readContext；ensureBridge + alarms 25s 保活重连；M4 pollConfirm 观察 import.confirmed；侧栏消息 bridge-reconnect/bridge-status |
-| `entrypoints/sidepanel/main.ts` | 编排：ensureWasm / probe 判预算 / convert_edz_with_limit / convertToAdsResult / 下载三件套 / 导入按钮（validation.valid 才放行，AICmd 未就绪轮询重试 30s）+ **M2 桥状态卡**（四态，参照 WorkBuddy 官方扩展 UI：圆点+粗体状态+一句人话+刷新按钮。**文案铁律：只说「转换助手」，禁止 bat/命令/端口/仓库路径**——断连指引是「对 AI 助手说启动 edz 桥」，不是让用户找脚本） |
-| `entrypoints/sidepanel/index.html` | DOM id：`engine/drop/file/fileinfo/convert/progress/error/result/banner/stats/dl-ads/dl-report/dl-json/import-eleace/open-eleace/import-status/opt-{macros,remark,name,budget}` + 桥卡 `bridge-box/bridge-lamp/bridge-text/bridge-hint/bridge-reconnect` |
+| `entrypoints/sidepanel/main.ts` | 编排：ensureWasm / probe 判预算 / convert_edz_with_limit / convertToAdsResult / 下载三件套 / 导入按钮（validation.valid 才放行，AICmd 未就绪轮询重试 30s）+ **M2 桥状态卡**（四态，参照 WorkBuddy 官方扩展 UI：圆点+粗体状态+一句人话+刷新按钮。**文案铁律：只说「转换助手」，禁止 bat/命令/端口/仓库路径**——断连指引是「对 AI 助手说启动 edz 桥」，不是让用户找脚本）+ **.ads 直接导入**（`loadAds`：unpackAds+validateAds，**不经 WASM**，与转换链共用 `openImportModal(ads, btn, setStatus, showBanner)`；坏包如实报错禁导；超预算文案三条活路无黑话） |
+| `entrypoints/sidepanel/index.html` | DOM id：`engine/drop/file/fileinfo/convert/progress/error/result/banner/stats/dl-ads/dl-report/dl-json/import-eleace/open-eleace/import-status/opt-{macros,remark,name,budget}` + 桥卡 `bridge-box/bridge-lamp/bridge-text/bridge-hint/bridge-reconnect` + ads 直导 `ads-box/ads-info/ads-import/ads-clear/ads-status`（file input accept=`.edz,.ads`） |
 | `lib/bridge.ts` | M2 桥客户端（225 行）：**零配对**自动扫候选段 47632-47641，Origin 由浏览器强制带（chrome-extension://）；四态 disconnected/handshaking/connected/stale；**connect() 重入守卫**（connecting promise 合并，防并发扫描互踢）；kicked/onclose 只处理仍是当前 socket（防旧 socket 覆盖新状态）；指数退避 1s→30s + 心跳 25s/stale 60s |
 | `lib/capabilities.ts` | AICmd 能力探测（80 行）：executeScript MAIN world 探 `window.AICmd`/bundle/globals |
 | `lib/ea-import.ts` | 导入桥（257 行）：`findEleaceTab()` 逐标签问 `document.visibilityState` **visible 优先**；`importAdsToEleace()` executeScript world:'MAIN'；`takeConfirmObservation()` M4 取确认观察 |
@@ -51,7 +51,8 @@ pnpm package:ext    # build + bsdtar zip → dist-release/edz-ads-extension-v<ve
 ## 限额
 
 - 解包预算默认 512MB，侧栏可调至 **3072MB 硬顶**（storage.local 持久化 `budgetMb`）。
-- 内联资产 48MB 不随档变；超限提示走 `pnpm dev:server` / CLI。
+- 内联资产 48MB 不随档变；超预算提示是人话三条活路（调高上限／让 AI 助手用 edz 本机转／.ads 拖回侧栏直导），**禁开发者黑话**。
+- `.ads` 直导不受解包预算约束（不经 WASM）；只受导入弹窗链自身校验约束。
 
 ## 真机验证方式（CDP 真相，2026-12-10 实测修正）
 
@@ -61,7 +62,7 @@ pnpm package:ext    # build + bsdtar zip → dist-release/edz-ads-extension-v<ve
 - 结论：要用用户 Chrome 的 CDP，须用户**重启 Chrome 加 `--remote-allow-origins=*`**。我不能杀用户浏览器 → 不强行。
 
 **可靠替代：playwright 独立 chromium**（脚本已收编 `scripts/e2e/`：`bridge-e2e.mjs` 零配对 / `bridge-login-e2e.mjs` 登录态全断言 /
-`import-confirm-e2e.mjs` M4 取消路径 / `bridge-payload-e2e.mjs` 大载荷 / `mcp-smoke.mjs` / `ads-compare.mjs` 产物逐字段比对）：
+`import-confirm-e2e.mjs` M4 取消路径 / `bridge-payload-e2e.mjs` 大载荷 / `ads-import-e2e.mjs` .ads 直导（headed 13/0，**只点取消**） / `mcp-smoke.mjs` / `ads-compare.mjs` 产物逐字段比对）：
 `launchPersistentContext(profile, {executablePath: ms-playwright/chromium-1243, args:['--no-sandbox','--disable-extensions-except=EXT','--load-extension=EXT']})`。
 零配对断言全绿（自动连接 connected / 状态卡 is-connected / 重连重入不破坏 / CLI 交叉验证 / getStatus / 非白名单拒）。
 

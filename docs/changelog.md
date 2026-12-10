@@ -65,6 +65,16 @@
   `--full`/`--raw`、薄壳 frontmatter+硬规矩+不含完整命令面、install 幂等/拒覆盖/不删用户文件/`--force`、
   `info.bundle` 一致、MCP `edz_skills` 三态。单元测试 4/0（含中文 UTF-8 字符边界坑：按字节切前缀会 panic）。
 
+#### 侧栏 .ads 直接导入（spec §3.4「不留死路」落地）
+- **问题**：WASM 有 3072MB 硬顶，更大的 EDZ 浏览器转不了；用户拿 edz 转好的 .ads 却没有侧栏入口 → 死路。
+- **实现**：拖放区/file input 同时收 `.edz/.ads`；`.ads` 只走 `unpackAds + validateAds`（**不经 WASM 转换**，无解包顶），
+  校验通过显示材料/资源摘要 → 与转换链**共用** `openImportModal` 弹窗函数（原 importBtn handler 抽出）；
+  坏包（非法 gzip/校验不过）如实报错并禁导。入库仍人工点确定。
+- **超预算文案重写**（去黑话）：三条活路——调高上限再试（≤3GB）／对 AI 助手说「用 edz 把这个文件转成 ads」／
+  .ads 拖回侧栏直导；不再出现 `pnpm dev:server`、bat、端口、仓库路径。
+- 新增 `scripts/e2e/ads-import-e2e.mjs`：headless **10/0**（关键断言「未进 WASM 链」= convert 仍禁用 + 无进度条），
+  headed **13/0**（真开弹窗、弹窗在 eleace DOM、**只点取消**后关闭）。
+
 #### M4 — import.confirmed + readContext
 - `readContext` 只读白名单（loginInfo/organizations/folderTree/recentProjects/symbolLibraries/pageTypes/materials，L1 免确认）。
 - **F2 凭据泄露修复（真机发现的真 bug）**：`query-login-info` 响应 data 夹带 `token` 明文，只读白名单会把凭据顺桥送到 agent。
