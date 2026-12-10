@@ -169,6 +169,9 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 
 CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker 连接。理由：ADS 载荷 10MB+ 超 NM 1MB 上限；ws 双向天然、支持多客户端（未来 EPLAN 适配器同接）、免注册表。NM 与混合方案不取（分片复杂度/注册表安装/生命周期绑扩展）。
 
+**为什么这不算"agent 直操浏览器"**：连接方向是**扩展主动外连本地回环**（Chrome 对扩展连 localhost ws 无特殊限制，标准 Web API），不是外部进程注入浏览器。agent 始终只跟 CLI 说话，浏览器控制权没有外泄。
+**实现注意**：现 `wxt.config.ts` host_permissions 仅 `https://*.eleace.cn/*`；M2 需加 `http://127.0.0.1/*`（service worker fetch 临时 http 端点受 host 权限约束；ws 连接不受此限）。
+
 ### 4.2 协议（JSON 帧，ws text message）
 
 ```jsonc
