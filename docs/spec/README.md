@@ -299,7 +299,7 @@ git diff HEAD~1 docs-local/edz-converter-specification.md
 
 ### 前瞻规格（未实现）
 
-- `agent-bridge-specification.md` — **Agent ↔ CLI ↔ eleace 桥接架构**（apps/cli 单 exe + apps/skills 能力包 + 扩展桥，v0.1 草案 2026-12-10，含 6 个待裁决问题）
+- `agent-bridge-specification.md` — **Agent ↔ CLI ↔ eleace 桥接设计**（apps/cli 单 exe 内嵌转换引擎 + apps/skills 能力包 + 扩展 ws 桥，v1.0 设计定稿 2026-12-10，未实现；先决条件链/AICmd 运行时探测/可扩展性已含）
 
 本目录 `*-legacy.md`（installation / usage / testing / quickstart / local-setup / development / architecture-web / stage1）为 **gen-1 历史文档**，
 描述的 `createStage3AdvancedConverter` 等 API 已删除（git 历史可查），仅作史料，勿照做。
