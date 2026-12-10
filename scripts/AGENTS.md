@@ -24,6 +24,24 @@
 | `server-verify.mjs` | `node scripts/e2e/server-verify.mjs <file.edz> [前缀] [port=3000]` | `pnpm dev:server`；统计内联/去重/悬空引用/功能覆盖 |
 | `ui-smoke.mjs` | `node scripts/e2e/ui-smoke.mjs` | `pnpm dev`（双服务）；headless Chromium 双用例：ABB(wasm) + 西门子(server 自动降级) |
 
+### 桥接/CLI 真机 e2e（M1-M4，2026-12-10 收编）
+
+公共环境 `e2e/lib/bridge-env.mjs`：路径相对仓库根推导、CLI/扩展/chromium 前置检查、profile 迁移、F2 凭据键集合。
+chromium 可用 `EDZ_E2E_CHROME` 覆盖；样本可用 `EDZ_E2E_SAMPLE` 覆盖。**绝不碰用户自己的 Chrome。**
+
+| 脚本 | 用法（根目录） | 前置 | 断言 |
+|---|---|---|---|
+| `bridge-e2e.mjs` | `node scripts/e2e/bridge-e2e.mjs --headless` | CLI+扩展已构建、`edz bridge serve` 在跑 | 零配对自动连/状态卡/重入守卫/CLI 交叉验证/非白名单拒（5/0，无需登录） |
+| `bridge-e2e.mjs` | `node scripts/e2e/bridge-e2e.mjs` | 同上；**首跑人工登录 eleace**（最多等 300s，profile 持久化复用） | 上述 + getStatus/import 开弹窗/readContext/F2 |
+| `bridge-login-e2e.mjs` | `node scripts/e2e/bridge-login-e2e.mjs` | 已 headed 登录过一次 | **全新 profile + 迁登录态**，验当前构建真生效（11/0） |
+| `import-confirm-e2e.mjs` | `node scripts/e2e/import-confirm-e2e.mjs` | 同上 | M4 取消路径：观察器 arm → 真实点「取 消」→ `import.confirmed{ok:false,reason:cancelled}`（6/0）。**绝不点入库确定** |
+| `bridge-payload-e2e.mjs` | `node scripts/e2e/bridge-payload-e2e.mjs` | serve 在跑（不需浏览器） | 24MB base64 单帧 putPayload → http 取回字节一致 → 取后即焚 404（5/0） |
+| `mcp-smoke.mjs` | `node scripts/e2e/mcp-smoke.mjs [x.ads]` | CLI 已构建（省略 ads 会自动转 ABB，约 40s） | MCP 协议面 + 9 tools + 未知 method/tool（10/0） |
+| `ads-compare.mjs` | `node scripts/e2e/ads-compare.mjs <a.ads> <b.ads>` | — | 除 exportedAt 逐字段语义比对，输出 IDENTICAL / DIFFS=n |
+
+⚠️ **`baselines/final-*.ads` 是 0.8.0 期基准**，与当前 mapper（0.9.0 宏链/功能映射改动后）产物**不再逐字段一致**。
+CLI 回归应与**同版本 Node 通道现产**的 ads 比对（`wasm-e2e.mjs` / `ads-e2e.mjs` 现跑现比），别拿旧基准判失败。
+
 - 通过标准：`validate valid=true errors=0` + `roundTrip=true`；UI 下载与基准**除 exportedAt 外逐字段一致** + page errors=0。
 - `baselines/final-abb.ads`（37KB）/ `final-sie.ads`（10.5MB）**已入库**（.gitignore 例外 `!scripts/e2e/baselines/*.ads`）。gzip 时间戳致 ±1B 正常。
 - ui-smoke 用根 devDeps 的 playwright-core + 本地 Chromium（`C:/Users/admin/AppData/Local/ms-playwright/chromium-1243/...`，`--no-sandbox`）；profile/下载/截图全落 `.scratch/`，每用例独立 profile（复用会 download.saveAs 报 browser closed）。
