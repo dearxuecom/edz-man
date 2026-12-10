@@ -69,9 +69,12 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
   - 不依赖本机 Node；不嵌 V8/deno 级重型运行时（QuickJS ~1MB 级，mapper 是 JSON 变换，性能足够；验收以 baselines 逐字段一致 + ABB/西门子真样本跑通为准）。
 - 大文件是 exe 转换的**存在理由**（F4）：超 WASM 预算的 edz 只有 native 通道能转，`edz convert` 是核心命令不是增强。
 
-### 3.1.1 跨平台（Windows / macOS / Linux）
+### 3.1.1 平台策略：**Windows 优先**，macOS/Linux 后置
 
-**全链无平台锁定点**：Rust crates（edz-worker 仅 wasm32/not-wasm32 两档 cfg，无 Windows 专属依赖）、QuickJS（rquickjs，纯 C，三平台可编译）、mapper dist（纯 JS）、ws 回环 + http 端点（各 OS 行为一致）、Chrome 扩展（同一份 zip 三平台通用）。桥协议不用 NM → **零注册表/零系统安装步骤**，这正是选 ws 的红利之一。
+- **本期（M1-M4）只做 Windows**：开发、真机验证、分发全在 Windows（现有环境）。mac/Linux 不发版、不验收、skill 不写其指引。
+- 架构不锁死平台（见下），后置时只加构建/分发/脚本层，不动命令面/协议/产物契约。
+
+**全链无平台锁定点**（后置可行性依据，非本期承诺）：Rust crates（edz-worker 仅 wasm32/not-wasm32 两档 cfg，无 Windows 专属依赖）、QuickJS（rquickjs，纯 C，三平台可编译）、mapper dist（纯 JS）、ws 回环 + http 端点（各 OS 行为一致）、Chrome 扩展（同一份 zip 三平台通用）。桥协议不用 NM → **零注册表/零系统安装步骤**，这正是选 ws 的红利之一。
 
 | 项 | 约定 |
 |---|---|
@@ -81,9 +84,9 @@ eleace.cn/design —— 导入弹窗 / AICmd.run(...) / REST 读上下文
 | 拉起 serve | Windows：`scripts\bridge.bat`；macOS/Linux：`scripts/bridge.sh`；agent 拉起方式三平台同（后台进程 + `--json`） |
 | macOS 签名 | 未签名二进制有 Gatekeeper quarantine：分发说明写明 `xattr -d com.apple.quarantine edz` 或右键打开；正式分发再上签名+公证（本期不做） |
 | 回环端口 | 127.0.0.1:8765 三平台一致；Linux 无防火墙弹窗，Windows 首次监听可能弹防火墙授权（仅回环通常不弹，文档备注） |
-| CI 验收 | M1 验收基线在 Windows 跑（现有环境）；macOS/Linux 至少 `convert` ABB 样本产物与 baselines 一致才发版（CI matrix，无实机则 GitHub Actions runner） |
+| CI 验收 | 本期 Windows 单平台验收；mac/Linux 解锁时再加 CI matrix（各平台 ABB 产物与 baselines 一致才发版） |
 
-**平台差异只允许出现在**：构建/分发/拉起脚本层。命令面、协议、产物契约、安全模型三平台**完全一致**，skill 一份通吃。
+**平台差异只允许出现在**：构建/分发/拉起脚本层。命令面、协议、产物契约、安全模型跨平台**完全一致**，skill 一份通吃（后置零重写）。
 
 ### 3.2 命令面（stdout JSON，exit code 语义化）
 
@@ -93,6 +96,7 @@ edz extract <file.edz> -o inter.json  # Rust 提取中间模型（M1）
 edz convert <file.edz> [-o out.ads]   # 完整转换，内嵌 mapper（M1 核心）
 edz validate <file.ads>               # ADS 结构校验，内嵌 zod schema（M1）
 edz info                              # 版本/能力/protocol（agent 自检，M1）
+edz doctor [--json] [--fix]           # 环境体检：全链逐层检查+诊断+可修项自动修（M2，§3.3）
 edz import <file.edz|file.ads> [--wait]  # 编排：必要时 convert → 桥发 importAds → 等弹窗结果（M2）
 edz bridge serve [--port 8765]        # 起桥接服务（常驻，M2，§4）
 edz bridge status                     # P2-P6 全快照（M2，§4.4）
@@ -104,7 +108,30 @@ edz mcp                               # stdio MCP server，命令面暴露为 to
 - 退出码：0 成功 / 1 业务失败（校验不过等）/ 2 用法错 / 3 桥接不可达 / 4 用户拒绝确认 / 5 先决条件不满足（`error.code` 细分，§4.4）。
 - **MCP 是 agent 首选接入**：任何 MCP 宿主配一条即接入；不支持 MCP 的宿主走 skill + shell `--json`。skill 与 MCP 并存：MCP 给结构化工具面，skill 给工作流知识+安全规矩（薄纯文本层）。
 
-### 3.3 转换基线与引擎路由
+### 3.3 doctor（环境体检，M2）
+
+**定位**：`getStatus` 是写链前的快速快照（只查过桥必需项）；`doctor` 是**全链诊断**——用户说"不工作了"/agent 排障时跑，逐项给 ✅/❌ + 原因 + 下一步。skill 与 CLI 共用同一套检查（skill 教 agent 调 `edz doctor`，不自己发明检查步骤）。
+
+**检查清单（顺序执行，每项独立报告，不因前项失败跳过后续可查项）**：
+
+| # | 检查 | 怎么查 | ❌ 时的报告与指引 |
+|---|---|---|---|
+| D1 CLI 自身 | 版本/protocol/内嵌 mapper dist hash 与扩展侧声明一致性 | `edz info` 内部 | 版本漂移 → 指引更新哪一侧 |
+| D2 端口/serve | 8765 是否监听；被**别的进程**占用则识别 | TCP 探测 + 占用者 PID | `--fix` 可拉起 serve；他人占 port → 建议 `--port` 换端口 |
+| D3 浏览器进程 | Chrome/Edge 是否在跑（Windows：进程枚举，只读） | 进程表 | 指引开浏览器 |
+| D4 扩展连接 | ws 握手完成？心跳新鲜（<60s）？extVersion？ | serve 会话表 | 未连 → 指引检查扩展已启用/重载扩展；已连但心跳旧 → MV3 休眠，alarms 自愈或点侧栏唤醒 |
+| D5 配对/token | 扩展是否已完成配对（长效 token 有效） | 握手记录 | 未配对 → 打印当前配对码 + 指引贴进侧栏设置 |
+| D6 eleace 登录 | 只读 REST 探针（同 P4） | 扩展执行 | **只提醒用户登录，绝不代登录**；附登录页 URL |
+| D7 design 页 | 可见 design 标签清单 + 页面 JS 就绪（同 P5） | 扩展查 tabs+探针 | 列出已开标签；无 → 指引打开目标页 |
+| D8 能力完整 | capabilities vs 命令白名单依赖表（同 P6/§4.5）；bundle 指纹 vs 上次快照 | hello 数据+细探 | 缺失清单 + bundle 变了则明示"页面已更新，X 命令暂禁用" |
+| D9 转换引擎自检 | 内嵌 QuickJS 跑 mapper 冒烟（内置微型样本，秒级） | 本地 | 引擎坏 → 报告 exe 损坏，指引重新下载 |
+| D10 磁盘/临时目录 | 临时 http 端点落盘目录可写、余量充足 | 本地 | 余量不足 → 报告需清理多少 |
+
+**输出**：人读表格（默认）或 `--json`：`{ok, checks:[{id, name, status:"pass|fail|warn|skip", detail, remedy, fixable}], summary}`。exit 0 全过 / 1 有 fail / 5 仅先决条件类 fail（与 §4.4 语义一致）。
+
+**`--fix` 边界（硬）**：只自动修**本机自有组件**——拉起 serve（D2）、清理过期临时文件（D10）。**绝不**：代登录（D6）、替用户开/关浏览器或标签（D3/D7 只指引）、改扩展设置（D5 只打印配对码）、碰用户文件。写操作相关修复一律停在"指引"，与三级闸门一致。
+
+### 3.4 转换基线与引擎路由
 
 - native 档限额：解包 ≤2GB、内联 ≤256MB（3D ≤128MB）、单资产 ≤8MB/3D ≤24MB。
 - **产物契约唯一**：与 `scripts/e2e/baselines/` 除 exportedAt 逐字段一致 = 回归通过。诊断/报告/待补清单语义不变（FEATURE_APPROX、NAME_OVERRIDE、edzImport 留证）。
@@ -140,7 +167,7 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 
 - `id` 关联请求/响应；超时默认 30s。
 - **大载荷**：>1MB 的 args（adsJson）不走 ws 分片——CLI 起临时 http 端点（127.0.0.1，一次性 token URL），帧里只传 URL，扩展 fetch 取，**取后即焚**。
-- **命令白名单（M2）**：`getStatus`、`importAds`（开弹窗）。`readContext`（REST 只读）M4 进。**AICmd 其余写入命令不开放**，逐条评审后加（每条过 §6 确认策略）。转换不在白名单——它在 exe 本地完成（§3.3），桥只传产物与控制。
+- **命令白名单（M2）**：`getStatus`、`importAds`（开弹窗）。`readContext`（REST 只读）M4 进。**AICmd 其余写入命令不开放**，逐条评审后加（每条过 §6 确认策略）。转换不在白名单——它在 exe 本地完成（§3.4），桥只传产物与控制。
 - 事件面：M2 只回 `import.result`（弹窗开成功/失败+材料数）；`import.confirmed`（入库数，需页面监听确定按钮）M4。
 
 ### 4.3 连接生命周期
@@ -213,6 +240,7 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 
 1. **何时触发**：用户提到 EDZ/EPLAN 部件库/转 ADS/导入 eleace/私库。
 2. **CLI 获取与自检**：`edz info` 验证可用；不可用时的指引。
+2b. **排障入口**：用户说"不工作/连不上/导入没反应" → 第一步 `edz doctor --json`（§3.3），按 checks 逐项汇报 ✅/❌ 与 remedy；可修项征得用户同意后 `--fix`（只修 serve/临时文件，**登录/开页永远指引用户自己做**）。不自己发明检查步骤、不用 CDP 探查用户浏览器。
 3. **工作流**（人话→命令映射）：
    - 「把这个 edz 转成 ads」→ `edz convert x.edz -o x.ads --json`（本地，大文件照转）→ 汇报材料数/诊断/待补。
    - 「转换并导入我的 eleace 私库」→ `edz bridge status`（P2-P6 全快照）→ `edz import x.edz --wait`（exe 转换+过桥开弹窗）→ **提醒用户去浏览器勾选并点确定** → 收 `import.result` → 汇报「弹窗已开，N 个材料待确认」。
@@ -245,7 +273,7 @@ CLI `bridge serve` 监听 `127.0.0.1:8765`，扩展 background/service worker �
 | 期 | 交付 | 验收 |
 |---|---|---|
 | **M1 单 exe 转换** | `edz probe/extract/convert/validate/info --json`（Rust + 内嵌 QuickJS mapper dist）+ 独立 crate | ABB/西门子产物与 baselines 逐字段一致（除 exportedAt）；超 WASM 预算样本 native 跑通；exe 无外部依赖（无 Node/无安装器） |
-| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 配对码 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5） | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致 |
+| **M2 桥接最小环** | `bridge serve/status/send` + `edz import` 编排 + 扩展 ws 客户端 + `getStatus/importAds` + 配对码 + 心跳重连 + `import.result` + 先决条件链 P1-P6（§4.4）+ 能力探测（§4.5）+ **`edz doctor`（§3.3，D1-D10）** | agent 经 CLI 转换 ABB 并开弹窗成功；断连自愈；错 token 被拒；未登录/无 design 页时 exit 5 + 正确指引，不盲发；capabilities 与实测一致；**doctor 对断桥/未配对/未登录/无 design 页各场景给出正确 ❌+remedy，`--fix` 只动 serve/临时文件** |
 | **M3 skill + MCP** | `apps/skills/edz-eleace/` + `edz mcp` stdio server | WorkBuddy 装 skill/配 MCP 后，人话「转换并导入」全链走通（入库人工点） |
 | **M4 事件与上下文** | `import.confirmed` 事件 + `readContext` 白名单 | agent 能汇报「已入库 N 个」；能答「私库有哪些页/符号库」 |
 | **M5（未来）EPLAN 桥** | EPLAN 适配器接同一桥；`eplan-bridge` skill | EPLAN 项目 → EDZ → ADS → eleace 全链人话驱动 |
