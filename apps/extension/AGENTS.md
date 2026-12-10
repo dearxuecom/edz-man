@@ -9,7 +9,7 @@
 |---|---|
 | `wxt.config.ts` | manifest：permissions `sidePanel/storage/tabs/scripting`，host `https://*.eleace.cn/*`，CSP **`script-src 'self' 'wasm-unsafe-eval'`**（缺 wasm-unsafe-eval 则 WASM 被拦） |
 | `entrypoints/background.ts` | MV3 桥宿主（144 行）：onCommand 白名单 getStatus/importAds/readContext；ensureBridge + alarms 25s 保活重连；M4 pollConfirm 观察 import.confirmed；侧栏消息 bridge-reconnect/bridge-status |
-| `entrypoints/sidepanel/main.ts` | 编排：ensureWasm / probe 判预算 / convert_edz_with_limit / convertToAdsResult / 下载三件套 / 导入按钮（validation.valid 才放行，AICmd 未就绪轮询重试 30s）+ **M2 桥状态卡**（四态，参照 WorkBuddy 官方扩展 UI：圆点+粗体状态+一句人话+刷新按钮） |
+| `entrypoints/sidepanel/main.ts` | 编排：ensureWasm / probe 判预算 / convert_edz_with_limit / convertToAdsResult / 下载三件套 / 导入按钮（validation.valid 才放行，AICmd 未就绪轮询重试 30s）+ **M2 桥状态卡**（四态，参照 WorkBuddy 官方扩展 UI：圆点+粗体状态+一句人话+刷新按钮。**文案铁律：只说「转换助手」，禁止 bat/命令/端口/仓库路径**——断连指引是「对 AI 助手说启动 edz 桥」，不是让用户找脚本） |
 | `entrypoints/sidepanel/index.html` | DOM id：`engine/drop/file/fileinfo/convert/progress/error/result/banner/stats/dl-ads/dl-report/dl-json/import-eleace/open-eleace/import-status/opt-{macros,remark,name,budget}` + 桥卡 `bridge-box/bridge-lamp/bridge-text/bridge-hint/bridge-reconnect` |
 | `lib/bridge.ts` | M2 桥客户端（225 行）：**零配对**自动扫候选段 47632-47641，Origin 由浏览器强制带（chrome-extension://）；四态 disconnected/handshaking/connected/stale；**connect() 重入守卫**（connecting promise 合并，防并发扫描互踢）；kicked/onclose 只处理仍是当前 socket（防旧 socket 覆盖新状态）；指数退避 1s→30s + 心跳 25s/stale 60s |
 | `lib/capabilities.ts` | AICmd 能力探测（80 行）：executeScript MAIN world 探 `window.AICmd`/bundle/globals |

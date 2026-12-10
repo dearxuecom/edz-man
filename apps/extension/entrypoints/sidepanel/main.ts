@@ -436,21 +436,23 @@ function renderBridge(s: BridgeStatusView | undefined) {
     st === 'connected' ? 'is-connected' :
     (st === 'handshaking' || st === 'stale') ? 'is-connecting' : 'is-unavailable'
   );
+  // 文案铁律：用户不知道 CLI/桥/端口/仓库路径是什么。只说「助手」+ 一句人话动作。
+  // 启动助手的正路 = 对 AI 助手说一句话（agent 走 edz bridge serve --daemon），不是让用户找 bat。
   if (st === 'connected') {
-    bridgeText.textContent = 'CLI 已连接';
-    bridgeHint.textContent = `端口 ${s?.port ?? '?'} · 转换与导入就绪`;
+    bridgeText.textContent = '转换助手已连接';
+    bridgeHint.textContent = '转换与导入就绪';
     bridgeHint.hidden = false;
   } else if (st === 'handshaking') {
     bridgeText.textContent = '连接中…';
-    bridgeHint.textContent = '正在自动发现本地 edz 桥';
+    bridgeHint.textContent = '正在自动寻找本地转换助手';
     bridgeHint.hidden = false;
   } else if (st === 'stale') {
-    bridgeText.textContent = '连接疑似断开';
-    bridgeHint.textContent = '重连中，稍候自动恢复';
+    bridgeText.textContent = '连接不稳定';
+    bridgeHint.textContent = '正在自动重连，请稍候';
     bridgeHint.hidden = false;
   } else {
-    bridgeText.textContent = 'CLI 未连接';
-    bridgeHint.textContent = '双击 scripts\\bridge.bat 启动桥，扩展会自动连接（离线转换不受影响）';
+    bridgeText.textContent = '转换助手未启动';
+    bridgeHint.textContent = '对你的 AI 助手说「启动 edz 桥」即可，它会自动处理。侧栏转换文件不受影响。';
     bridgeHint.hidden = false;
   }
 }

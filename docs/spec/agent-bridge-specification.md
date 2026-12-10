@@ -222,10 +222,13 @@ CLI `bridge serve` 监听 `127.0.0.1`，**默认端口 47632**（端口策略见
 - **扩展侧连接状态探测（侧栏常显状态灯，四态）**：
   | 态 | 判定 | 侧栏显示 + 动作 |
   |---|---|---|
-  | `disconnected` | 候选段全探失败 | 灰「CLI 未连接」+「如何启动」指引（不影响离线转换） |
-  | `handshaking` | ws 通但 hello 未完成 | 黄「连接中」；握手失败 → 继续探下一候选端口 |
-  | `connected` | 握手完成 + 心跳新鲜 | 绿「CLI 已连接 v{extVersion}」+ 实际端口号 |
-  | `stale` | 心跳 >60s 未回 | 黄「连接疑似断开」→ 主动 ping 一次，失败即转 disconnected 重探 |
+  | `disconnected` | 候选段全探失败 | 红「转换助手未启动」+「对你的 AI 助手说『启动 edz 桥』即可」（不影响离线转换） |
+  | `handshaking` | ws 通但 hello 未完成 | 黄「连接中…」；握手失败 → 继续探下一候选端口 |
+  | `connected` | 握手完成 + 心跳新鲜 | 绿「转换助手已连接」+「转换与导入就绪」 |
+  | `stale` | 心跳 >60s 未回 | 黄「连接不稳定」→ 主动 ping 一次，失败即转 disconnected 重探 |
+  **文案铁律（用户裁决）**：用户不知道 CLI/桥/端口/仓库路径是什么。状态卡只说「转换助手」+ 一句人话动作；
+  **禁止出现 `bridge.bat`、`edz bridge serve`、端口号、仓库相对路径**。启动助手的正路 = 用户对 agent 说一句话（agent 走 `--daemon`），
+  不是让用户去找脚本。技术细节留给 `edz doctor`（agent/开发者用）。
   状态变化写 `chrome.storage.local` 供侧栏/doctor 读取；MV3 worker 被 alarms 唤醒时先刷新状态再干活。
 - **零配对（v1.2 裁决，傻瓜式）**：没有任何配对码/token 交换。扩展启动即自动扫候选段，hello 握手（Origin 校验 + protocol 匹配）通过即连。身份安全靠浏览器强制的 Origin 头（§4.1）：extension 必须 chrome-extension://，cli 必须无 Origin；恶意网页无法伪造 Origin，连不进来。只绑 127.0.0.1，不开放局域网。入库永远人工点确定（L3）是最后一道闸。
 - **崩溃恢复**：serve 崩溃 → agent 下次 bridge status 发现不可达 → 重新拉起；扩展自动重连。无守护进程。

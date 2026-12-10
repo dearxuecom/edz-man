@@ -67,6 +67,9 @@
 - `scripts/bridge.bat` 改为拉守护即退（双击 → 显示状态 → 5s 后自动关窗，桥继续在后台跑）。
 - doctor `--fix` 与 MCP `edz_bridge_serve` 统一走 daemon 路径。
 - 实测：daemon 拉起/幂等/跨命令存活/24MB 载荷 5/0/零配对 headless 5/0/stop 后 bridge.down 全部通过。
+- **状态卡文案去技术黑话（用户裁决：「双击 scripts\bridge.bat」对新手是天书）**：
+  四态改「转换助手未启动/连接中…/转换助手已连接/连接不稳定」；断连指引改「对你的 AI 助手说『启动 edz 桥』即可」。
+  禁止 bat/命令/端口/仓库路径出现在用户 UI；技术细节归 doctor。构建产物已验证无 bridge.bat 残留，headless 5/0。
 
 #### doctor D1-D10 + 文档
 - `edz doctor [--json] [--fix]`：D1 CLI/D2 serve/D3 浏览器/D4 扩展 ws/D5 扩展身份（Origin）/D6 登录/D7 design 页/D8 AICmd 能力/D9 QuickJS 冒烟/D10 工作目录可写。
