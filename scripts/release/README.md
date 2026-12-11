@@ -8,9 +8,36 @@
 | 文件 | 说明 |
 |---|---|
 | `edz` / `edz.exe` | 单文件命令行工具，无需安装器、无需 Node |
-| `edz-ads-extension-v*-chrome.zip` | Chrome 扩展（Windows / macOS **共用同一份**） |
+| `edz-ads-extension-v*-chrome.zip` | Chrome 扩展（**离线兜底**；首选走 Chrome 应用商店） |
 | `install.sh` / `install.cmd` | 安装脚本 |
 | `README.md` | 本文件 |
+
+## 零接触安装（可选）
+
+不想手动下载解压的话，一行命令：
+
+**Windows（PowerShell）**
+
+```powershell
+irm https://raw.githubusercontent.com/dearxuecom/edz-man/main/scripts/release/bootstrap.ps1 -OutFile bootstrap.ps1
+.\bootstrap.ps1
+```
+
+**macOS**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dearxuecom/edz-man/main/scripts/release/bootstrap.sh | sh
+```
+
+两个脚本都做同一件事：解析版本 → 下载 → **校验 sha256** → 展开 → 调用包里的
+`install.cmd` / `install.sh` → 清理临时文件。校验不过**直接拒绝安装**，不会装
+来路不明的二进制。
+
+装指定版本：`.\bootstrap.ps1 v0.1.0` 或 `EDZ_TARGET=v0.1.0 curl … | sh`。
+
+> 前提：仓库须为**公开**，且 Release 须已**正式发布**（草稿不计）。
+> `/releases/latest` 会跳过 draft 与 prerelease —— 草稿状态下这两个脚本会报 404，
+> 这是预期行为，不是 bug。
 
 ## 三步装完
 
@@ -32,9 +59,21 @@ sh install.sh
 
 ### 2. 装 Chrome 扩展
 
+**首选：Chrome 应用商店**
+
+在 Chrome 应用商店搜索 “EDZ”，或打开 eleace 提供的链接。商店版**自动更新**、
+**不需要开发者模式**，装完即用。
+
+桥与扩展之间**只按 Origin 校验身份**（`chrome-extension://`），不绑定扩展 ID，
+所以商店装的扩展和这个命令行**直接就能配对**，两边版本各自独立发布也不会断。
+
+**兜底：离线加载未打包扩展**（无商店访问时）
+
 1. 解压 `edz-ads-extension-v*-chrome.zip`
 2. 打开 `chrome://extensions`，右上角打开**开发者模式**
 3. 点**加载已解压的扩展程序**，选刚解压出来的文件夹
+
+> Chrome **不会热重载**未打包扩展。改过代码要回 `chrome://extensions` 点**重新加载**。
 
 ### 3. 拉起本地桥
 

@@ -243,9 +243,22 @@ jobs:
       - name: List what we are about to publish
         run: ls -la artifacts
 
+      # checksums.txt 供 scripts/release/bootstrap.{ps1,sh} 做下载后校验
+      # （sha256sums 标准格式 "<hex>  <filename>"，两脚本都按这个正则解析）。
+      # 在 release job 里算而不是在 package-release.mjs 里算：只有这里能看到
+      # merge 之后的全部平台产物，一个文件覆盖所有平台。
+      - name: Generate checksums.txt
+        run: |
+          cd artifacts
+          sha256sum *.zip > checksums.txt
+          echo "--- checksums.txt ---"
+          cat checksums.txt
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/*.zip
+          files: |
+            artifacts/*.zip
+            artifacts/checksums.txt
           generate_release_notes: true
           draft: true
