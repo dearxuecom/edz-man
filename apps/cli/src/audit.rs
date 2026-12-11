@@ -12,7 +12,7 @@
 //! - 不依赖 dirs crate：瘦身档（--no-default-features）同样留痕。
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
@@ -34,15 +34,36 @@ const CREDENTIAL_KEYS: &[&str] = &[
     "token", "authorization", "accesstoken", "refreshtoken", "jwt", "password", "secret", "sessiontoken",
 ];
 
-/// edz 本地基址（`%LOCALAPPDATA%\edz`）。doctor 的工作目录也落这里，避免污染调用方 cwd。
+/// 本机「本地数据目录」——与 `bridge.rs` 用的 `dirs::data_local_dir()` **逐平台对齐**。
+/// 不对齐的后果：macOS 上审计/工作目录落 `~/.local/share/edz`，而 bridge.json/serve.log
+/// 落 `~/Library/Application Support/edz`，`edz info` 报的路径与排障要看的地方分家。
+///
+/// 不用 dirs crate：它是 `bridge` feature 的可选依赖，瘦身档（--no-default-features）也要留痕。
+/// - Windows:   `%LOCALAPPDATA%`
+/// - macOS:     `~/Library/Application Support`
+/// - 其他 unix: `$XDG_DATA_HOME`，缺省 `~/.local/share`
+fn data_local_dir() -> PathBuf {
+    let env_path = |k: &str| {
+        std::env::var_os(k).map(PathBuf::from).filter(|p| !p.as_os_str().is_empty())
+    };
+    if cfg!(windows) {
+        env_path("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        env_path("HOME").map(|h| h.join("Library").join("Application Support"))
+    } else {
+        env_path("XDG_DATA_HOME")
+            .or_else(|| env_path("HOME").map(|h| h.join(".local").join("share")))
+    }
+    .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// edz 本地基址（Windows `%LOCALAPPDATA%\edz` / macOS `~/Library/Application Support/edz`）。
+/// doctor 的工作目录也落这里，避免污染调用方 cwd。
 pub fn base_dir() -> PathBuf {
     if let Ok(d) = std::env::var("EDZ_AUDIT_DIR") {
         if !d.is_empty() { return PathBuf::from(d); }
     }
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("HOME").map(|h| format!("{h}/.local/share")))
-        .unwrap_or_else(|_| ".".to_string());
-    Path::new(&base).join("edz")
+    data_local_dir().join("edz")
 }
 
 pub fn log_path() -> PathBuf { base_dir().join("audit.log") }
@@ -200,6 +221,7 @@ pub fn take_result() -> (u8, bool, Option<String>, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     /// 测试目录一律落仓内 target/（绝不写 C: 临时区），测完自删。
     fn test_dir(name: &str) -> PathBuf {

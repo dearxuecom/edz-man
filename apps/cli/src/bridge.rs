@@ -1,7 +1,10 @@
 //! M2 桥接：CLI ↔ Chrome 扩展（设计规格 §4）。
 //!
 //! - serve：127.0.0.1 默认 47632，占用顺延候选段 47632-47641；
-//!   实际端口写发现文件 %LOCALAPPDATA%\edz\bridge.json（原子写）。
+//!   实际端口写发现文件 `<data_local>/edz/bridge.json`（原子写）。
+//!   `<data_local>` = Windows `%LOCALAPPDATA%` / macOS `~/Library/Application Support`
+//!   / 其他 unix `$XDG_DATA_HOME`（缺省 `~/.local/share`）——即 `dirs::data_local_dir()`，
+//!   与 `audit::base_dir()` 逐平台对齐（改前两边在 macOS 上会分家）。
 //! - 零配对（傻瓜式）：扩展自动扫候选段，握手即连，用户不贴任何码。
 //!   身份验证靠浏览器强制的 Origin 头：extension 角色必须来自
 //!   chrome-extension://（网页 JS 无法伪造 Origin）；cli 角色无 Origin
@@ -56,7 +59,7 @@ pub fn discovery_path() -> PathBuf {
     base.join("edz").join("bridge.json")
 }
 
-/// serve 日志（detached 无控制台，排障看这里）：%LOCALAPPDATA%\edz\serve.log
+/// serve 日志（detached 无控制台，排障看这里）：`<data_local>/edz/serve.log`
 pub fn log_path() -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("edz").join("serve.log")
@@ -187,13 +190,35 @@ fn pid_is_edz_serve(pid: u32) -> bool {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn pid_is_edz_serve(pid: u32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/cmdline")) {
         Ok(s) => { let l = s.to_lowercase(); l.contains("edz") && l.contains("bridge") && l.contains("serve") }
         Err(_) => false,
     }
 }
+
+/// macOS **没有 /proc**：早先这里挂在 `#[cfg(unix)]` 下读 /proc，导致 `pid_is_edz_serve`
+/// 恒为 false → `edz bridge stop` 返回 Ok(false)「成功但什么都没停」，桥继续占着端口，
+/// 升级 exe 时撞端口。改用 BSD `ps -p <pid> -o command=`（只读，不动进程）。
+#[cfg(target_os = "macos")]
+fn pid_is_edz_serve(pid: u32) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output();
+    match out {
+        Ok(o) => {
+            let s = String::from_utf8_lossy(&o.stdout).to_lowercase();
+            s.contains("edz") && s.contains("bridge") && s.contains("serve")
+        }
+        Err(_) => false,
+    }
+}
+
+/// 其余 unix（FreeBSD 等）：既无 /proc 也不保证 `ps -o command=` 语义一致。
+/// 保守返回 false —— 宁可停不掉，也绝不按 pid 误杀别人的进程。
+#[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
+fn pid_is_edz_serve(_pid: u32) -> bool { false }
 
 fn gen_code(len: usize) -> String {
     const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 去易混淆字符
