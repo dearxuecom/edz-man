@@ -4,15 +4,23 @@ version = "0.1.0"
 edition = "2021"
 default-run = "edz-worker"
 
-# wasm-pack 配置：必须显式 --enable-bulk-memory。
-# rustc ≥1.82 对 wasm32-unknown-unknown 默认产出 bulk memory 指令（memory.copy / memory.fill），
-# 而 wasm-pack 自带的 wasm-opt（binaryen）在部分版本上默认不开该 feature，会在校验阶段直接
-# `Fatal: error validating input` → Build WASM 整步失败。
-# 本机 Windows 的 binaryen 恰好认，CI 的 macOS binaryen 不认（同 wasm-pack 版本、不同平台构建，
-# 缓存 hash 分别为 b80e3225 / 24f8fc61），所以「本地能过 CI 挂」。显式声明后跨版本/跨平台都稳。
+# wasm-pack 配置：必须显式 --all-features。
+#
+# rustc ≥1.82 对 wasm32-unknown-unknown 默认产出多种「新」指令，而 wasm-pack 自带的
+# wasm-opt（binaryen）在部分版本上默认不开对应 feature，校验阶段直接
+# `Fatal: error validating input` → Build WASM 整步失败。已踩过的两轮（CI 日志实录）：
+#   run 48695639889：`Bulk memory operations require bulk memory`（memory.copy / memory.fill）
+#   run 48699235142：加了 --enable-bulk-memory 后又报 `i32.trunc_sat_f64_u` /
+#                    `i64.trunc_sat_f64_s` → nontrapping-float-to-int
+# 逐个加 --enable-* 是打地鼠：根因是根 Cargo.toml 的 `strip = "symbols"` 会移除
+# `target_features` 自定义段，wasm-bindgen 因此探测不到产物启用了哪些 feature，
+# 只能给 wasm-opt 传空集合。`--all-features` 一次放开全部，跨 binaryen 版本/平台都稳。
+# （本机 Windows binaryen version 130 hash b80e3225 恰好都认，CI 的 hash 24f8fc61 不认，
+#   所以曾表现为「本地能过 CI 挂」。）
 # 不用 wasm-opt = false 兜底：产物 17 MB，放弃 -O 体积会明显变大。
+# 代价：--all-features 让 wasm-opt 多跑一遍校验，本地实测 17.7MB 耗时 14.4s，可接受。
 [package.metadata.wasm-pack.profile.release]
-wasm-opt = ["-O", "--enable-bulk-memory"]
+wasm-opt = ["-O", "--all-features"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -56,6 +64,31 @@ openecraft-parts = { path = "../vendor/openecraft/crates/openecraft-parts" }
 # 只用于取归档内原始 partxml（引擎不暴露原始 XML），核对变体级功能模板归属。
 # 已在依赖树内（openecraft-edz → openecraft-core），不新增编译单元。
 openecraft-core = { path = "../vendor/openecraft/crates/openecraft-core" }
+# 直接声明 openecraft-i18n 只为开启两个 feature（feature 是全局合并的，
+# 任一依赖方开启即对整个依赖图生效）。本 crate 代码不调用它的任何 API。
+#
+#   lazy       = 不把 16 种「非必需语言」的目录编进产物。上游注释原文：
+#                "the web editor fetches the file of a language instead of carrying all of
+#                 them in its WebAssembly" —— 即为 WASM 场景设计的开关。省 13.05 MB。
+#   no-catalog = 连 4 种必需语言（en/de/fr/es）的 required.tsv 也不编进产物。省 2.36 MB。
+#                这是下游新增的 feature（见 vendor 内 DOWNSTREAM ADDITION 标记 +
+#                docs/changelog.md 的 vendor diff 记录），默认不开、vendor 自身不受影响。
+#
+# 对本项目零行为影响，证据链（逐条实测，非推断）：
+#   1. 我们的代码（edz-worker / apps/cli / packages / apps）grep "i18n" **零命中**；
+#   2. 全仓无人调 set_lang() / init() / install() → CURRENT 恒 0 → lang() 恒 Lang::En；
+#   3. translate() 的 En 分支直接 `Lang::En => en` 返回入参，连表都不查（translate.rs:268）；
+#   4. table() 是 OnceLock 懒初始化，只有 De/Fr/Es 分支才碰 → 永不初始化；
+#   5. 唯一大量用 tr_fmt! 的 openecraft-edz/report.rs 是孤岛，我们只调
+#      read/Edz/EdzFile/is_edz，report 不在路径上；
+#   6. 德语探针：Leitungsschutzschalter 等 9 词在 wasm 里全都能 grep 到，
+#      但转换出的 .ads 产物**一个德语字都没有**；
+#   7. 端到端实证：清空 required.tsv 后重编（1.45 MB）跑真实 ABB.edz，
+#      ads-compare 与含表版（3.82 MB）对比 = **IDENTICAL**（解压后仅 exportedAt 时间戳不同）。
+#
+# 即：那 15.4 MB 翻译数据从编译期到运行期一次都不会被读取，纯死重。
+# 兜底：即使将来有人 set_lang(De)，空表 get 失败会 unwrap_or(en) 回落英文，不 panic。
+openecraft-i18n = { path = "../vendor/openecraft/crates/openecraft-i18n", features = ["lazy", "no-catalog"] }
 sevenz-rust2 = { version = "0.24", default-features = false }
 
 # WASM特定

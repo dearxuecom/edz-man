@@ -437,6 +437,7 @@ dependencies = [
  "js-sys",
  "openecraft-core",
  "openecraft-edz",
+ "openecraft-i18n",
  "openecraft-parts",
  "serde",
  "serde_json",

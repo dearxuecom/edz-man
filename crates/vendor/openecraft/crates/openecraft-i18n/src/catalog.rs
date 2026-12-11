@@ -26,6 +26,19 @@ macro_rules! with_areas {
 macro_rules! area_names {
     ([$($area:literal),*]) => { [$($area),*] };
 }
+// ↓↓↓ DOWNSTREAM ADDITION (edz-man) — 上游没有 `no-catalog`，同步时保留 ↓↓↓
+// feature `no-catalog` 下不 include 任何 `required.tsv`：四个必需语言的目录（2.36 MB）
+// 不进产物。仅在语言恒为 English 的后台服务里使用 —— `translate()` 的 `Lang::En => en`
+// 分支直接返回入参、不查表（`translate.rs`），`table()` 的 `OnceLock` 因此永不初始化，
+// 所以这张表在本项目的 wasm 里从编译期到运行期一次都不会被读取。
+// 默认不开：不开时下面的原始宏逐字生效，vendor 行为与其 `translate/tests.rs`
+// 的 catalog 完整性门禁完全不受影响。
+#[cfg(feature = "no-catalog")]
+macro_rules! required_files {
+    ([$($area:literal),*]) => { [$(($area, "")),*] };
+}
+// ↑↑↑ DOWNSTREAM ADDITION ↑↑↑
+#[cfg(not(feature = "no-catalog"))]
 macro_rules! required_files {
     ([$($area:literal),*]) => { [$(($area, include_str!(concat!("catalog/", $area, "/required.tsv")))),*] };
 }

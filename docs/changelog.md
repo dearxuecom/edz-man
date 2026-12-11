@@ -6,6 +6,122 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.10.0] - 2026-12-11
+
+### WASM 瘦身 91% + 双平台分发骨架 + macOS 适配修复
+
+#### wasm 体积：16.87 MB → 1.45 MB（−91.4%），brotli 0.43 MB
+
+用户质疑「后台小应用真的引用这些 i18n 吗」→ 实测证实翻译表是**纯死重**，五层证据链
+（写在 `crates/edz-worker/Cargo.toml` 的依赖注释里）：
+
+1. 我们的代码（`edz-worker` / `apps/cli` / `packages` / `apps`）grep `i18n` **零命中**；
+2. 全仓无人调 `set_lang()` / `init()` / `install()` → `CURRENT` 恒 0 → `lang()` 恒 `Lang::En`；
+3. `translate()` 的 En 分支 `Lang::En => en` 直接返回入参**不查表**（`translate.rs:268`）；
+4. `table()` 是 `OnceLock` 懒初始化，只有 De/Fr/Es 分支才碰 → **永不初始化**；
+5. 德语探针：`Leitungsschutzschalter` 等 9 词在 wasm 里全能 grep 到，但转换产物
+   `.ads` **一个德语字都没有**。
+
+| 档位 | wasm | brotli | 编译 | vendor i18n 测试（默认路径） |
+|---|---|---|---|---|
+| 原始（20 语言全编入） | 16.87 MB | — | — | 25 通过 / 4 失败 |
+| `lazy`（排除 16 种 further） | 3.82 MB | 1.00 MB | 8m10s | 25 / 4 |
+| `lazy` + `no-catalog` | **1.45 MB** | **0.43 MB** | **6m18s** | **25 / 4** |
+
+剩余 1.45 MB 已见底：文本块仅 **5 KB（0.3%）**，其余全是真代码（png/jpeg、7z LZMA、
+regex、serde、chrono）。
+
+**产物零影响实证**：清空翻译表后重编（1.45 MB）跑真实 `ABB.2CSA255908R9135.edz`，
+`ads-compare` 与含表版（3.82 MB）对比 = **IDENTICAL**（解压后仅 `exportedAt` 时间戳不同）。
+CLI `cargo check` 通过（1m14s）、`cargo test -p edz-cli` 12/0。
+
+**为何不采「把 `translate()` 改成直通函数」方案**（用户提议）：
+- 体积**不保证**下降 —— 改函数体但 `include_str!` 还在，数据仍进产物，只有 LTO/DCE
+  恰好杀掉才生效；本方案从源头切 `include_str`，实测与手工清空版 **bit 一致**。
+- 会**永久**多挂 5 个 vendor 测试（实测 feature 关 `25/4`、feature 开 `20/9`；
+  改函数体让 9 成为所有路径的常态）。
+- 改现有行 → 每次 vendor 升级都冲突。本方案是 `#[cfg(feature)]` 纯新增块，
+  原始 `macro_rules!` 体**逐字未动**，标 `DOWNSTREAM ADDITION`。
+
+##### vendor 改动记录（铁律 6：改 vendor 副本须记 changelog diff）
+
+改动**仅 2 文件、纯新增、默认不启用**，同步上游时保留 `DOWNSTREAM ADDITION` 标记块即可：
+
+1. `crates/vendor/openecraft/crates/openecraft-i18n/Cargo.toml`
+   — 新增 feature `no-catalog = []`（上游只有 `lazy`）。
+2. `crates/vendor/openecraft/crates/openecraft-i18n/src/catalog.rs`
+   — 新增 `#[cfg(feature = "no-catalog")]` 版 `required_files!`（展开为空串），
+   并给原有宏加 `#[cfg(not(feature = "no-catalog"))]`。**原宏体逐字不变。**
+
+启用处只有 `crates/edz-worker/Cargo.toml`：
+`openecraft-i18n = { path = "…", features = ["lazy", "no-catalog"] }`。
+⚠️ feature 全局合并 → `apps/cli` 经 `edz-worker` 依赖也带上，已验证 CLI 编译与单测无碍；
+即使将来有人 `set_lang(De)`，空表 `get` 失败会 `unwrap_or(en)` 回落英文，**不 panic**。
+
+**既存测试失败（非本轮引入）**：`cargo test -p openecraft-i18n` 有 4 个失败
+（`scan::tests::members_map_to_areas`、`the_workspace_is_scanned`、
+`translate::tests::all_texts_used_in_the_sources_are_in_the_catalog`、
+`texts_are_in_the_file_of_their_area`），全部 panic 在 `scan.rs:48`
+读 `crates/vendor/openecraft/Cargo.toml` → `NotFound`。**该根 manifest vendor 化时未带入**，
+与本条 catalog 改动无关（同 268 行记录的 `changelog::…workspace` 一类问题）。
+CI 只 `cargo build`、不跑 vendor 测试，故不阻塞发布。
+
+#### 编译提速：vendor 六 crate 恢复并行（根 `Cargo.toml`）
+
+CI 实测 `openecraft-edz` 仅 13 文件 / 192 KB 却独占 **418s（总 616s 的 68%）**，
+期间 4 核机只用 1 核。根因：`[profile.release] codegen-units = 1` 把每个 crate 塞进
+单个 LLVM 模块、关掉 crate 内并行；该 crate 依赖 image(png/jpeg) + sevenz-rust2 +
+serde derive，泛型展开量大，opt-level=3 单线程优化就是分钟级。
+
+给 vendor 六 crate **逐个指名** `[profile.release.package.openecraft-*] codegen-units = 16`
+恢复并行；thin LTO（非 fat）本就支持多 codegen unit 且仍跨 unit 内联，体积损失极小。
+⚠️ 必须逐个指名：vendor 经 path 依赖是 workspace 成员，`[profile.*.package."*"]` 对它们无效
+（同磁盘止血那次的踩坑）。本仓 `edz-worker`（最终 wasm，体积敏感）/ `edz-cli` 保持 CGU=1。
+
+#### CI：`wasm-opt --all-features`（连挂两轮的根因）
+
+- run `48695639889`：`Bulk memory operations require bulk memory`（memory.copy / memory.fill）；
+- run `48699235142`：加了 `--enable-bulk-memory` 后又报 `i32.trunc_sat_f64_u` /
+  `i64.trunc_sat_f64_s` → nontrapping-float-to-int。
+
+逐个加 `--enable-*` 是打地鼠。根因是根 `Cargo.toml` 的 `strip = "symbols"` 会移除
+`target_features` 自定义段 → wasm-bindgen 探测不到产物启用了哪些 feature → 只能给
+wasm-opt 传空集合（构建日志有明确 warning）。改 `--all-features` 一次放开全部，
+跨 binaryen 版本/平台都稳（本机 binaryen 130 hash b80e3225 恰好都认、CI hash 24f8fc61 不认，
+故曾表现为「本地能过 CI 挂」）。本地实测 17.7 MB 耗时 14.4s。
+
+#### macOS 适配（commit 3b999d1）
+
+- `apps/cli/src/bridge.rs`：`edz bridge stop` 在 macOS **静默失效** —— 原 `#[cfg(unix)]`
+  读 `/proc/{pid}/cmdline`，macOS 无 `/proc` → 恒 false。改三路：linux 读 `/proc`；
+  macos 用 `ps -p <pid> -o command=`；其余 unix 保守返回 false（宁可不杀不误杀）。
+- `apps/cli/src/audit.rs`：审计/桥日志**路径分家** —— 新增 `data_local_dir()` 本地 shim，
+  与 `dirs::data_local_dir()` 逐平台对齐（Windows `%LOCALAPPDATA%` / macOS
+  `~/Library/Application Support` / 其他 unix `$XDG_DATA_HOME` 缺省 `~/.local/share`）。
+  不用 `dirs` crate（它是 bridge feature 的可选依赖，瘦身档也要留痕）。
+  验证：`cargo metadata` 合法、单测 12/0、`edz info` 路径未变、三平台分支经 rustc 强制类型检查。
+
+#### 双平台分发骨架（commit 409a3ca）
+
+- `.github/workflows/release.yml`：三 job —— `ext`（扩展 zip，跨平台共用）→ `cli`
+  （windows + macos 矩阵，macOS 走 `lipo` 合 universal）→ `release`（仅 `v*` tag 建 draft）。
+  触发 = push `v*` tag + `workflow_dispatch`（**推 main 不触发**）。Apple 签名/公证凭据放
+  workflow 级 env，未配置则整段跳过。
+- `scripts/package-release.mjs`：组平台包（exe + 扩展 zip + install 脚本 + README）。
+  版本真源取 `apps/cli/Cargo.toml`；暂存 `.scratch/release-stage/` 打完即删；
+  Linux 明确报错（GNU tar 不支持 `-a` 出 zip）。实跑验证 `edz-0.1.0-windows-x64.zip` 12.8 MB、
+  条目根级无 `./` 前缀。
+- `scripts/release/install.sh`（纯 ASCII）：清 quarantine → 装 `/usr/local/bin` 或
+  `~/.local/bin` → `edz skills install`；刻意不重签（ad-hoc codesign 会顶掉有效签名）。
+- `scripts/release/install.cmd`（纯 ASCII）：装 `%LOCALAPPDATA%\edz\bin` → 加用户 PATH →
+  `edz skills install`。
+- **分发形态定论**：技能**不走远程服务器也不走 npm**。`SKILL.md` 是发现用薄壳（3 KB），
+  正文 `include_str!` 内嵌进 exe，`edz skills get core` 现吐 → 永远与 exe 同版本；
+  上传服务器会断这条版本锁。分发单元 = 单个 zip。扩展 zip 跨平台共用（纯 WASM 无 native）。
+- CI 两个坑：`pnpm/action-setup@v4` 不能同时给 `version:` 输入和仓里的 `packageManager`
+  字段（报 Multiple versions）；step 的 `if` 读不到同一 step 自己 `env:` 块的值
+  （签名凭据原放 step 级 → `if` 恒 false → 静默产出未签名包）。
+
 ## [0.9.0] - 2026-12-10
 
 ### Agent 桥接架构（apps/cli + apps/skills）：自然语言 → exe → 桥 → 扩展 → eleace 弹窗

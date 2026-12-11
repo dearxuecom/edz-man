@@ -11,4 +11,14 @@ license = "MIT OR Apache-2.0"
 # instead of carrying all of them in its WebAssembly.
 lazy = []
 
+# ↓↓↓ DOWNSTREAM ADDITION (edz-man) — 上游没有这个 feature，同步时保留 ↓↓↓
+# 连 `required.tsv`（English/Deutsch/Français/Español，2.36 MB）也不编进产物。
+# 供无 UI 的后台服务使用：语言恒为 English，而 `translate()` 的 En 分支直接返回
+# 入参、根本不查表（见 `src/translate.rs` 的 `Lang::En => en`），所以这张表从编译期
+# 到运行期一次都不会被读取，纯属死重。
+# 与 `lazy` 叠加使用（`lazy` 排除 16 种 further languages，本 feature 排除 4 种 required）。
+# 默认不开 → vendor 自身行为与其 `translate/tests.rs` 的 catalog 完整性门禁完全不受影响。
+no-catalog = []
+# ↑↑↑ DOWNSTREAM ADDITION ↑↑↑
+
 [dependencies]
