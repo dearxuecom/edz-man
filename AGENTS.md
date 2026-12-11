@@ -83,6 +83,23 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
    止血配置已在根 `Cargo.toml`：vendor 六 crate **逐个指名** `debug = false`（它们是 workspace 成员，`[profile.dev.package."*"]` 对它们无效，实测体积不降）。
 5. **cargo test 防假绿**：样本缺失时集成测试静默跳过。验收必看 `SAMPLES DIR =` 行 + 耗时非 0（真跑 ~170s）。可用 `EDZ_SAMPLES_DIR` 显式指定。
 6. **vendor 只读**：修 bug 优先在 `edz-worker/src/extractor.rs` 适配层或 mapper 侧；确需改引擎 → 改 vendor 副本并记 changelog diff。
+   **既有先例（2026-12-11，commit 5136bd5，唯一一处）**：`openecraft-i18n` 加下游 feature `no-catalog`，
+   改 `Cargo.toml`（+feature 声明）与 `src/catalog.rs`（+`#[cfg(feature)]` 版 `required_files!`）。
+   **必须照这个模式**：`#[cfg(feature = "…")]` **纯新增**块 + 原代码体**逐字不动** + 上下包
+   `DOWNSTREAM ADDITION (edz-man)` 注释标记 → 上游同步时 diff 是纯新增、零冲突，且默认 feature 路径下
+   vendor 自身行为与其测试完全不变。**禁止直接改 vendor 现有行**（每次升级都冲突）。
+   启用只在 `crates/edz-worker/Cargo.toml` 的依赖声明里；⚠️ cargo feature **全局合并**，
+   `apps/cli` 经 `edz-worker` 依赖也会带上，改完必须 `cargo check -p edz-cli` + `cargo test -p edz-cli` 复验。
+   ⚠️ **既存失败基线（别再查第二遍）**：`cargo test -p openecraft-i18n` 恒有 **4 个失败**
+   （`scan::tests::{members_map_to_areas,the_workspace_is_scanned}`、
+   `translate::tests::{all_texts_used_in_the_sources_are_in_the_catalog,texts_are_in_the_file_of_their_area}`），
+   全部 panic 在 `scan.rs:48` 读 `crates/vendor/openecraft/Cargo.toml` → `NotFound`：
+   **该根 manifest vendor 化时未带入**，与任何 catalog/翻译改动无关。默认路径 25 通过/4 失败 = 正常基线。
+   CI 只 `cargo build`、不跑 vendor 测试，不阻塞发布。
+   ⚠️ **stash 做对照实验的坑**：只 stash vendor 不够 —— `edz-worker/Cargo.toml` 仍请求新 feature，
+   基线 vendor 没有 → cargo 报 `failed to select a version for openecraft-i18n`，测试输出**全空白**
+   （极易误读成「基线也失败」）。要么连请求方一起 stash，要么直接读 panic 原文归因（更快更准）。
+   实验后**立刻**还原并 `git status crates/vendor/` 确认零残留。
 7. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。
 8. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。**用户 Chrome 的 CDP 当前不可用**（Chrome 158 `/json/*` 全 404；ws 带 Origin→403、无 Origin→静默挂起，需用户重启加 `--remote-allow-origins=*`）。真机验证用 **playwright 独立 chromium**（`ms-playwright/chromium-1243`，headless 全新 profile / headed 持久 profile 复用登录态），别反复试用户 Chrome CDP。详见 `apps/extension/AGENTS.md`。
 9. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
