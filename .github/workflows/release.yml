@@ -1,0 +1,241 @@
+name: release
+
+# 打平台分发包：edz 可执行文件 + Chrome 扩展 zip + 安装脚本 + README。
+# 触发：推 v* tag，或手动跑（workflow_dispatch）。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（留空则只产出 artifact，不建 Release）'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # 扩展 zip 两个平台共用（纯 WASM + JS，无 native），只打一次。
+  EXT_ARTIFACT: edz-extension-zip
+  # 苹果签名凭据放 workflow 级 env：step 的 `if` 能可靠读到 env 上下文，
+  # 但读不到「同一个 step 自己 env: 块里」的值 —— 放 step 级会导致 if 恒为 false，
+  # 签名整段被静默跳过，产出未签名包却不报错。
+  # secrets 未配置时为空串，`env.X != ''` 为 false → 对应步骤跳过。
+  APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+  APPLE_ID: ${{ secrets.APPLE_ID }}
+  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 扩展 zip。必须放 macOS/Windows：package-extension.mjs 用 `tar -a -cf *.zip`，
+  # 只有 bsdtar 支持；ubuntu 的 GNU tar 不支持出 zip，会直接失败。
+  # ───────────────────────────────────────────────────────────────────────────
+  ext:
+    name: extension zip (shared)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 不传 version：根 package.json 有 "packageManager": "pnpm@10.33.4"，
+      # pnpm/action-setup@v4 同时看到 version 输入和 packageManager 字段会直接报
+      # 「Multiple versions of pnpm specified」。让 action 自己读 packageManager。
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Rust + wasm target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Build WASM
+        run: pnpm build:wasm
+
+      - name: Build mapper
+        run: pnpm build:mapper
+
+      - name: Sync WASM into extension
+        run: pnpm sync:wasm
+
+      # 内嵌产物是否与真源同源。过期就说明有人改了 skill/mapper 却没重跑 embed，
+      # 此时编出来的 exe 会带着旧正文 —— 必须在这里拦下。
+      - name: Verify embedded assets are in sync
+        run: pnpm check:embed
+
+      - name: Package extension
+        run: pnpm package:ext
+
+      - name: Upload extension zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.EXT_ARTIFACT }}
+          path: dist-release/edz-ads-extension-v*-chrome.zip
+          if-no-files-found: error
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 各平台 CLI + 组包
+  # ───────────────────────────────────────────────────────────────────────────
+  cli:
+    name: cli (${{ matrix.os }})
+    needs: ext
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: edz-windows-x64
+            pkg-args: '--os windows --arch x64'
+          - os: macos-latest
+            artifact: edz-macos-universal
+            pkg-args: '--os macos --arch universal'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install deps
+        run: pnpm install --frozen-lockfile
+
+      # check:embed 需要 packages/ads-mapper/dist，所以先 build:mapper。
+      # 这一步只验同源，不改任何入库文件。
+      - name: Build mapper + verify embedded assets
+        run: |
+          pnpm build:mapper
+          pnpm check:embed
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build -p edz-cli --release
+
+      - name: Build universal binary (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build -p edz-cli --release --target aarch64-apple-darwin
+          cargo build -p edz-cli --release --target x86_64-apple-darwin
+          lipo -create -output edz \
+            target/aarch64-apple-darwin/release/edz \
+            target/x86_64-apple-darwin/release/edz
+          lipo -info edz
+
+      # 编挂了也能出包 —— 冒烟一次，抓「能编但跑不起来」。
+      - name: Smoke test binary
+        if: runner.os == 'Windows'
+        run: |
+          .\target\release\edz.exe info
+          .\target\release\edz.exe skills list
+
+      - name: Smoke test binary (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ./edz info
+          ./edz skills list
+
+      # ── 可选：签名 + 公证（没配 secrets 就整段跳过，产出未签名包）──────────
+      # 必须先签二进制再打 zip；zip 无法 staple（staple 只支持 .app/.dmg/.pkg），
+      # 所以 Gatekeeper 首次运行会联网验票 —— 对 CLI 可接受。
+      - name: Import signing certificate
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          CERT_PATH=$RUNNER_TEMP/build.p12
+          KEYCHAIN=$RUNNER_TEMP/build.keychain
+          echo -n "$APPLE_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_PATH"
+          security create-keychain -p actions "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p actions "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions "$KEYCHAIN"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      - name: Codesign binary
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          codesign --force --options runtime --timestamp \
+            --sign "$APPLE_SIGNING_IDENTITY" ./edz
+          codesign --verify --deep --strict --verbose=2 ./edz
+
+      - name: Download extension zip
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.EXT_ARTIFACT }}
+          path: dist-release
+
+      - name: Package release zip
+        if: runner.os == 'Windows'
+        run: node scripts/package-release.mjs --exe target/release/edz.exe ${{ matrix.pkg-args }}
+
+      - name: Package release zip (macOS)
+        if: runner.os == 'macOS'
+        run: node scripts/package-release.mjs --exe ./edz ${{ matrix.pkg-args }}
+
+      - name: Notarize
+        if: runner.os == 'macOS' && env.APPLE_ID != ''
+        run: |
+          ZIP=$(ls dist-release/edz-*-macos-universal.zip)
+          xcrun notarytool submit "$ZIP" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --wait
+
+      - name: Upload release zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-release/edz-*.zip
+          if-no-files-found: error
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 建 GitHub Release（只在推 tag 时）
+  # ───────────────────────────────────────────────────────────────────────────
+  release:
+    name: github release
+    needs: cli
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all release zips
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: edz-*
+          merge-multiple: true
+
+      - name: List what we are about to publish
+        run: ls -la artifacts
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.zip
+          generate_release_notes: true
+          draft: true
