@@ -105,6 +105,16 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
 9. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
 10. **zip 分发用 bsdtar**（`C:/Windows/System32/tar.exe -a -cf`），勿用 Compress-Archive（反斜杠路径 Chrome 不认）。
 11. **extension 的 vite 锁 ^8.4.2**：vite 5.x 下 wxt download 插件 filter 失效 → 构建报 `fetch failed`。勿降级。
+12. **孤儿依赖必挂 CI（2026-12-11 踩过）**：脚本里 `import` 的包**必须**在对应 `package.json` 的
+    `dependencies`/`devDependencies` 声明。⚠️ `pnpm.onlyBuiltDependencies` / `resolutions` / `overrides`
+    **都不是依赖声明**（前者只是「允许跑安装脚本」的白名单）。
+    本机 `node_modules/<pkg>` 可能是历史遗留的孤儿真实目录 → 本地一直能过，
+    而 CI 的 `pnpm install --frozen-lockfile` 不装孤儿包 → `ERR_MODULE_NOT_FOUND`。
+    排查手法：`pnpm why <pkg>` 查无来源 + `ls -la node_modules/<pkg>` 是**真实目录**而非 pnpm 符号链接 = 孤儿。
+    加依赖时**必须想到跨平台 job**：esbuild/swc 这类带 per-platform 可选二进制的包，
+    要确认 lockfile 里 `darwin-arm64`/`darwin-x64` 等都登记了（`cli` job 在 macOS 上也会跑 `check:embed`）。
+    ⚠️ 凡产物已入库且被 sha256 同源校验（`pnpm check:embed` 校验 mapper IIFE / skill bundle）的构建工具，
+    **版本必须精确钉死不用 `^`** —— 升级会改变 bundle 字节而误判「过期」。esbuild 钉 `0.21.5`（实测 bundle hash `df93ccdd2d0c`）。
 
 ## 文档索引
 
