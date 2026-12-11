@@ -33,12 +33,19 @@ env:
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
-  # 扩展 zip。必须放 macOS/Windows：package-extension.mjs 用 `tar -a -cf *.zip`，
-  # 只有 bsdtar 支持；ubuntu 的 GNU tar 不支持出 zip，会直接失败。
+  # 扩展 zip。两个平台共用一份（纯 WASM + JS，无 native），只在这里打一次。
+  #
+  # 放 windows-latest 而非 macos-latest，三个理由：
+  #   1. 计费：GitHub 对 macOS runner 按 10 倍计分钟，Windows 1 倍。
+  #   2. 排队：macOS arm64 runner 容量紧张（Actions 会提示 longer queue times）。
+  #   3. 已验证：本仓 WASM 一直在 Windows 上用 wasm-pack 构建，路径最熟。
+  # 不能放 ubuntu：package-extension.mjs 用 `tar -a -cf *.zip` 出 zip，
+  # 只有 bsdtar 支持（GNU tar 不行）；package-extension.mjs 已按平台选
+  # Windows 的 C:/Windows/System32/tar.exe。
   # ───────────────────────────────────────────────────────────────────────────
   ext:
     name: extension zip (shared)
-    runs-on: macos-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +67,10 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      # windows-latest 默认 shell 是 pwsh，没有 sh 管道 → 必须显式 shell: bash（Git Bash）。
+      # init.sh 支持 Windows：脚本里 `MINGW* | MSYS* | CYGWIN*) → pc-windows-msvc`。
       - name: Install wasm-pack
+        shell: bash
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 
       - name: Build WASM

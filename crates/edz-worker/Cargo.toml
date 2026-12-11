@@ -4,6 +4,16 @@ version = "0.1.0"
 edition = "2021"
 default-run = "edz-worker"
 
+# wasm-pack 配置：必须显式 --enable-bulk-memory。
+# rustc ≥1.82 对 wasm32-unknown-unknown 默认产出 bulk memory 指令（memory.copy / memory.fill），
+# 而 wasm-pack 自带的 wasm-opt（binaryen）在部分版本上默认不开该 feature，会在校验阶段直接
+# `Fatal: error validating input` → Build WASM 整步失败。
+# 本机 Windows 的 binaryen 恰好认，CI 的 macOS binaryen 不认（同 wasm-pack 版本、不同平台构建，
+# 缓存 hash 分别为 b80e3225 / 24f8fc61），所以「本地能过 CI 挂」。显式声明后跨版本/跨平台都稳。
+# 不用 wasm-opt = false 兜底：产物 17 MB，放弃 -O 体积会明显变大。
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O", "--enable-bulk-memory"]
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 
