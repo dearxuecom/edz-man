@@ -1,0 +1,45 @@
+# 行尾纪律（2026-12-11 加的，此前仓库**完全没有** .gitattributes）。
+#
+# 为什么必须有这个文件：仓里有**入库的构建产物**且被 sha256 同源校验
+# （apps/cli/embed/mapper.iife.js + mapper.iife.sha256、apps/cli/embed/skills/*.md + skills.sha256，
+#   由 `pnpm check:embed` 在 CI 里校验）。
+# 本机 core.autocrlf=true 时，Windows 检出会把这些文件的 LF 改成 CRLF → 字节变了 →
+# sha256 对不上 → CI 报「mapper IIFE 过期，需重建 ✗」，但其实产物是最新的，纯行尾假阳性。
+#
+# 实测取证（run 48726039262，job 149783668243）：
+#   git blob（LF）     822,060 B  sha256 ab1ca85e…  == .sha256 里记录值 ✓
+#   Windows 检出（CRLF）852,884 B  sha256 757478da…  != 记录值 ✗  ← CI 拿到的就是这个
+# 本地用 `rm + git checkout --` 重检出即可复现同一失败，证明与产物新旧无关。
+#
+# 规则：默认所有文本入库与检出都锁 LF（跨平台一致），只给 Windows 批处理留 CRLF，
+# 二进制显式声明免得被当文本做行尾转换而损坏。
+#
+# ⚠️ 本仓 index 里 1155 个文本 blob **本来就全是 LF**（`git ls-files --eol` 实测 0 个 i/crlf），
+#    所以加这个文件只改「检出行为」，不会造成 index 层面的大面积重写。
+
+* text=auto eol=lf
+
+# Windows 批处理：cmd.exe 对 LF 不友好（尤其含 goto/label 时会错乱），保持 CRLF。
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# PowerShell 脚本同理（本仓暂无，先立规矩）。
+*.ps1  text eol=crlf
+
+# 二进制：显式声明，禁止任何行尾/文本转换。
+# .ads 是 gzip 包（magic 1f 8b，实测确认），.oec 是 EDZ 归档夹具。
+*.ads  binary
+*.oec  binary
+*.edz  binary
+*.7z   binary
+*.zip  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.wasm binary
+*.pdf  binary
+*.woff binary
+*.woff2 binary
+*.ttf  binary
+*.eot  binary
