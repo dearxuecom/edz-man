@@ -115,6 +115,22 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
     要确认 lockfile 里 `darwin-arm64`/`darwin-x64` 等都登记了（`cli` job 在 macOS 上也会跑 `check:embed`）。
     ⚠️ 凡产物已入库且被 sha256 同源校验（`pnpm check:embed` 校验 mapper IIFE / skill bundle）的构建工具，
     **版本必须精确钉死不用 `^`** —— 升级会改变 bundle 字节而误判「过期」。esbuild 钉 `0.21.5`（实测 bundle hash `df93ccdd2d0c`）。
+13. **入库产物 + sha256 校验 → 必须有 `.gitattributes` 锁行尾（2026-12-11 踩过）**：
+    `apps/cli/embed/mapper.iife.js`、`apps/cli/embed/skills/*.md` 是**入库的构建产物**，
+    由 `pnpm check:embed` 做 sha256 同源校验。此前仓库**没有 `.gitattributes`** 且本机
+    `core.autocrlf=true` → Windows/CI 检出时 LF→CRLF → 字节变了 → 校验报
+    「mapper IIFE 过期，需重建 ✗」，**但产物其实是最新的，纯行尾假阳性**。
+    取证：git blob（LF）822,060 B / sha `ab1ca85e…` == 记录值；Windows 检出（CRLF）852,884 B /
+    sha `757478da…` != 记录值。本地 `rm + git checkout --` 重检出即可复现。
+    **判据**：`git show HEAD:<file> | sha256sum` 与记录值一致、但工作树文件不一致 = 行尾问题，不是产物过期。
+    已修：根 `.gitattributes`（`* text=auto eol=lf`；`*.bat/*.cmd/*.ps1 eol=crlf`；
+    `*.ads/*.oec/*.wasm/*.zip` 等显式 `binary` —— `.ads` 是 gzip `1f 8b`、`.oec` 是 EDZ 夹具）
+    + `packages/ads-mapper/tsconfig.json` 加 `"newLine": "lf"`（CI 在 Windows 现跑 tsc 生成 dist，
+    若按平台输出 CRLF 会与 `source-dist` 记录值对不上）。
+    ⚠️ **改 `.gitattributes` 前必须先量 index 行尾**：
+    `git ls-files --eol | awk '{print $1}' | sort | uniq -c`。本仓实测 **1155 个 `i/lf`、0 个 `i/crlf`**
+    → 新属性只改**检出行为**、零 index 重写（加完 `git status` 干净）。
+    若 index 里已有 CRLF blob，则会触发大面积重写，必须先 `git add --renormalize .` 单独提交。
 
 ## 文档索引
 
