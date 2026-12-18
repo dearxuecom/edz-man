@@ -6,6 +6,21 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Docs
+
+- 新增 `docs/rust-architecture.md`：**Rust 层权威详设+架构**（11 节）——workspace 结构与依赖图、
+  三出口一份解析、edz-worker 模块级设计（解析主流程五道闸门 / 中间模型 / 属性映射 / AssetStore
+  去重+双预算 / limits 分档 / examples / HTTP）、WASM 导出面与两条坑、apps/cli 七模块详设
+  （stdout JSON 契约与退出码 / QuickJS 分段序列化 / 零配对桥 / 审计隐私 / doctor D1-D13 / MCP / skills 薄壳）、
+  安全模型（分层防护 + L1/L2/L3 确认 + vendor 只读与 i18n feature 证据链）、构建配置与磁盘策略、
+  CI 发布流水、测试策略（23 用例 + 防假绿）、设计权衡备忘。
+- 新增 `docs/rust-usage.md`：**Rust 层使用手册**——环境前置、构建命令矩阵、WASM/HTTP/CLI 三通道
+  用法与示例、CLI 12 命令速查与典型工作流、examples 用法、测试规程（防假绿三步 + vendor 4 失败基线 +
+  回归口径）、排障速查表（12 症状）、磁盘回收、环境变量速查。
+- 注：`docs/architecture.md` 仍为 Stage 1 时代总览（无 CLI/桥/MCP），Rust 侧以 `rust-architecture.md` 为权威。
+
 ## [0.10.0] - 2026-12-11
 
 ### WASM 瘦身 91% + 双平台分发骨架 + macOS 适配修复

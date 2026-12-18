@@ -11,7 +11,9 @@
 | 文件 | 内容 |
 |---|---|
 | `development.md` | 环境/跑起来/CLI/测试/构建/15 条开发约定/诚实边界/故障排查/关键文件速查 |
-| `architecture.md` | 系统总览（Rust worker + mapper + 前端） |
+| `rust-architecture.md` | **Rust 层权威详设+架构**：workspace/三出口/edz-worker 模块设计/AssetStore/limits/WASM 导出/CLI 七模块/安全模型/构建与磁盘/CI/测试/权衡备忘 |
+| `rust-usage.md` | **Rust 层使用手册**：环境前置/构建矩阵/WASM+HTTP+CLI 三通道用法/命令速查/examples/测试规程（防假绿）/排障速查/磁盘回收/环境变量 |
+| `architecture.md` | 系统总览（Rust worker + mapper + 前端）。⚠️ Stage 1 时代快照（无 CLI/桥/MCP），Rust 侧以 `rust-architecture.md` 为准 |
 | `architecture-extension.md` | 扩展架构，4 mermaid：运行时数据流 / 导入时序 / monorepo 依赖地图 / 更新流水线 |
 | `api-map.md` | eleace REST + AICmd 逆向地图（线上 bundle 取证；导入侧唯一依据） |
 | `wasm-guide.md` | WASM 构建/API/部署/故障排除 |
