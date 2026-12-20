@@ -10,6 +10,13 @@
 
 ## Eleace PLC 导入自测
 
+**直接下载，无需编译**　[Chrome 核对扩展](downloads/plc-v11/Eleace-PLC-check.zip?raw=true) · [三个 Siemens ADS 样本和地址模板](downloads/plc-v11/PLC-v11-samples.zip?raw=true) · [逐个下载与校验](downloads/plc-v11/)
+
+解压扩展后，直接按照下方第 1 步操作。测试原生地址和自动接线时，请使用扩展从当前 Eleace 环境生成的测试包。三个 Siemens 样本只用于核对盒子和端点。
+
+<details>
+<summary>从源码构建并运行离线检查</summary>
+
 在仓库根目录使用 Node.js 22+、pnpm 10、Rust 和 wasm-pack。首次构建运行以下命令。
 
 ```bash
@@ -19,9 +26,13 @@ pnpm build:plc-check
 node scripts/e2e/plc-check-verify.mjs
 ```
 
-最后一条命令使用模拟属性与引脚进行离线检查。实际导入请使用测试库。
+最后一条命令使用模拟属性与引脚进行离线检查。
 
-1. 在 Chrome 的 `chrome://extensions` 加载已解压的扩展目录 `dist-release/eleace-plc-check`。
+</details>
+
+实际导入请使用测试库。
+
+1. 在 Chrome 的 `chrome://extensions` 选择「加载已解压的扩展程序」，选中含 `manifest.json` 的目录。自行构建时选择 `dist-release/eleace-plc-check`。
 2. 登录 [Eleace 设计中心](https://www.eleace.cn/design/)，打开扩展并点「读取并生成」。扩展使用目标属性和引脚为测试图生成带独立编号的 ADS。
 3. 点击「打开弹窗」，核对测试编号和目标库，再手动确认入库。如有覆盖提示，请取消。
 4. 在同一标签页重新打开扩展，点「回读测试宏」。请核对两个多线盒子和一个单线盒子、X1.2 的 `%Q0.3`、X2.1 的 `%I4.0` 及两端之间的一条导线。编辑器中的显示与拖动效果需另行确认。
