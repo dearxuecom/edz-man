@@ -35,6 +35,7 @@
  */
 
 import type { AdsMaterialFeatureItem } from './types/ads.js'
+import { isDevicePoint, isSourcePoint } from './device-points.js'
 import { MACRO_TARGETS, type MacroFeatureTarget, type MacroSymbolRef } from './macro-map-data.js'
 
 /* ------------------------------------------------------------------ *
@@ -464,6 +465,24 @@ export function planMacro(
       eligible: false,
       rows: [],
       blockers: [{ code: 'MACRO_NO_FEATURE_ROWS', message: '部件无功能行，无法产宏' }],
+    }
+  }
+
+  // A synthetic macro would replace the entire feature list on import.
+  // Keep the exact designations until we can place device points faithfully.
+  if (featureRows.some(row => isDevicePoint(row.featureDefinition))) {
+    return {
+      eligible: false,
+      rows: [],
+      blockers: [{ code: 'MACRO_DEVICE_POINTS', message: '保留设备连接点代号，跳过会覆盖功能行的合成宏' }],
+    }
+  }
+
+  if (featureRows.some(row => !row.symbolName && isSourcePoint(row.featureDefinition))) {
+    return {
+      eligible: false,
+      rows: [],
+      blockers: [{ code: 'MACRO_SOURCE_POINTS', message: '保留 PLC 或特殊触点代号及描述，跳过可能覆盖功能行的合成宏' }],
     }
   }
 

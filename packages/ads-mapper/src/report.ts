@@ -46,6 +46,8 @@
  * report 面向可下载的结构化审计（逐部件、可 diff、可回归断言）。
  */
 
+import type { emaConnections } from './ema-connections.js'
+import type { EplanSource } from './types/intermediate.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { MacroNote, MacroPlan } from './macro-map.js'
 
@@ -114,6 +116,12 @@ export interface EdzImportFeatureRemark {
 }
 
 export interface EdzImportExtension {
+  /** 原始 XML 属性和模板，仅供追溯，不参与系统功能定义匹配。 */
+  eplanSource?: EplanSource
+  standaloneEma?: { syntheticPartNumber: true; macroName: string; version?: string; pxfVersion?: string }
+  windowMacroRefKey?: string
+  emaConnections?: ReturnType<typeof emaConnections>
+  approximateRowIds?: number[]
   version: number
   /** 产出该包的工具标识 */
   producer: string
@@ -212,8 +220,58 @@ export function buildExtension(input: BuildExtensionInput): EdzImportExtension {
 
 /** 得到了什么 */
 export interface PartFacts {
+  /** 当前变体使用的源模板数，变体未声明时取父级。 */
+  plcBoxCount?: number
+  plcNativeBoxCount?: number
+  plcAddressCount?: number
+  plcAdaptedBaseCount?: number
+  plcNativeAddressCount?: number
+  plcChannelCount?: number
+  plcAddressConflictCount?: number
+  plcViewCount?: number
+  plcPinCount?: number
+  plcMappedRowCount?: number
+  plcNetworkPinCount?: number
+  plcHiddenPinCount?: number
+  sourceAttributeCount?: number
+  mappedTemplateCount?: number
+  schematicViewCount?: number
+  source3DViewCount?: number
+  decodedPinCount?: number
+  multilinePrimCount?: number
+  renderedPrimCount?: number
+  graphicOnlyCount?: number
+  sourceTemplateCount?: number
+  parsedTemplateCount?: number
+  sourcePreserved?: boolean
   macro: boolean
   macroRowCount: number
+  windowMacroVariantCount?: number
+  approximateRowCount?: number
+  emaDescriptionCount?: number
+  recoveredReferenceCount?: number
+  unresolvedReferenceCount?: number
+  unnamedAnchorCount?: number
+  candidateSegmentCount?: number
+  candidateRouteCount?: number
+  untracedSegmentCount?: number
+  routePinRowCount?: number
+  blockedSegmentCount?: number
+  addressedTransferCount?: number
+  logicRowCount?: number
+  dualPointCount?: number
+  foldedPointCount?: number
+  nativeJunctionCount?: number
+  sharedSegmentCount?: number
+  wireIssues?: string[]
+  nativeWireCount?: number
+  windowPinCount?: number
+  uniqueWindowRowCount?: number
+  junctionCount?: number
+  groupedPortCount?: number
+  bridgeCount?: number
+  markerCount?: number
+  transferCount?: number
   symbolCount: number
   layoutCount: number
   pictureCount: number
@@ -250,6 +308,25 @@ export interface ConvertReport {
     parts: number
     withMacro: number
     withoutMacro: number
+    coverage?: ReturnType<typeof summarizeCoverage>
+    standaloneWindowMacros?: number
+    candidateSegments?: number
+    candidateRoutes?: number
+    untracedSegments?: number
+    routePinsWithUniqueRow?: number
+    blockedSegments?: number
+    addressedTransfers?: number
+    logicRows?: number
+    dualPoints?: number
+    foldedPoints?: number
+    sharedSegments?: number
+    nativeJunctions?: number
+    nativeWires?: number
+    windowPins?: number
+    windowPinsWithUniqueRow?: number
+    recoveredReferences?: number
+    unresolvedReferences?: number
+    unnamedAnchors?: number
     featureRows: number
     /** 按 code 聚合的问题数 */
     issuesByCode: Record<string, number>
@@ -263,6 +340,71 @@ export interface ConvertReport {
 export interface BuildReportInput {
   producer?: string
   parts: PartReport[]
+}
+
+// Keep denominators separate. A repeated part view counts per material.
+// Primitive coverage measures the multiline symbol output only. Windows
+// may replace several primitives with one device and must not be added.
+function summarizeCoverage(parts: PartReport[]) {
+  const counts = {
+    sourceAttributes: 0, preservedAttributes: 0, sourceTemplates: 0, parsedTemplates: 0,
+    mappedTemplates: 0, approximateTemplates: 0, schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
+    multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
+    source3DViews: 0, layouts: 0, pictures: 0,
+    plcBoxes: 0,
+    plcNativeBoxes: 0,
+    plcAddresses: 0, plcNativeAddresses: 0, plcAdaptedBases: 0,
+    plcChannels: 0,
+    plcAddressConflicts: 0,
+    plcViews: 0, plcPins: 0, plcPinsWithUniqueRow: 0, plcNetworkPins: 0, plcHiddenPins: 0,
+  }
+  for (const { facts: f } of parts) {
+    counts.sourceAttributes += f.sourceAttributeCount ?? 0
+    if (f.sourcePreserved) counts.preservedAttributes += f.sourceAttributeCount ?? 0
+    if (f.sourceTemplateCount) {
+      counts.sourceTemplates += f.sourceTemplateCount
+      counts.parsedTemplates += f.parsedTemplateCount ?? 0
+      counts.mappedTemplates += f.mappedTemplateCount ?? 0
+      counts.approximateTemplates += f.approximateRowCount ?? 0
+    }
+    counts.schematicViews += f.schematicViewCount ?? 0
+    counts.windowViews += f.windowMacroVariantCount ?? 0
+    counts.graphicOnlyViews += f.graphicOnlyCount ?? 0
+    counts.multilinePrimitives += f.multilinePrimCount ?? 0
+    counts.renderedPrimitives += f.renderedPrimCount ?? 0
+    counts.decodedPins += f.decodedPinCount ?? 0
+    counts.windowPins += f.windowPinCount ?? 0
+    counts.plcBoxes += f.plcBoxCount ?? 0
+    counts.plcNativeBoxes += f.plcNativeBoxCount ?? 0
+    counts.plcNativeAddresses += f.plcNativeAddressCount ?? 0
+    counts.plcAdaptedBases += f.plcAdaptedBaseCount ?? 0
+    counts.plcAddresses += f.plcAddressCount ?? 0
+    counts.plcChannels += f.plcChannelCount ?? 0
+    counts.plcAddressConflicts += f.plcAddressConflictCount ?? 0
+    counts.plcViews += f.plcViewCount ?? 0
+    counts.plcPins += f.plcPinCount ?? 0
+    counts.plcPinsWithUniqueRow += f.plcMappedRowCount ?? 0
+    counts.plcNetworkPins += f.plcNetworkPinCount ?? 0
+    counts.plcHiddenPins += f.plcHiddenPinCount ?? 0
+    counts.source3DViews += f.source3DViewCount ?? 0
+    counts.layouts += f.layoutCount
+    counts.pictures += f.pictureCount
+  }
+  return counts
+}
+
+export function coverageLines(summary: ConvertReport['summary']): string[] {
+  const c = summary.coverage
+  if (!c) return []
+  const ratio = (n: number, total: number) => total ? `${n}/${total}（${(100 * n / total).toFixed(1)}%）` : '—'
+  return [
+    `原始属性留存 ${ratio(c.preservedAttributes, c.sourceAttributes)}｜功能模板解析 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
+    `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行`,
+    `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中纯图形 ${c.graphicOnlyViews} 个`,
+    `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts}｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
+    ...(c.plcViews ? [`PLC 原生盒子 ${c.plcNativeBoxes}/${c.plcBoxes}｜转为 DCP 的端点 ${c.plcAdaptedBases}｜带通道号的端点 ${c.plcChannels}｜原生属性 / 已写入地址 ${c.plcNativeAddresses}/${c.plcAddresses}｜地址冲突 ${c.plcAddressConflicts}`] : []),
+    ...(c.plcViews ? [`PLC 窗口视图 ${c.plcViews}｜可见端点 ${c.plcPins}｜唯一匹配功能行 ${c.plcPinsWithUniqueRow}｜网络端点近似 ${c.plcNetworkPins}｜隐藏端点 ${c.plcHiddenPins}`] : []),
+  ]
 }
 
 export function buildReport(input: BuildReportInput): ConvertReport {
@@ -290,9 +432,28 @@ export function buildReport(input: BuildReportInput): ConvertReport {
     producer: input.producer ?? 'openecraft-edz→ads',
     generatedAt: new Date().toISOString(),
     summary: {
+      coverage: summarizeCoverage(input.parts),
       parts: input.parts.length,
       withMacro,
       withoutMacro: input.parts.length - withMacro,
+      candidateSegments: input.parts.reduce((n, p) => n + (p.facts.candidateSegmentCount ?? 0), 0),
+      candidateRoutes: input.parts.reduce((n, p) => n + (p.facts.candidateRouteCount ?? 0), 0),
+      untracedSegments: input.parts.reduce((n, p) => n + (p.facts.untracedSegmentCount ?? 0), 0),
+      routePinsWithUniqueRow: input.parts.reduce((n, p) => n + (p.facts.routePinRowCount ?? 0), 0),
+      blockedSegments: input.parts.reduce((n, p) => n + (p.facts.blockedSegmentCount ?? 0), 0),
+      addressedTransfers: input.parts.reduce((n, p) => n + (p.facts.addressedTransferCount ?? 0), 0),
+      logicRows: input.parts.reduce((n, p) => n + (p.facts.logicRowCount ?? 0), 0),
+      dualPoints: input.parts.reduce((n, p) => n + (p.facts.dualPointCount ?? 0), 0),
+      foldedPoints: input.parts.reduce((n, p) => n + (p.facts.foldedPointCount ?? 0), 0),
+      sharedSegments: input.parts.reduce((n, p) => n + (p.facts.sharedSegmentCount ?? 0), 0),
+      nativeJunctions: input.parts.reduce((n, p) => n + (p.facts.nativeJunctionCount ?? 0), 0),
+      nativeWires: input.parts.reduce((n, p) => n + (p.facts.nativeWireCount ?? 0), 0),
+      windowPins: input.parts.reduce((n, p) => n + (p.facts.windowPinCount ?? 0), 0),
+      windowPinsWithUniqueRow: input.parts.reduce((n, p) => n + (p.facts.uniqueWindowRowCount ?? 0), 0),
+      recoveredReferences: input.parts.reduce((n, p) => n + (p.facts.recoveredReferenceCount ?? 0), 0),
+      unresolvedReferences: input.parts.reduce((n, p) => n + (p.facts.unresolvedReferenceCount ?? 0), 0),
+      unnamedAnchors: input.parts.reduce((n, p) => n + (p.facts.unnamedAnchorCount ?? 0), 0),
+      standaloneWindowMacros: input.parts.filter(p => p.facts.windowMacroVariantCount).length,
       featureRows,
       issuesByCode,
     },
@@ -309,7 +470,24 @@ export function reportToText(report: ConvertReport, maxParts = 20): string {
   const L: string[] = []
   const s = report.summary
   L.push(`转换报告  ${report.producer}  ${report.generatedAt}`)
-  L.push(`部件 ${s.parts}｜有宏 ${s.withMacro}｜无宏 ${s.withoutMacro}｜功能行 ${s.featureRows}`)
+  const windows = s.standaloneWindowMacros ?? 0
+  L.push(`部件 ${s.parts}｜材料有宏 ${s.withMacro}｜材料无宏 ${s.withoutMacro}｜独立窗口宏 ${windows}｜功能行 ${s.featureRows}`)
+  L.push(...coverageLines(s))
+  if (s.recoveredReferences || s.unresolvedReferences) {
+    L.push(`符号库引用已定位 ${s.recoveredReferences ?? 0}｜待解析 ${s.unresolvedReferences ?? 0}｜无代号端点 ${s.unnamedAnchors ?? 0}`)
+  }
+  if (s.dualPoints || s.foldedPoints) {
+    L.push(`DCP2 ${s.dualPoints ?? 0}｜按断点折叠为 DCP ${s.foldedPoints ?? 0}｜实验性导线 ${s.nativeWires ?? 0}｜ADS 转向节点 ${s.nativeJunctions ?? 0}`)
+  }
+  if (s.windowPins) {
+    L.push(`窗口宏端点 ${s.windowPins}｜唯一匹配材料行 ${s.windowPinsWithUniqueRow ?? 0}`)
+  }
+  if (s.logicRows || s.addressedTransfers || s.candidateSegments || s.blockedSegments) {
+    L.push(`端子逻辑行 ${s.logicRows ?? 0}｜已定位传递记录 ${s.addressedTransfers ?? 0}｜候选连接段 ${s.candidateSegments ?? 0}｜断点阻止 ${s.blockedSegments ?? 0}${s.nativeWires ? '' : '（未生成导线）'}`)
+  }
+  if (s.candidateRoutes || s.untracedSegments) {
+    L.push(`候选路径 ${s.candidateRoutes ?? 0}｜匹配材料行的路径端点 ${s.routePinsWithUniqueRow ?? 0}｜共用段 ${s.sharedSegments ?? 0}｜未成路径的候选段 ${s.untracedSegments ?? 0}`)
+  }
   const issues = Object.entries(s.issuesByCode).sort((a, b) => b[1] - a[1])
   if (issues.length) {
     L.push('')

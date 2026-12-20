@@ -70,16 +70,20 @@ fn dispatch(cmd: &str, args: &[String]) -> ExitCode {
 const USAGE: &str = "\
 edz <command> [args]
   info                          版本/能力/protocol
-  probe <file.edz>              容器/部件数/预算判定（元数据档，不内联资产）
-  extract <file.edz> [-o out.json]  完整提取中间模型（native 档 2GB；缺省 stdout）
-  convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark]
-                                完整转换 edz→ads（内嵌 mapper；缺省 <输入名>.ads）
+  probe <file.edz|file.ema>              容器/部件数/预算判定（元数据档，不内联资产）
+  extract <file.edz|file.ema> [-o out.json]  完整提取中间模型（native 档 2GB；缺省 stdout）
+  convert <file.edz|file.ema> [-o out.ads] [--macros] [--name-wins] [--remark] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
+                                --plc-attributes 从目标属性字典解析 PLC 地址码，自动开启宏
+                                --keep-plc-symbols 保留原端点符号，缺少基准点时使用盒子轮廓
+                                --plc-map 按物料号和完整端子代号导入项目 PLC 地址，自动开启宏
+                                --wire-models 使用本地 ADS 引脚模型生成实验性导线，自动开启宏
+                                完整转换 EDZ/EMA→ADS，EMA 自动生成窗口宏（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
   skills list|get|install       内嵌 agent 指令（get <core|commands|workflows> [--full] [--raw]）
   audit [--tail N]              本地审计留痕（命令/桥事件；不含 ads 全文与凭据）
   bridge serve [--daemon]       桥接服务（--daemon 后台守护无窗口；缺省前台）
   bridge status|send|stop       快照/发命令/停自家 serve（M2）
-  import <file.edz|.ads> [--wait]  转换(若 edz)+过桥开导入弹窗（入库人工点）
+  import <file.edz|.ema|.ads> [--wait]  转换(若 edz/ema)+过桥开导入弹窗（入库人工点）
   doctor [--json] [--fix]       全链环境体检 D1-D13
   mcp                           stdio MCP server（命令面暴露为 tools，M3）
 所有命令 stdout 输出 JSON。退出码 0/1/2/3/4/5 见设计规格 §3.2。";
@@ -289,8 +293,8 @@ fn cmd_doctor(args: &[String]) -> ExitCode {
 
 #[cfg(feature = "bridge")]
 fn cmd_import(args: &[String]) -> ExitCode {
-    // edz import <file.edz|file.ads> [--wait]：convert（若 edz）→ putPayload → send importAds → 等结果
-    let input = match args.get(1) { Some(p) if !p.starts_with('-') => p.clone(), _ => return fail(2, "usage.missingInput", "import <file.edz|file.ads>") };
+    // edz import <file.edz|file.ema|file.ads> [--wait]：convert（若 edz）→ putPayload → send importAds → 等结果
+    let input = match args.get(1) { Some(p) if !p.starts_with('-') => p.clone(), _ => return fail(2, "usage.missingInput", "import <file.edz|file.ema|file.ads>") };
     let wait = args.iter().any(|a| a == "--wait");
     let r = rt();
 
@@ -313,7 +317,7 @@ fn cmd_import(args: &[String]) -> ExitCode {
         };
         let inter = match serde_json::to_string(&pkg) { Ok(s) => s, Err(e) => return fail(1, "extract.serialize", &format!("{e}")) };
         drop(pkg); drop(bytes);
-        let options = json!({"emitMacros": false, "nameOverride": "off", "emitExtensionRemark": true});
+        let options = json!({"emitMacros": filename.to_ascii_lowercase().ends_with(".ema"), "nameOverride": "off", "emitExtensionRemark": true});
         match embed::convert_intermediate(&inter, &options.to_string()) {
             Ok(o) => o.ads_gz,
             Err(e) => return fail(1, "convert.failed", &format!("{e}")),
@@ -438,6 +442,10 @@ fn cmd_convert(args: &[String]) -> ExitCode {
     let mut input: Option<&str> = None;
     let mut output: Option<String> = None;
     let mut macros = false;
+    let mut wire_models = Vec::new();
+    let mut plc_addresses = Vec::new();
+    let mut plc_attributes = None;
+    let mut keep_plc_symbols = false;
     let mut name_wins = false;
     let mut remark = true;
     let mut i = 1;
@@ -451,6 +459,46 @@ fn cmd_convert(args: &[String]) -> ExitCode {
                 }
             }
             "--macros" => macros = true,
+            "--keep-plc-symbols" => keep_plc_symbols = true,
+            "--wire-models" | "--plc-map" | "--plc-attributes" => {
+                let flag = args[i].as_str();
+                let (title, error) = match flag {
+                    "--plc-map" => ("PLC 地址表", "input.plcMap"),
+                    "--plc-attributes" => ("目标属性字典", "input.plcAttributes"),
+                    _ => ("引脚模型", "input.wireModels"),
+                };
+                i += 1;
+                let Some(path) = args.get(i) else {
+                    return fail(2, "usage.missingValue", &format!("{title}需要本地 JSON 文件路径"));
+                };
+                let mut buf = Vec::new();
+                const LIMIT: u64 = 4 * 1024 * 1024;
+                if let Err(e) = std::fs::File::open(path)
+                    .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut buf))
+                {
+                    return fail(1, "input.unreadable", &format!("无法读取{title} {e}"));
+                }
+                if buf.len() as u64 > LIMIT {
+                    return fail(1, "input.tooLarge", &format!("{title}超过 4 MiB"));
+                }
+                let data = match serde_json::from_slice::<serde_json::Value>(&buf) {
+                    Ok(v) if v.is_array() || (flag == "--plc-attributes" && v.is_object()) => v,
+                    _ => return fail(1, error, &format!("{title}不是有效的 JSON 数据")),
+                };
+                if flag == "--plc-attributes" {
+                    plc_attributes = Some(data);
+                } else if let serde_json::Value::Array(rows) = data {
+                    if rows.is_empty() {
+                        return fail(1, error, &format!("{title}须为非空 JSON 数组"));
+                    }
+                    if flag == "--plc-map" {
+                        plc_addresses = rows;
+                    } else {
+                        wire_models = rows;
+                    }
+                }
+                macros = true;
+            }
             "--name-wins" => name_wins = true,
             "--remark" => remark = true,
             "--no-remark" => remark = false,
@@ -497,7 +545,11 @@ fn cmd_convert(args: &[String]) -> ExitCode {
     drop(bytes);
 
     let options = json!({
-        "emitMacros": macros,
+        "emitMacros": macros || filename.to_ascii_lowercase().ends_with(".ema"),
+        "wireModels": wire_models,
+        "plcAddresses": plc_addresses,
+        "plcAttributes": plc_attributes,
+        "keepPlcSymbols": keep_plc_symbols,
         "nameOverride": if name_wins { "name-wins" } else { "off" },
         "emitExtensionRemark": remark,
     });
@@ -566,7 +618,7 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 }
 
 fn cmd_file_op(args: &[String], op: Op) -> ExitCode {
-    // 解析：<file.edz> [-o out]（extract 支持 -o；probe 忽略多余参数报用法错）
+    // 解析：<file.edz|file.ema> [-o out]（extract 支持 -o；probe 忽略多余参数报用法错）
     let mut input: Option<&str> = None;
     let mut output: Option<&str> = None;
     let mut i = 1;

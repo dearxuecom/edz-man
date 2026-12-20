@@ -4,6 +4,7 @@
  * 将ADS包序列化为gzip压缩的.ads文件
  */
 
+import { validPlcCode } from './ema-plc-attribute.js';
 import * as pako from 'pako';
 import type { AdsPackage } from './types/ads.js';
 
@@ -21,6 +22,123 @@ function encodeUtf8(s: string): Uint8Array {
 function decodeUtf8(b: Uint8Array): string {
   if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(b)
   return Buffer.from(b).toString('utf-8')
+}
+
+// PLCC is resizable. Its parent reference is local to this variant, as
+// are the DCP/PCP used to establish the placement base point.
+function checkPlcFrames(graphs: Record<string, unknown>[], wires: unknown, at: string, errors: string[]) {
+  const name = (g: Record<string, unknown>) => (g?.symbolInfo as { symbolName?: string })?.symbolName
+  const boxes = graphs.filter(g => name(g) === 'PLCC')
+  const ids = new Set(boxes.map(g => g.id))
+  if (ids.size !== boxes.length) errors.push(`${at} PLC 盒子 ID 重复`)
+  for (const g of boxes) {
+    const { variantName, variant } = g.symbolInfo as { variantName?: string; variant?: string }
+    const w = Number(g.width), h = Number(g.height)
+    if ((variantName ?? variant) !== 'A' || (variant && variant !== 'A') ||
+        !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1)
+      errors.push(`${at} PLC 盒子必须为 A 变体且宽高至少 1 mm`)
+    const members = graphs.filter(m => m?.boxGraph === g.id)
+    if (!members.some(m => name(m) === 'DCP' || name(m) === 'PCP'))
+      errors.push(`${at} PLC 盒子 ${g.id} 缺少本盒的 DCP/PCP 基准点`)
+    if (!Array.isArray(g.position)) continue
+    const [x,y] = g.position.map(Number)
+    for (const m of members) {
+      if (!Array.isArray(m.position)) continue
+      const [px,py] = m.position.map(Number)
+      if (px < x - 0.001 || py < y - 0.001 || px > x + w + 0.001 || py > y + h + 0.001)
+        errors.push(`${at} PLC 端点 ${m.id} 在盒子范围之外`)
+    }
+  }
+  if (Array.isArray(wires) && wires.some(w => ids.has(w?.fromSymbol) || ids.has(w?.toSymbol)))
+    errors.push(`${at} 导线不得直接连接 PLC 盒子`)
+}
+
+// Cross-check the operational graphs against provenance even when
+// material remarks are disabled. Never accept a metadata-only address
+// as proof of a native property.
+function checkPlcBindings(graphs: Record<string, unknown>[], extra: unknown, at: string, errors: string[]) {
+  const { plcPoints, plcBasePoints } = extra as Record<string, unknown>
+  if (!Array.isArray(plcPoints) && !Array.isArray(plcBasePoints)) return
+  const byId = new Map(graphs.map(g => [g?.id, g]))
+  const name = (id: unknown) => (byId.get(id)?.symbolInfo as { symbolName?: string })?.symbolName
+  const bases = new Set()
+  if (Array.isArray(plcBasePoints)) for (const b of plcBasePoints) {
+    if (!b || bases.has(b.boxGraph) || name(b.boxGraph) !== 'PLCC' || name(b.graphId) !== 'DCP' ||
+        byId.get(b.graphId)?.boxGraph !== b.boxGraph || !['PLCCP','NWB1CPPOJIC'].includes(b.originalSymbol) ||
+        !['network','common'].includes(b.role)) {
+      errors.push(`${at} PLC 基准点与盒子或原始符号不符`)
+      continue
+    }
+    bases.add(b.boxGraph)
+  }
+  if (Array.isArray(plcPoints)) for (const p of plcPoints) {
+    if (p?.nativeCode == null) continue
+    const record = byId.get(p.graphId)?.attributeRecord as Record<number, unknown> | undefined
+    if (!validPlcCode(p.nativeCode) || !p.address || p.conflict ||
+        !['PLCCP', 'PLC_CBOX_LEFT', 'PLC_CBOX_CON'].includes(String(name(p.graphId))) ||
+        record?.[p.nativeCode] !== p.address)
+      errors.push(`${at} PLC 端点 ${p.graphId} 原生地址属性与来源不一致`)
+  }
+}
+
+// Pin IDs are local to a symbol. Validate references without assuming
+// contiguous numbering or requiring a copy of the system pin library.
+function checkWires(graphs: Record<string, unknown>[], wires: unknown[], at: string, errors: string[]) {
+  const symbols = new Set<string>(), ids = new Set<string>(), pairs = new Set<string>();
+  for (const g of graphs) {
+    if (typeof g?.id !== 'string') continue;
+    if (ids.has(g.id)) errors.push(`${at} 重复图元 id ${g.id}`);
+    ids.add(g.id);
+    if (String(g.type).toLowerCase() === 'symbol') symbols.add(g.id);
+  }
+  for (const [index, wire] of wires.entries()) {
+    const where = `${at} wires[${index}]`;
+    const w = wire as Record<string, unknown> | null;
+    if (!w || typeof w.id !== 'string' || !w.id.trim() || ids.has(w.id)) {
+      errors.push(`${where} 缺少或重复导线 id`);
+      continue;
+    }
+    ids.add(w.id);
+    const ends = [];
+    for (const side of ['from', 'to']) {
+      const sym = w[side + 'Symbol'], pin = w[side + 'Pin'];
+      if (typeof sym !== 'string' || !symbols.has(sym) || typeof pin !== 'number' ||
+          !Number.isSafeInteger(pin) || pin <= 0) {
+        errors.push(`${where} ${side} 符号或引脚引用无效`);
+      } else ends.push(JSON.stringify([sym, pin]));
+    }
+    if (ends.length !== 2) continue;
+    const pair = JSON.stringify(ends.sort());
+    if (ends[0] === ends[1] || pairs.has(pair)) errors.push(`${where} 自连或重复导线`);
+    pairs.add(pair);
+  }
+}
+
+// QuickJS has no DOMParser. Check for repeated XML attributes on each
+// start tag without matching strings inside quoted values or text nodes.
+// The independent end-to-end check parses complete fragments as XML.
+function checkSvgAttributes(svg: string, at: string, errors: string[]): void {
+  const tags = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[A-Za-z_][\w:.-]*/g;
+  const attr = /\s+([\w:.-]+)\s*=\s*(['"])/y;
+  const seen = new Set<string>();
+  let tag: RegExpExecArray | null;
+  while ((tag = tags.exec(svg))) {
+    if (tag[0].startsWith('<!')) continue;
+    seen.clear();
+    attr.lastIndex = tags.lastIndex;
+    let pair: RegExpExecArray | null;
+    while ((pair = attr.exec(svg))) {
+      const [, key, quote] = pair;
+      if (seen.has(key)) {
+        errors.push(`${at} SVG 元素 ${tag[0].slice(1)} 重复属性 ${key}`);
+        return;
+      }
+      seen.add(key);
+      const end = svg.indexOf(quote, attr.lastIndex);
+      if (end < 0) return;
+      tags.lastIndex = attr.lastIndex = end + 1;
+    }
+  }
 }
 
 export class AdsPackager {
@@ -333,6 +451,7 @@ export class AdsPackager {
           if (!hasSvg && !hasTransform && !isText) {
             errors.push(`${ga} 既无 svg 也无 transform（type=${type}），nHe 会 throw「不是 EA 精简格式」`);
           }
+          if (hasSvg) checkSvgAttributes(g.svg as string, ga, errors);
           if (hasSvg && !EA_WHITELIST.has(type)) {
             errors.push(`${ga} 不支持的 EA 基元类型: ${type}`);
           }
@@ -346,6 +465,9 @@ export class AdsPackager {
             }
           }
         }
+        if (Array.isArray(c.wires) && c.wires.length) checkWires(c.graphs, c.wires, va, errors);
+        if (c.extra) checkPlcBindings(c.graphs, c.extra, va, errors)
+        if (boxes.includes('PLCC')) checkPlcFrames(c.graphs, c.wires, va, errors)
         if (boxes.length && !dcps.length) {
           errors.push(`${va} 含盒子符号 ${boxes.join('/')} 但无 DCP/PCP，sHe 会 throw「宏盒子无连接点，无法定基准点」`);
         }
@@ -395,6 +517,7 @@ export class AdsPackager {
     ]);
     for (const [i, s] of (ea as Array<Record<string, unknown>>).entries()) {
       const svg = String(s.svg ?? '');
+      checkSvgAttributes(svg, `${at} shapes[${i}]`, errors);
       const tag = /^<\s*([a-zA-Z][\w:-]*)/.exec(svg.trim())?.[1]?.toLowerCase().replace(/^svg:/, '');
       if (!tag) {
         errors.push(`${at} shapes[${i}] 无法解析 svg 根标签`);
@@ -540,6 +663,7 @@ export class AdsPackager {
         errors.push(`${at} ${label} 坐标非法: ${JSON.stringify(v)}`);
       }
     };
+    if (typeof c.symbol === 'string') checkSvgAttributes(c.symbol, `${at} content.symbol`, errors);
     if (c.offset != null) pair(c.offset, 'content.offset');
     for (const key of ['pins', 'pinTexts'] as const) {
       const list = c[key];

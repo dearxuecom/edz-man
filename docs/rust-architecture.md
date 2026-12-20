@@ -114,12 +114,18 @@ graph TB
 
 ## 3. `edz-worker` 详细设计
 
-职责边界：**EDZ 二进制 → 中间模型 JSON**。不做 ADS 映射、不做压缩、不碰网络（除 HTTP 出口）。
+职责边界：**EDZ 归档或独立 EMA → 中间模型 JSON**。不做 ADS 映射、不做压缩、不碰网络（除 HTTP 出口）。
 
 | 文件 | 行数 | 职责 | 改动风险 |
 |---|---|---|---|
-| `lib.rs` | 165 | WASM 导出面 + native `convert_bytes` | 低（薄壳） |
-| `extractor.rs` | 917 | **核心**：引擎结果 → 中间模型映射 + `AssetStore` | 高（修 bug 首选这里） |
+| `standalone.rs` | 189 | 按 .ema 后缀解析窗口宏、缩略图与合成编号，复用 build 的资产及 O17 管线 | 见开发指南 §5 |
+| `lib.rs` | 170 | WASM 导出面 + native `convert_bytes` | 低（薄壳） |
+| `ema_anchors.rs` | 460 | 按实测槽位重解未识别的 EMA 引用，保存来源并校验既有端子和电位桥 | 见开发指南 §5 |
+| `ema_topology.rs` | 383 | 校验槽位和引出方向，定位传递关系，按轴扫描几何候选与阻断路径 | 见开发指南 §5 |
+| `ema_topology/routes.rs` | 271 | 追踪完整分量的端点间路径，区分未闭合、成环、歧义和超限 | 见开发指南 §5 |
+| `ema.rs` | 448 | 按文件、视图类型和变体读取 EMA 的 O17 对象、端子逻辑、信号和定义 | 见开发指南 §5 |
+| `source_xml.rs` | 138 | 完整提取时重读归档，按部件顺序和编号核对 XML 属性及模板 | 见开发指南 §5 |
+| `extractor.rs` | 938 | **核心**：引擎结果 → 中间模型映射 + `AssetStore` | 高（修 bug 首选这里） |
 | `intermediate.rs` | 326 | 中间模型数据结构（TS 契约的 Rust 侧） | 中（改动须同步 TS） |
 | `limits.rs` | 132 | 资源分档与压缩炸弹防护 | 低 |
 | `b64.rs` | 78 | 资产字节的 JSON 表示 | 低（有单测护栏） |
@@ -150,7 +156,7 @@ sequenceDiagram
         B->>B: map_part（属性/功能模板/连接点/关系）
         B->>A: register 缩略图（优先占预算）
         B->>A: register 附件（按 priority+体积升序）
-        B->>B: eplan_variants / model_2d 原样透传
+        B->>B: 透传 eplan_variants / model_2d 并补充多线 EMA 对象
         B->>A: register 3D 网格（走 3D 子预算）
         B->>B: 覆盖率诊断（NO_PICTURE/NO_FUNCTIONS/NO_SIZE）
     end
@@ -189,7 +195,7 @@ IntermediatePackage
 | 功能 | `features[]`（feature_type ∈ terminal\|function-template\|connection-point\|other）、`connection_points[]` |
 | 关系 | `relationships[]`（accessory\|component\|alternative\|fits）、`resolved` |
 | 资产引用 | `image_asset_ids[]`、`symbol_asset_ids[]`、`macro_asset_ids[]`、`thumbnail_asset_id`、`model_3d_asset_id` |
-| 图形 | `variants[]`（OpenECraft 可移植表示，原样透传）、`model_2d` |
+| 图形 | `variants[]`（OpenECraft 可移植表示，多线 EMA 可含 ema_functions）、`model_2d` |
 | 其它 | `links[]`、`source_data`（厂商原始记录快照）、`note`、`diagnostics[]` |
 
 **三条设计约定**（改字段前必读）：
@@ -199,8 +205,8 @@ IntermediatePackage
 2. **`Attribute.key` 一律 camelCase**，与 TS 侧 `AdsMaterialAttributes` 字段名一一对应
    （`width`/`height`/`depth`/`weight`/`clipOnHeight`/`centerOffset`/…）。
    目的是让 ADS mapper **只做搬运不做语义翻译**。
-3. **图形原样透传**：符号/布局/宏图元不在这层转 ADS shapes，保持 OpenECraft 的可移植表示，
-   由 mapper 侧转换；原始二进制附件走 `assets`。
+3. **可移植图形**保留 OpenECraft 图元，EMA 变体可补充来源信息并用实测库端点重新解码。
+   mapper 负责转换为 ADS shapes。原始二进制附件走 `assets`。
 
 新增字段一律 `#[serde(default)]`，旧 JSON（如既有 `abb-full.json`）仍可反序列化。
 
@@ -380,7 +386,7 @@ graph TB
 
 | 文件 | 行数 | 职责 | feature |
 |---|---|---|---|
-| `main.rs` | 663 | 命令分发 + stdout JSON 契约 + 退出码 | — |
+| `main.rs` | 715 | 命令分发 + stdout JSON 契约 + 退出码 | — |
 | `bridge.rs` | 600 | 本地 WebSocket 桥：serve/status/send/put_payload/daemon | `bridge` |
 | `embed.rs` | 329 | QuickJS 执行内嵌 mapper：convert/validate/unpack | — |
 | `doctor.rs` | 382 | D1–D13 全链体检 + `--fix` | `bridge` |

@@ -9,7 +9,7 @@
 /// - `Attribute.key` 采用 **camelCase**，与 `AdsMaterialAttributes` 字段名一一对应
 ///   （width / height / depth / weight / clipOnHeight / centerOffset / …），
 ///   使 ADS mapper 只做搬运，不再做语义翻译。
-/// - 图形（符号 / 布局 / 宏）以 OpenECraft 的可移植表示原样透传在
+/// - 图形（符号 / 布局 / 宏）以 OpenECraft 的可移植表示保存在
 ///   `Part.variants` / `Part.model_2d`，由 mapper 转成 ADS shapes；
 ///   原始二进制附件走 `assets`。
 
@@ -33,11 +33,11 @@ pub struct IntermediatePackage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageMetadata {
-    pub source_format: String, // "eplan-edz"
+    pub source_format: String, // "eplan-edz" or "eplan-ema"
     pub source_file: String,
     pub extracted_at: String, // ISO 8601
     pub diagnostics: Vec<Diagnostic>,
-    /// 容器类型："7z" | "zip"
+    /// 容器类型："7z" | "zip" | "ema"
     #[serde(default)]
     pub container: String,
     /// 归档内归属到部件的文件数
@@ -93,7 +93,24 @@ pub struct FeatureDefinition {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EplanSource {
+    /// XML attribute pairs in document order, including unknown vendor keys.
+    pub part: XmlScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<XmlScope>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct XmlScope {
+    pub attributes: Vec<(String, String)>,
+    pub function_templates: Vec<Vec<(String, String)>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Part {
+    /// Original template scopes, independent of normalized electrical features.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eplan_source: Option<EplanSource>,
     pub id: String,
     pub part_number: String,
     pub order_number: Option<String>,
@@ -131,7 +148,7 @@ pub struct Part {
     /// 端子 / 连接点（mm，前视图坐标系）
     #[serde(default)]
     pub connection_points: Vec<ConnectionPointInfo>,
-    /// OpenECraft 可移植 EPLAN 表示（符号 / 布局 / 宏图元），原样透传
+    /// OpenECraft 可移植 EPLAN 表示。EMA 可追加来源记录、库端点、拓扑候选和按转向规则追踪的端点路径。
     #[serde(default)]
     pub variants: Vec<serde_json::Value>,
     /// 2D 前视图（Model2d），原样透传

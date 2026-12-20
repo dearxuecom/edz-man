@@ -229,9 +229,9 @@ pub fn convert_intermediate(inter_json: &str, options_json: &str) -> Result<Conv
         let inter = call_helper(&ctx, "__parseBytes", u8in.into_value())?;
 
         // 2) new AdsMapper(opts).mapToAds(inter)
-        let opts: Value = ctx
-            .eval(format!("({options_json})").as_str())
-            .map_err(|e| eval_err(&ctx, "options 解析失败", e))?;
+        // Options can include a user-supplied variant file. Parse only JSON.
+        let opts_bytes = bytes_to_js(&ctx, options_json.as_bytes())?;
+        let opts = call_helper(&ctx, "__parseBytes", opts_bytes.into_value())?;
         let ctor_val: Value = mapper_obj(&ctx)?.get("AdsMapper")?;
         let ctor = ctor_val
             .into_constructor()

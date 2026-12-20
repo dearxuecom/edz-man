@@ -76,3 +76,5 @@ export function convertToAds(intermediate: IntermediatePackage, options?: MapOpt
   }
   return r.bytes;
 }
+
+export { resolvePlcAttribute, type PlcAttribute } from './ema-plc-attribute.js';

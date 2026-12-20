@@ -58,21 +58,21 @@ var EdzMapper = (() => {
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __defNormalProp = (obj, key2, value) => key2 in obj ? __defProp(obj, key2, { enumerable: true, configurable: true, writable: true, value }) : obj[key2] = value;
+  var __defNormalProp = (obj, key3, value) => key3 in obj ? __defProp(obj, key3, { enumerable: true, configurable: true, writable: true, value }) : obj[key3] = value;
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key2 of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key2) && key2 !== except)
-          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+      for (let key3 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key3) && key3 !== except)
+          __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
     }
     return to;
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
+  var __publicField = (obj, key3, value) => __defNormalProp(obj, typeof key3 !== "symbol" ? key3 + "" : key3, value);
 
   // packages/ads-mapper/dist/index.js
   var dist_exports = {};
@@ -146,6 +146,7 @@ var EdzMapper = (() => {
     contentPin: () => contentPin,
     convertToAds: () => convertToAds,
     convertToAdsResult: () => convertToAdsResult,
+    coverageLines: () => coverageLines,
     declaredContacts: () => declaredContacts,
     escapeXml: () => escapeXml,
     estimateMacroSize: () => estimateMacroSize,
@@ -198,6 +199,7 @@ var EdzMapper = (() => {
     repCodeFromEplanFuncType: () => repCodeFromEplanFuncType,
     repCodeFromMacroRep: () => repCodeFromMacroRep,
     reportToText: () => reportToText,
+    resolvePlcAttribute: () => resolvePlcAttribute,
     resolveSymbolRef: () => resolveSymbolRef,
     sanitizeResourceName: () => sanitizeResourceName,
     seriesKey: () => seriesKey,
@@ -435,6 +437,29 @@ var EdzMapper = (() => {
     }
   };
 
+  // packages/ads-mapper/dist/text-geometry.js
+  function textLines(id, text, [x, y], size, angle = 0) {
+    const rotation = Number.isFinite(angle) ? -angle || 0 : 0;
+    const radians = rotation * Math.PI / 180;
+    const advance = 1.25 * size;
+    return text.split(/\r\n?|\n/).flatMap((raw, i) => {
+      const line = raw.trim();
+      if (!line)
+        return [];
+      return [{
+        id: i === 0 ? id : `${id}_line${i + 1}`,
+        text: line,
+        x: x - i * advance * Math.sin(radians),
+        y: y + i * advance * Math.cos(radians),
+        rotation
+      }];
+    });
+  }
+  function rotationAttribute(degrees, x, y) {
+    const angle = Number(degrees.toFixed(6));
+    return angle ? ` transform="rotate(${angle} ${x} ${y})"` : "";
+  }
+
   // packages/ads-mapper/dist/geometry.js
   var GEOMETRY_KEYS = /* @__PURE__ */ new Set(["Line", "Poly", "Path", "Circle", "Image", "PartPicture"]);
   function primKind(p) {
@@ -444,7 +469,7 @@ var EdzMapper = (() => {
   function primBody(p) {
     return p[primKind(p)] ?? {};
   }
-  function symbolBounds(prims) {
+  function symbolBounds(prims, includeText = false) {
     let b = null;
     const inc = (x, y) => {
       if (!Number.isFinite(x) || !Number.isFinite(y))
@@ -460,6 +485,11 @@ var EdzMapper = (() => {
     };
     for (const p of prims) {
       const kind = primKind(p);
+      if (includeText && kind === "Text") {
+        const pos = primBody(p).pos;
+        if (pos)
+          inc(pos.x, pos.y);
+      }
       if (!GEOMETRY_KEYS.has(kind))
         continue;
       const o = primBody(p);
@@ -495,9 +525,10 @@ var EdzMapper = (() => {
     const scale = Math.min(width / bw, height / bh);
     const marginX = (width - bw * scale) * 0.5;
     const marginY = (height - bh * scale) * 0.5;
+    const down = symbol.key?.startsWith("user:ema:");
     const pt = (q) => [
       (q.x - b.minX) * scale + marginX,
-      (b.maxY - q.y) * scale + marginY
+      (down ? q.y - b.minY : b.maxY - q.y) * scale + marginY
     ];
     const prims = [];
     for (const p of symbol.prims ?? []) {
@@ -527,6 +558,7 @@ var EdzMapper = (() => {
           text: o.text ?? "",
           size: (o.size ?? 0) * scale,
           anchor: o.anchor,
+          angle: o.angle ?? void 0,
           color: o.color ?? void 0
         });
       }
@@ -575,11 +607,21 @@ var EdzMapper = (() => {
       return "0";
     return String(Number(v.toFixed(6)));
   }
-  function paint(o, filled) {
+  function paint(o, filled, dashed = false) {
     const stroke = o.stroke ?? "#0000ff";
     const w = o.strokeWidth ?? 0.25;
     const fill = filled ? o.fill ?? stroke : "none";
-    return ` stroke="${stroke}" stroke-width="${n(w)}" stroke-dasharray="none" stroke-linecap="round" fill="${fill}"`;
+    return ` stroke="${stroke}" stroke-width="${n(w)}" stroke-dasharray="${dashed ? "1,1" : "none"}" stroke-linecap="round" fill="${fill}"`;
+  }
+  function textShapes(id, text, pos, size, angle, anchor, color) {
+    const align = anchor === "Center" ? "middle" : anchor === "Right" ? "end" : "start";
+    const ink = color ? rgb(color) : "#000000";
+    return textLines(id, text, pos, size, angle ?? 0).map((line) => {
+      const x = n(line.x), y = n(line.y);
+      const transform = rotationAttribute(line.rotation, x, y);
+      const svg = `<text x="${x}" y="${y}" font-size="${n(size)}" text-anchor="${align}"${transform} fill="${ink}">${escapeXml(line.text)}</text>`;
+      return { id: line.id, type: "text", svg };
+    });
   }
   function prim2dToEaShapes(prims, opts = {}) {
     const prefix = opts.prefix ?? "sh";
@@ -594,7 +636,7 @@ var EdzMapper = (() => {
           out.push({
             id,
             type: "line",
-            svg: `<line x1="${n(p.a[0])}" y1="${n(p.a[1])}" x2="${n(p.b[0])}" y2="${n(p.b[1])}"${paint(opts, false)}/>`
+            svg: `<line x1="${n(p.a[0])}" y1="${n(p.a[1])}" x2="${n(p.b[0])}" y2="${n(p.b[1])}"${paint(opts, false, p.dashed)}/>`
           });
           break;
         }
@@ -606,7 +648,7 @@ var EdzMapper = (() => {
           out.push({
             id,
             type: "rect",
-            svg: `<rect x="${n(p.min[0])}" y="${n(p.min[1])}" width="${n(w)}" height="${n(h)}"${paint(opts, !!p.fill)}/>`
+            svg: `<rect x="${n(p.min[0])}" y="${n(p.min[1])}" width="${n(w)}" height="${n(h)}"${paint(opts, !!p.fill, p.dashed)}/>`
           });
           break;
         }
@@ -616,7 +658,7 @@ var EdzMapper = (() => {
           out.push({
             id,
             type: "circle",
-            svg: `<circle cx="${n(p.c[0])}" cy="${n(p.c[1])}" r="${n(p.r)}"${paint(opts, !!p.fill)}/>`
+            svg: `<circle cx="${n(p.c[0])}" cy="${n(p.c[1])}" r="${n(p.r)}"${paint(opts, !!p.fill, p.dashed)}/>`
           });
           break;
         case "polyline": {
@@ -626,19 +668,13 @@ var EdzMapper = (() => {
           out.push({
             id,
             type: p.closed ? "polygon" : "polyline",
-            svg: `<${p.closed ? "polygon" : "polyline"} points="${pts}"${paint(opts, !!p.fill)}/>`
+            svg: `<${p.closed ? "polygon" : "polyline"} points="${pts}"${paint(opts, !!p.fill, p.dashed)}/>`
           });
           break;
         }
         case "text": {
-          const text = (p.text ?? "").trim();
-          if (!text)
-            break;
-          out.push({
-            id,
-            type: "text",
-            svg: `<text x="${n(p.pos[0])}" y="${n(p.pos[1])}" font-size="${n(p.size || 2.5)}" fill="#000000">${escapeXml(text)}</text>`
-          });
+          for (const shape of textShapes(id, p.text ?? "", p.pos, p.size || 2.5, p.angle, p.anchor, p.color))
+            out.push(shape);
           break;
         }
       }
@@ -650,20 +686,22 @@ var EdzMapper = (() => {
   }
   function symbolToEaShapes(symbol, opts = {}) {
     const prims = symbol.prims ?? [];
-    const b = symbolBounds(prims);
+    const b = symbolBounds(prims, opts.allowFlatDrawing);
     if (!b)
       return null;
     const bw = b.maxX - b.minX;
     const bh = b.maxY - b.minY;
-    if (bw <= 0 || bh <= 0)
+    if (!opts.allowFlatDrawing && (bw <= 0 || bh <= 0))
       return null;
     const shiftX = -b.minX;
-    const shiftY = b.maxY;
-    const pt = (q) => [q.x + shiftX, shiftY - q.y];
+    const down = symbol.key?.startsWith("user:ema:");
+    const shiftY = down ? -b.minY : b.maxY;
+    const pt = (q) => [q.x + shiftX, shiftY + (down ? q.y : -q.y)];
     const prefix = opts.prefix ?? "g";
     const shapes = [];
-    const svgParts = [];
+    let renderedPrimCount = 0;
     prims.forEach((p, i) => {
+      const before = shapes.length;
       const kind = primKind(p);
       const o = primBody(p);
       const id = `${prefix}${i + 1}`;
@@ -673,38 +711,29 @@ var EdzMapper = (() => {
         strokeWidth: kind === "Path" ? o.width || 0.25 : opts.strokeWidth ?? 0.25,
         fill: o.fill ? color : "none"
       };
-      const dash = o.dashed ? ' stroke-dasharray="1,1"' : "";
       if (kind === "Line" && o.a && o.b) {
         const [x1, y1] = pt(o.a);
         const [x2, y2] = pt(o.b);
-        const svg = `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"${paint(paintOpts, false)}${dash}/>`;
+        const svg = `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"${paint(paintOpts, false, o.dashed)}/>`;
         shapes.push({ id, type: "line", svg });
-        svgParts.push(svg);
       } else if ((kind === "Poly" || kind === "Path") && o.pts && o.pts.length >= 2) {
         const mapped = o.pts.map(pt);
         const tag = o.closed ? "polygon" : "polyline";
         const pts = mapped.map(([x, y]) => `${n(x)},${n(y)}`).join(" ");
-        const svg = `<${tag} points="${pts}"${paint(paintOpts, !!o.fill)}${dash}/>`;
+        const svg = `<${tag} points="${pts}"${paint(paintOpts, !!o.fill, o.dashed)}/>`;
         shapes.push({ id, type: tag, svg });
-        svgParts.push(svg);
       } else if (kind === "Circle" && o.c && (o.r ?? 0) > 0) {
         const [cx, cy] = pt(o.c);
-        const svg = `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(o.r ?? 0)}"${paint(paintOpts, !!o.fill)}${dash}/>`;
+        const svg = `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(o.r ?? 0)}"${paint(paintOpts, !!o.fill, o.dashed)}/>`;
         shapes.push({ id, type: "circle", svg });
-        svgParts.push(svg);
       } else if (kind === "Text" && o.pos) {
-        const text = (o.text ?? "").trim();
-        if (!text)
-          return;
-        const [x, y] = pt(o.pos);
-        const anchor = o.anchor === "Center" ? "middle" : o.anchor === "Right" ? "end" : "start";
-        const svg = `<text x="${n(x)}" y="${n(y)}" font-size="${n(o.size || 2.5)}" text-anchor="${anchor}" fill="${o.color ? rgb(o.color) : "#000000"}">${escapeXml(text)}</text>`;
-        shapes.push({ id, type: "text", svg });
-        svgParts.push(svg);
+        for (const shape of textShapes(id, o.text ?? "", pt(o.pos), o.size || 2.5, o.angle, o.anchor, o.color)) {
+          shapes.push(shape);
+        }
       } else if ((kind === "Image" || kind === "PartPicture") && o.corners?.length === 4) {
         const xs = o.corners.map((q) => q.x);
         const ys = o.corners.map((q) => q.y);
-        const [x, yTop] = pt({ x: Math.min(...xs), y: Math.max(...ys) });
+        const [x, yTop] = pt({ x: Math.min(...xs), y: down ? Math.min(...ys) : Math.max(...ys) });
         const w = Math.max(...xs) - Math.min(...xs);
         const h = Math.max(...ys) - Math.min(...ys);
         if (!(w > 0 && h > 0))
@@ -715,18 +744,20 @@ var EdzMapper = (() => {
           return;
         const svg = `<image x="${n(x)}" y="${n(yTop)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="xMidYMid" xlink:href="${href}"/>`;
         shapes.push({ id, type: "picture", svg, position: [x, yTop], size: [w, h], uuid: href });
-        svgParts.push(svg);
       }
+      if (shapes.length > before)
+        renderedPrimCount++;
     });
     if (!shapes.length)
       return null;
-    const pins = (symbol.pins ?? []).filter((p) => !p.internal).map((p) => {
+    const pins = (symbol.pins ?? []).filter((p) => !p.internal && !p.unnamed).map((p) => {
       const [x, y] = pt(p.pos);
-      return { label: p.label ?? "", x, y, internal: !!p.internal };
+      return { label: p.label ?? "", description: p.description, x, y, internal: !!p.internal };
     });
     return {
       shapes,
-      svg: `<g group-type="graph">${svgParts.join("")}</g>`,
+      renderedPrimCount,
+      svg: shapesToSvgGroup(shapes),
       width: bw,
       height: bh,
       originShift: [shiftX, shiftY],
@@ -743,6 +774,314 @@ var EdzMapper = (() => {
   function shapesToSvgGroup(shapes) {
     const geo = shapes.filter((s) => s.type !== "pin" && s.type !== "dynamicText").map((s) => s.svg);
     return `<g group-type="graph">${geo.join("")}</g>`;
+  }
+
+  // packages/ads-mapper/dist/device-points.js
+  function leaf(featureId, path, name) {
+    return {
+      featureId,
+      featureDefinition: name,
+      featurePath: ["\u7535\u6C14\u5DE5\u7A0B", ...path, name],
+      leaf: true,
+      symbolName: "",
+      symbolLibraryName: "",
+      symbolId: 0
+    };
+  }
+  var device = ["\u7535\u6C14\u5DE5\u7A0B\u7684\u7279\u6B8A\u529F\u80FD", "\u8BBE\u5907\u8FDE\u63A5\u70B9", "\u8BBE\u5907\u8FDE\u63A5\u70B9"];
+  var devices = /* @__PURE__ */ new Map([
+    ["1", leaf(4134, device, "\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4")],
+    ["2", leaf(3772, device, "PE \u8BBE\u5907\u8FDE\u63A5\u70B9")],
+    ["3", leaf(3771, device, "N \u8BBE\u5907\u8FDE\u63A5\u70B9")]
+  ]);
+  var plc = ["PLC/\u603B\u7EBF", "PLC\u8FDE\u63A5\u70B9"];
+  var io = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0CI/O\uFF0C1\u8FDE\u63A5"];
+  var card = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u5361\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
+  var supply = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
+  var regular = leaf(3488, io, "PLC \u8FDE\u63A5\u70B9, \u5E38\u89C4");
+  var plcTargets = /* @__PURE__ */ new Map([
+    ["1/1", regular],
+    ["1/2", leaf(3487, io, "PLC \u8FDE\u63A5\u70B9, \u6570\u5B57\u8F93\u5165")],
+    ["1/3", leaf(3489, io, "PLC \u8FDE\u63A5\u70B9, \u6570\u5B57\u8F93\u51FA")],
+    ["1/4", leaf(3490, io, "PLC \u8FDE\u63A5\u70B9, \u6A21\u62DF\u8F93\u5165")],
+    ["1/5", leaf(3491, io, "PLC \u8FDE\u63A5\u70B9, \u6A21\u62DF\u8F93\u51FA")],
+    ["1/6", leaf(3935, io, "PLC \u8FDE\u63A5\u70B9, \u591A\u529F\u80FD")],
+    ["2/4", leaf(3492, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(\u672A\u5B9A\u4E49)")],
+    ["2/5", leaf(3940, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(L)")],
+    ["2/6", leaf(3941, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(M)")],
+    ["3/5", leaf(3952, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(L)")],
+    ["3/6", leaf(3953, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(M)")],
+    ["4/1", leaf(3496, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"], "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4")],
+    ["99/0", regular]
+  ]);
+  var no = ["\u7EBF\u5708\uFF0C\u89E6\u70B9\u548C\u4FDD\u62A4\u7535\u8DEF", "\u5E38\u5F00\u89E6\u70B9", "\u5E38\u5F00\u89E6\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"];
+  var nc = ["\u7EBF\u5708\uFF0C\u89E6\u70B9\u548C\u4FDD\u62A4\u7535\u8DEF", "\u5E38\u95ED\u89E6\u70B9", "\u5E38\u95ED\u89E6\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"];
+  var specialNo = leaf(3534, no, "\u5E38\u5F00\u89E6\u70B9,\u5E38\u89C4");
+  var specialNc = leaf(3557, nc, "\u5E38\u95ED\u89E6\u70B9,\u5E38\u89C4");
+  var mainNo = leaf(3437, no, "\u5E38\u5F00\u89E6\u70B9,\u4E3B\u89E6\u70B9");
+  function devicePointName([category, group, id]) {
+    if (category === "1302" && group === "1")
+      return devices.get(id)?.featureDefinition;
+  }
+  function isDevicePoint(name) {
+    return [...devices.values()].some((t) => t.featureDefinition === name);
+  }
+  function isSourcePoint(name) {
+    return [...plcTargets.values(), specialNo, specialNc, mainNo].some((t) => t.featureDefinition === name);
+  }
+  function templateTargets(part) {
+    const matches2 = /* @__PURE__ */ new Map();
+    const source = part.eplan_source;
+    if (!source)
+      return matches2;
+    const scope = source.variant?.function_templates.length ? source.variant : source.part;
+    const physical = new Set(part.connection_points?.map((c) => c.pin));
+    let index = 0;
+    for (const attrs of scope.function_templates) {
+      const get = (key4) => attrs.find(([k]) => k.toLowerCase() === key4)?.[1] ?? "";
+      const raw = get("connectiondesignation");
+      const designation = raw.trim();
+      if (!designation)
+        continue;
+      const f = part.features[index++];
+      if (!f || f.index !== index - 1 || f.feature_type !== "function-template" || !f.pins?.length)
+        continue;
+      const terminal = get("terminalnr").trim();
+      const pin = terminal ? terminal + "." + designation : designation;
+      if (pin.split(/\s+/).join(" ") !== f.pins.join(" "))
+        continue;
+      const category = get("functiondefcategory").trim();
+      const group = get("functiondefgroup").trim();
+      const id = get("functiondefid").trim();
+      const key3 = group + "/" + id;
+      const desc = get("connectiondescription").trim();
+      const description = desc.includes("@") ? f.name : desc;
+      const connection = category === "1302" || category === "300";
+      const match = (target, approximate = false) => matches2.set(f, { target, approximate, connection, description, definition: category + "/" + key3 });
+      if (connection && /^\.+$/.test(designation)) {
+        match(null);
+      } else if (category === "1302" && f.properties.kind === "Generic") {
+        const target = devices.get(id);
+        const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
+        const first = slots[0];
+        if (!target || !first || id === "2" && first.toUpperCase() !== "PE" || id === "3" && first.toUpperCase() !== "N") {
+          match(null);
+          continue;
+        }
+        if (group === "1" && slots.length === 1 && !/\s/.test(pin)) {
+          match(target);
+        } else if (group === "2" && !terminal && (slots.length === 2 && (!slots[1] || slots[1] === first) || slots.length === 1 && physical.has(first))) {
+          match(target, true);
+        } else
+          match(null);
+      } else if (category === "300" && !/[\s¶]/.test(pin)) {
+        const target = plcTargets.get(key3);
+        if (!target)
+          continue;
+        const power = group === "2" || group === "3";
+        const concordant = id === "5" ? /^\d*L\+?$/i.test(description) : /^\d*M$/i.test(description);
+        if (power && (id === "4" || !concordant)) {
+          match(group === "2" ? plcTargets.get("2/4") : regular, true);
+        } else
+          match(target, group === "99" || group === "4");
+      } else if (key3 === "1/6" && (category === "201" || category === "202")) {
+        const [a, b] = f.pins;
+        const valid = f.pins.length === 2 && (category === "201" ? /^\d+7$/ : /^\d+5$/).test(a) && String(Number(a) + 1) === b;
+        match(valid ? category === "201" ? specialNo : specialNc : null, true);
+      } else if (!category && /^(1¶2|3¶4|5¶6)$/.test(pin) && /\bcontactor\b/i.test(part.name ?? "")) {
+        match(mainNo, true);
+      }
+    }
+    return matches2;
+  }
+
+  // packages/ads-mapper/dist/ema-window.js
+  function devicePins(v) {
+    const records = v.ema_functions;
+    const pins = v.symbol?.pins;
+    if (!records || !pins?.length || records.length !== pins.length + 1 || !records.every((r) => r.special && r.object) || new Set(records.map((r) => r.object)).size !== records.length)
+      return null;
+    const boxes = records.filter((r) => r.master === "0" && !r.designation && r.definition.join("/") === "1303/1/1");
+    if (boxes.length !== 1)
+      return null;
+    const points = records.filter((r) => r !== boxes[0]);
+    const anchors = new Map(v.library_anchors?.filter((a) => a.applied && a.name === "DCPM").map((a) => [a.source.object, a]));
+    return points.every((r, i) => {
+      const p = pins[i];
+      const label = r.plug ? r.plug + "." + r.designation : r.designation;
+      if (!devicePointName(r.definition) || p.internal || p.unnamed || !r.designation || r.designation.includes(";") || p.label !== label)
+        return false;
+      if (r.master === "17")
+        return true;
+      const anchor = anchors.get(r.object);
+      if (r.master !== "391" || !anchor || anchor.slots.length !== 1 || anchor.source.master !== "SPECIAL/391/" + r.orientation || anchor.source.record !== "O17" || anchor.source.plug !== r.plug || anchor.source.designations.length !== 1 || anchor.source.designations[0] !== r.designation || p.source_object !== r.object || p.source_slot !== 1)
+        return false;
+      const [dx, dy, dir] = anchor.slots[0];
+      return dx === 0 && (dir === 1 && dy === 4 && r.orientation === "0" || dir === 4 && dy === -4 && r.orientation === "2") && p.pos.x === anchor.source.placement.x && p.pos.y === anchor.source.placement.y - dy;
+    }) ? points : null;
+  }
+  function contactGraphics(prims, anchors) {
+    const rings = /* @__PURE__ */ new Set(), stems = /* @__PURE__ */ new Set(), remove = /* @__PURE__ */ new Set();
+    prims.forEach((prim, i) => {
+      const { Circle: c, Path: path } = prim;
+      if (c?.color?.join() === "255,0,255" && c.r === 1) {
+        for (const dir of [1, -1]) {
+          const key3 = [c.c.x, c.c.y - dir * 4].join();
+          if (anchors.get(key3) === dir) {
+            rings.add(key3);
+            remove.add(i);
+          }
+        }
+      }
+      if (path?.color?.join() === "255,0,255" && path.pts.length === 2) {
+        const [a, b] = path.pts;
+        const key3 = [b.x, b.y].join();
+        if (a.x === b.x && anchors.get(key3) === (a.y - b.y) / 3) {
+          stems.add(key3);
+          remove.add(i);
+        }
+      }
+    });
+    return rings.size === anchors.size && stems.size === anchors.size && remove.size === 2 * anchors.size ? remove : null;
+  }
+  function matchingRows(records, rows) {
+    return records.every((r) => r.master === "391") ? rows.filter((row2) => isDevicePoint(row2.featureDefinition)) : rows;
+  }
+  function splitLabels(v, records, rows) {
+    if (v.variant_id !== 0 || new Set(records.map((r) => r.designation)).size === records.length || !records.every((r, i) => r.master === "391" && !r.plug && /^X\d+$/i.test(r.designation) && /^[\w+-]+$/.test(r.description) && v.symbol.pins[i].description === r.description))
+      return;
+    const targets = matchingRows(records, rows);
+    const byName = new Map(targets.map((row2) => [row2.linkPointIndex, row2.featureDefinition]));
+    const labels = records.map((r) => r.designation + "." + r.description);
+    if (targets.length !== labels.length || byName.size !== labels.length || new Set(labels).size !== labels.length || !labels.every((l) => byName.has(l)))
+      return;
+    const conflicts = labels.map((l, i) => byName.get(l) !== devicePointName(records[i].definition));
+    if (conflicts.some((conflict, i) => conflict && !(records[i].description === "GND" && records[i].definition.join("/") === "1302/1/2" && byName.get(labels[i]) === devicePointName(["1302", "1", "1"]))))
+      return;
+    return { labels, conflicts };
+  }
+  function pointId(variant, pin) {
+    return String.fromCharCode(65 + variant) + "p" + pin;
+  }
+  function windowPinLinks(part, rows) {
+    const primary = part.variants.find((v) => v.function_type === 1 && v.variant_id === 0);
+    const rowKey = (label, leaf2) => JSON.stringify([label, leaf2]);
+    const byRow = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      const key3 = rowKey(row2.linkPointIndex, row2.featureDefinition);
+      const ids = byRow.get(key3) ?? [];
+      ids.push(row2.id);
+      byRow.set(key3, ids);
+    }
+    const full = devicePins(primary);
+    const pointKey = (label, r) => JSON.stringify([label, r.definition, r.master, r.orientation, r.plug, r.designation]);
+    const indices = /* @__PURE__ */ new Map();
+    for (const [i, r] of full.entries()) {
+      const key3 = pointKey(primary.symbol.pins[i].label, r);
+      indices.set(key3, indices.has(key3) ? void 0 : i);
+    }
+    return (v) => {
+      if (v.function_type !== 1)
+        return void 0;
+      const points = devicePins(v);
+      const split = splitLabels(v, points, rows);
+      return points.map((r, pin) => {
+        const label = split?.labels[pin] ?? v.symbol.pins[pin].label;
+        const ids = byRow.get(rowKey(label, devicePointName(r.definition))) ?? [];
+        const i = v === primary ? pin : indices.get(pointKey(label, r));
+        const conflict = i !== void 0 && r.description && full[i].description && r.description !== full[i].description;
+        return {
+          ...split && { qualifiedLabel: label, definitionConflict: split.conflicts[pin] },
+          graphId: pointId(v.variant_id, pin),
+          pin,
+          primaryPin: conflict ? void 0 : i,
+          featureRowId: ids.length === 1 ? ids[0] : void 0,
+          matchingRowCount: ids.length
+        };
+      });
+    };
+  }
+  function windowVariant(v, rows, standalone) {
+    const records = devicePins(v);
+    if (!records)
+      return null;
+    rows = matchingRows(records, rows);
+    const split = splitLabels(v, records, rows);
+    const measured = records.every((r) => r.master === "391");
+    if (!Number.isInteger(v.variant_id) || v.variant_id < 0 || v.variant_id > 25 || !standalone && v.variant_id === 0 && records.length !== rows.length)
+      return null;
+    const name = String.fromCharCode(65 + v.variant_id);
+    const available = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      const key3 = JSON.stringify([row2.linkPointIndex, row2.featureDefinition]);
+      available.set(key3, (available.get(key3) ?? 0) + 1);
+    }
+    const anchors = /* @__PURE__ */ new Map();
+    for (const [i, point] of records.entries()) {
+      const { pos } = v.symbol.pins[i];
+      anchors.set([pos.x, pos.y].join(), point.orientation === "0" ? 1 : -1);
+    }
+    if (anchors.size !== records.length || v.unresolved?.length)
+      return null;
+    const remove = measured ? /* @__PURE__ */ new Set() : contactGraphics(v.symbol.prims, anchors);
+    if (!remove)
+      return null;
+    const prims = v.symbol.prims.filter((_, i) => !remove.has(i));
+    const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix: name + "g" });
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((s) => s.type === "picture") || !prims.some((p) => "Poly" in p && p.Poly.closed))
+      return null;
+    const graphs = [];
+    for (const [i, point] of records.entries()) {
+      const { x, y } = geo.pins[i];
+      const label = split?.labels[i] ?? geo.pins[i].label;
+      const featureDefinition = split?.conflicts[i] ? void 0 : devicePointName(point.definition);
+      const key3 = JSON.stringify([label, featureDefinition]);
+      const count = available.get(key3);
+      if (!Number.isFinite(x) || x < 0 || x > geo.width)
+        return null;
+      if (!standalone && !split?.conflicts[i]) {
+        if (!count)
+          return null;
+        available.set(key3, count - 1);
+      }
+      const top = point.orientation === "0" && (measured || y === 0);
+      if (!top && !(point.orientation === "2" && (measured || y === geo.height)))
+        return null;
+      const variant = top ? "A" : "C";
+      const symbolInfo = { symbolLibraryName: "SPECIAL", symbolName: "DCP", variantName: variant, variant };
+      graphs.push({
+        id: pointId(v.variant_id, i),
+        type: "symbol",
+        position: [x, y],
+        rotation: 0,
+        symbolInfo,
+        fields: { featureDefinition, mainFunction: false },
+        attributeRecord: { 3003: label, ...!split && point.description && { 3004: point.description } }
+      });
+      graphs.push({
+        id: name + "t" + i,
+        type: "text",
+        svg: `<text x="${x}" y="${y + (top ? -1 : 2.5)}" font-size="1.6" text-anchor="middle" fill="#000000">${escapeXml(label)}</text>`
+      });
+    }
+    const content = { graphs: [...geo.shapes, ...graphs], wires: [], linkInfos: [], defs: [] };
+    return { name, type: name, representationType: "Multi-line", content: JSON.stringify(content) };
+  }
+  function windowVariants(part, rows, standalone = false) {
+    const variants = (part.variants ?? []).filter((v) => v.function_type === 1).sort((a, b) => a.variant_id - b.variant_id);
+    const path = variants[0]?.macro_source?.path;
+    if (!path?.toLowerCase().endsWith(".ema") || variants[0].variant_id !== 0 || rows.length !== part.features.filter((f) => f.feature_type === "function-template").length || new Set(variants.map((v) => v.variant_id)).size !== variants.length)
+      return null;
+    const result = [];
+    for (const v of variants) {
+      if (v.macro_source?.path !== path)
+        return null;
+      const variant = windowVariant(v, rows, standalone);
+      if (!variant)
+        return null;
+      result.push(variant);
+    }
+    return result;
   }
 
   // packages/ads-mapper/dist/product-shapes.js
@@ -805,6 +1144,24 @@ var EdzMapper = (() => {
       hideType,
       macroInfo: {},
       transform: { ...IDENTITY_TRANSFORM_PX }
+    };
+  }
+  function textTransform(rotate, [x, y]) {
+    if (!rotate)
+      return { ...IDENTITY_TRANSFORM_PX };
+    const radians = rotate * Math.PI / 180;
+    const c = Number(Math.cos(radians).toFixed(12)), s = Number(Math.sin(radians).toFixed(12));
+    return {
+      ...IDENTITY_TRANSFORM_PX,
+      rotate,
+      originX: x,
+      originY: y,
+      a: c,
+      b: s,
+      c: -s,
+      d: c,
+      e: x - c * x + s * y,
+      f: y - s * x - c * y
     };
   }
   function textAlignH(anchor) {
@@ -871,32 +1228,34 @@ var EdzMapper = (() => {
           break;
         }
         case "text": {
-          const text = (p.text ?? "").trim();
-          if (!text)
-            break;
-          const fontPx = Number(((p.size || 2.5) * EA_FONT_MM_TO_PX).toFixed(6));
+          const size = p.size || 2.5;
+          const fontPx = Number((size * EA_FONT_MM_TO_PX).toFixed(6));
           const color = p.color ? rgb2(p.color) : "#000000";
-          out.push({
-            ...base(id, "text", HIDE_LAYER),
-            text,
-            position: [px(p.pos[0]), px(p.pos[1])],
-            isDxfText: true,
-            autoWrap: false,
-            attrs: {
-              fontFamily: EA_TEXT_FONT_FAMILY,
-              fontSize: `${fontPx}px`,
-              lineHeight: "1",
-              color,
-              fontWeight: "normal",
-              fontStyle: "normal",
-              textDecoration: "none",
-              textAlign: textAlignH(p.anchor),
-              anchor: "flex-end"
-            },
-            wrapperAttrs: { ...TEXT_WRAPPER_ATTRS },
-            borderAttrs: { stroke: "none", fill: "none" },
-            dxfTextAlign: { h: textAlignH(p.anchor), v: "flex-end" }
-          });
+          for (const line of textLines(id, p.text ?? "", p.pos, size, p.angle)) {
+            const position = [px(line.x), px(line.y)];
+            out.push({
+              ...base(line.id, "text", HIDE_LAYER),
+              text: line.text,
+              position,
+              transform: textTransform(line.rotation, position),
+              isDxfText: true,
+              autoWrap: false,
+              attrs: {
+                fontFamily: EA_TEXT_FONT_FAMILY,
+                fontSize: `${fontPx}px`,
+                lineHeight: "1",
+                color,
+                fontWeight: "normal",
+                fontStyle: "normal",
+                textDecoration: "none",
+                textAlign: textAlignH(p.anchor),
+                anchor: "flex-end"
+              },
+              wrapperAttrs: { ...TEXT_WRAPPER_ATTRS },
+              borderAttrs: { stroke: "none", fill: "none" },
+              dxfTextAlign: { h: textAlignH(p.anchor), v: "flex-end" }
+            });
+          }
           break;
         }
       }
@@ -908,7 +1267,9 @@ var EdzMapper = (() => {
     const parts = [];
     for (const s of shapes) {
       const a = s.attrs ?? {};
-      const paint2 = ` stroke="${a.stroke ?? "#0000ff"}" stroke-width="${mm(Number(a["stroke-width"] ?? EA_MM_TO_PX * 0.25))}" stroke-dasharray="${a["stroke-dasharray"] ?? "none"}" stroke-linecap="${a["stroke-linecap"] ?? "round"}" fill="${a.fill ?? "none"}"`;
+      const dash = String(a["stroke-dasharray"] ?? "none");
+      const dashMm = dash === "none" ? dash : dash.split(",").map((n2) => mm(Number(n2))).join(",");
+      const paint2 = ` stroke="${a.stroke ?? "#0000ff"}" stroke-width="${mm(Number(a["stroke-width"] ?? EA_MM_TO_PX * 0.25))}" stroke-dasharray="${dashMm}" stroke-linecap="${a["stroke-linecap"] ?? "round"}" fill="${a.fill ?? "none"}"`;
       switch (s.type) {
         case "line": {
           const [x1, y1] = s.startPoint ?? [0, 0];
@@ -935,12 +1296,13 @@ var EdzMapper = (() => {
         }
         case "text": {
           const [x, y] = s.position ?? [0, 0];
+          const transform = rotationAttribute(s.transform.rotate, mm(x), mm(y));
           const ta = s.attrs ?? {};
           const fontPx = Number.parseFloat(String(ta.fontSize ?? "18.75px")) || 18.75;
           const fontMm = Number((fontPx / EA_FONT_MM_TO_PX).toFixed(6));
           const h = String(ta.textAlign ?? "left");
           const anchor = h === "center" ? "middle" : h === "right" ? "end" : "start";
-          parts.push(`<text x="${mm(x)}" y="${mm(y)}" font-size="${fontMm}" text-anchor="${anchor}" fill="${ta.color ?? "#000000"}">${escapeText(s.text ?? "")}</text>`);
+          parts.push(`<text x="${mm(x)}" y="${mm(y)}" font-size="${fontMm}" text-anchor="${anchor}"${transform} fill="${ta.color ?? "#000000"}">${escapeText(s.text ?? "")}</text>`);
           break;
         }
       }
@@ -1025,19 +1387,21 @@ var EdzMapper = (() => {
     const dx = center[0] - geo.width / 2;
     const dy = center[1] - geo.height / 2;
     const shapes = geo.shapes.map((s) => shiftShape(s, dx, dy));
+    const records = devicePins(v);
     const pins = geo.pins.map((p, i) => ({
       id: `${idPrefix}p${i + 1}`,
       pinId: i + 1,
       x: p.x + dx,
       y: p.y + dy,
       index: p.label || String(i + 1),
-      desc: p.label || `\u8FDE\u63A5\u70B9\u63CF\u8FF0[${i + 1}]`
+      desc: records?.[i].description || p.description || p.label || `\u8FDE\u63A5\u70B9\u63CF\u8FF0[${i + 1}]`
     }));
     const pinShapes = pins.map((p) => pinShape(p.id, p.pinId, p.x, p.y, p.index, p.desc));
     const allShapes = [...shapes, ...pinShapes];
     const content = {
       offset: [-geo.width / 2, -geo.height / 2],
-      symbol: shiftSvgGroup(shapesToSvgGroup(shapes), dx, dy),
+      // shapes 已在画布内居中，预览与编辑坐标必须完全一致。
+      symbol: shapesToSvgGroup(shapes),
       pins: pins.map((p) => contentPin(p.pinId, p.x, p.y, p.index, p.desc, center)),
       pinTexts: pinTexts(pins, center),
       markLetter: symbol.letter || void 0,
@@ -1054,7 +1418,8 @@ var EdzMapper = (() => {
       },
       width: geo.width,
       height: geo.height,
-      pinCount: pins.length
+      pinCount: pins.length,
+      renderedPrimCount: geo.renderedPrimCount
     };
   }
   function shiftShape(s, dx, dy) {
@@ -1074,6 +1439,7 @@ var EdzMapper = (() => {
       out = shiftAttrOn(out, k, dx);
     for (const k of ["y", "y1", "y2", "cy"])
       out = shiftAttrOn(out, k, dy);
+    out = out.replace(/transform="rotate\(([-\d.e+]+) ([-\d.e+]+) ([-\d.e+]+)\)"/g, (_m, angle, x, y) => `transform="rotate(${angle} ${round(Number(x) + dx)} ${round(Number(y) + dy)})"`);
     out = out.replace(/points="([^"]*)"/g, (_m, pts) => {
       const shifted = pts.trim().split(/\s+/).map((pair) => {
         const [x, y] = pair.split(",").map(Number);
@@ -1086,12 +1452,7 @@ var EdzMapper = (() => {
     return out;
   }
   function shiftAttrOn(svg, name, d) {
-    return svg.replace(new RegExp(`(\\s)${name}="([-\\d.]+)"`, "g"), (_m, sp, v) => `${sp}${name}="${round(Number(v) + d)}"`);
-  }
-  function shiftSvgGroup(group, dx, dy) {
-    if (dx === 0 && dy === 0)
-      return group;
-    return `<g transform="translate(${round(dx)},${round(dy)})">${group}</g>`;
+    return svg.replace(new RegExp(`(\\s)${name}="([-\\d.e+]+)"`, "g"), (_m, sp, v) => `${sp}${name}="${round(Number(v) + d)}"`);
   }
   function layoutVariantFromModel(model, name, idPrefix) {
     if (!model?.prims?.length || !(model.width > 0) || !(model.height > 0))
@@ -2956,8 +3317,8 @@ var EdzMapper = (() => {
     const s = String(text ?? "");
     const re = /(\d+)\s*(NO|NC)\b/gi;
     const order = [];
-    let no = 0;
-    let nc = 0;
+    let no2 = 0;
+    let nc2 = 0;
     let m;
     while (m = re.exec(s)) {
       const n2 = Number(m[1]);
@@ -2965,15 +3326,15 @@ var EdzMapper = (() => {
       if (!Number.isFinite(n2) || n2 <= 0)
         continue;
       if (k === "no")
-        no += n2;
+        no2 += n2;
       else
-        nc += n2;
+        nc2 += n2;
       for (let i = 0; i < n2; i++)
         order.push(k);
     }
-    if (!no && !nc)
+    if (!no2 && !nc2)
       return null;
-    return { no, nc, order };
+    return { no: no2, nc: nc2, order };
   }
   function auxPinGroups(decl) {
     const out = [];
@@ -10566,8 +10927,8 @@ var EdzMapper = (() => {
   function macroTargetById(featureId) {
     return BY_ID.get(String(featureId)) ?? null;
   }
-  function tokensOf(row) {
-    const s = row.linkPointIndex;
+  function tokensOf(row2) {
+    const s = row2.linkPointIndex;
     if (!s)
       return [];
     return String(s).split(/[\s¶]+/).map((x) => x.trim()).filter(Boolean);
@@ -10652,8 +11013,22 @@ var EdzMapper = (() => {
         blockers: [{ code: "MACRO_NO_FEATURE_ROWS", message: "\u90E8\u4EF6\u65E0\u529F\u80FD\u884C\uFF0C\u65E0\u6CD5\u4EA7\u5B8F" }]
       };
     }
-    featureRows.forEach((row, i) => {
-      const original = String(row.featureDefinition ?? "").trim();
+    if (featureRows.some((row2) => isDevicePoint(row2.featureDefinition))) {
+      return {
+        eligible: false,
+        rows: [],
+        blockers: [{ code: "MACRO_DEVICE_POINTS", message: "\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\u4EE3\u53F7\uFF0C\u8DF3\u8FC7\u4F1A\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
+      };
+    }
+    if (featureRows.some((row2) => !row2.symbolName && isSourcePoint(row2.featureDefinition))) {
+      return {
+        eligible: false,
+        rows: [],
+        blockers: [{ code: "MACRO_SOURCE_POINTS", message: "\u4FDD\u7559 PLC \u6216\u7279\u6B8A\u89E6\u70B9\u4EE3\u53F7\u53CA\u63CF\u8FF0\uFF0C\u8DF3\u8FC7\u53EF\u80FD\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
+      };
+    }
+    featureRows.forEach((row2, i) => {
+      const original = String(row2.featureDefinition ?? "").trim();
       if (!original) {
         blockers.push({
           code: "MACRO_ROW_NO_DEFINITION",
@@ -10661,7 +11036,7 @@ var EdzMapper = (() => {
         });
         return;
       }
-      const sourcePins = tokensOf(row);
+      const sourcePins = tokensOf(row2);
       const notes = [];
       let target = macroTargetByName(original);
       let refined = false;
@@ -10742,7 +11117,7 @@ var EdzMapper = (() => {
         symbol: choice,
         pins,
         sourcePins,
-        isMain: row.isMainFunction === true || i === 0 && !featureRows.some((r) => r.isMainFunction),
+        isMain: row2.isMainFunction === true || i === 0 && !featureRows.some((r) => r.isMainFunction),
         originalDefinition: refined ? original : target.featureDefinition,
         notes
       });
@@ -10765,90 +11140,1319 @@ var EdzMapper = (() => {
     return POLE_BY_DEFINITION[name] ?? 0;
   }
 
-  // packages/ads-mapper/dist/macro-content.js
-  var MM_TO_PX = 5;
-  var ROW_PITCH_MM = 40;
-  var ORIGIN_MM = [100, 100];
-  var PIN_SEPARATOR = "\xB6";
-  function macroVariant(rows, opts = {}) {
-    if (!rows.length)
-      return null;
-    const prefix = opts.idPrefix ?? "m";
-    const pitch = opts.rowPitchMm ?? ROW_PITCH_MM;
-    const name = opts.variantName ?? "A";
-    const graphs = [];
-    rows.forEach((row, i) => {
-      const x = ORIGIN_MM[0];
-      const y = ORIGIN_MM[1] + i * pitch;
-      const graph = {
-        id: `${prefix}sym${i + 1}`,
-        type: "symbol",
-        // nHe 的 symbol 分支：`o.position=[$p(u),$p(s)]`（$p = ×5）
-        // ⇒ 此处必须写 mm，写 px 会被放大 5 倍。
-        position: [x, y],
-        rotation: 0,
-        symbolInfo: {
-          symbolLibraryName: row.symbol.symbolLibraryName,
-          symbolName: row.symbol.symbolName,
-          // FHe 读 variant ?? variantName，两者都给更稳
-          variant: row.symbol.variant,
-          variantName: row.symbol.variant
-        },
-        fields: {
-          featureDefinition: row.featureDefinition,
-          mainFunction: row.isMain
+  // packages/ads-mapper/dist/ema-connections.js
+  function pinGraph(symbol, matched, topology, routeRows) {
+    const pins = symbol.pins ?? [];
+    const bridges = symbol.bridges ?? [];
+    const isPin = (index) => Number.isInteger(index) && index >= 0 && index < pins.length;
+    const valid = bridges.filter(([a, b]) => isPin(a) && isPin(b) && a !== b);
+    return {
+      pins: pins.map((p, i) => ({
+        label: p.label,
+        pos: p.pos,
+        internal: p.internal,
+        object: p.source_object ?? topology?.ports[i].object ?? matched?.[i].object,
+        slot: p.source_slot ?? topology?.ports[i].slot,
+        direction: topology?.ports[i].direction,
+        featureRowId: routeRows?.get(i),
+        description: p.description,
+        unnamed: p.unnamed
+      })),
+      // Zero-based indices reference this array, including internal pins.
+      bridges: valid,
+      invalidBridgeCount: bridges.length - valid.length
+    };
+  }
+  function groupedPorts(part) {
+    const result = /* @__PURE__ */ new Map();
+    const candidates = /* @__PURE__ */ new Map();
+    const signature = (view, source) => JSON.stringify([view.macro_source?.path, source.designations, source.descriptions]);
+    for (const view of part.variants ?? []) {
+      if (view.function_type !== 1 || !view.macro_source?.path)
+        continue;
+      for (const { applied, source, slots } of view.library_anchors ?? []) {
+        if (!applied || !/^SPECIAL\/(260|264|265)\/6$/.test(source.master) || source.designations.length !== slots.length || !view.ema_functions?.some((r) => r.object === source.object && r.definition.join("/") === "300/4/1"))
+          continue;
+        const key3 = signature(view, source);
+        const list = candidates.get(key3) ?? [];
+        list.push({ object: source.object, variant: view.variant_id, plug: source.plug });
+        candidates.set(key3, list);
+      }
+    }
+    if (!candidates.size)
+      return result;
+    const templates = templateTargets(part);
+    const labels = /* @__PURE__ */ new Map();
+    for (const f of part.features) {
+      if (f.feature_type !== "function-template" || f.pins?.length !== 1)
+        continue;
+      const label = f.pins[0];
+      labels.set(label, !labels.has(label) && templates.get(f)?.definition === "300/4/1");
+    }
+    for (const view of part.variants ?? []) {
+      const expected = view.function_type === 2 ? "SPECIAL/236/2" : view.function_type === 4 ? "SPECIAL/13/7" : null;
+      if (!expected)
+        continue;
+      for (const { source, slots, applied } of view.library_anchors ?? []) {
+        if (applied || source.master !== expected || !source.plug || slots.length !== 1 || source.designations.length < 2 || source.designations.some((n2) => !n2 || /^\.+$/.test(n2)))
+          continue;
+        const matches2 = candidates.get(signature(view, source))?.filter((m) => !m.plug || m.plug === source.plug);
+        const terminals = source.designations.map((n2) => source.plug + "." + n2);
+        if (matches2?.length !== 1 || terminals.some((t) => !labels.get(t)) || new Set(terminals).size !== terminals.length)
+          continue;
+        const links = result.get(view) ?? [];
+        links.push({
+          object: source.object,
+          plug: source.plug,
+          terminals,
+          multilineObject: matches2[0].object,
+          multilineVariant: matches2[0].variant
+        });
+        result.set(view, links);
+      }
+    }
+    return result;
+  }
+  function routeRowLookup(part, rows) {
+    const unique = (map, key3, value) => map.set(key3, map.has(key3) ? void 0 : value);
+    const targets = /* @__PURE__ */ new Map();
+    for (const [feature, match] of templateTargets(part)) {
+      if (!feature.pins?.length || !match.target || !match.definition.startsWith("1302/"))
+        continue;
+      const label = feature.pins.flatMap((p) => p.split("\xB6")).filter(Boolean).join(" ");
+      unique(targets, label, match.definition);
+    }
+    const byLabel = /* @__PURE__ */ new Map();
+    for (const row2 of rows)
+      if (row2.linkPointIndex)
+        unique(byLabel, row2.linkPointIndex, row2);
+    return (view, graph, all = false) => {
+      if (!all && !graph.routes?.length)
+        return;
+      const objects = /* @__PURE__ */ new Map();
+      const matches2 = /* @__PURE__ */ new Map();
+      for (const f of view.ema_functions ?? []) {
+        if (!f.special || f.plug || !f.designation)
+          continue;
+        const slots = f.designation.split(";").map((s) => s.trim());
+        const label = slots[0];
+        if (!label || /^\.+$/.test(label) || slots.some((n2) => n2 && n2 !== label))
+          continue;
+        const [category, group, id] = f.definition;
+        if (category !== "1302" || !(group === "1" && f.master === "17" && slots.length === 1 || group === "2" && f.master === "22" && slots.length <= 2))
+          continue;
+        unique(objects, label, f.object);
+        const index = slots.filter(Boolean).join(" ");
+        const row2 = byLabel.get(index);
+        if (targets.get(index) === f.definition.join("/") && row2?.id != null && row2.featureDefinition === devicePointName([category, "1", id]))
+          matches2.set(f.object, row2.id);
+      }
+      const result = /* @__PURE__ */ new Map();
+      const indices = all ? graph.ports.keys() : graph.routes.flatMap((r) => [r.from, r.to]);
+      for (const i of indices) {
+        const pin = view.symbol.pins[i];
+        const port = graph.ports[i];
+        if (!pin?.label || pin.unnamed || !port || objects.get(pin.label) !== port.object)
+          continue;
+        const id = matches2.get(port.object);
+        if (id != null)
+          result.set(i, id);
+      }
+      return result;
+    };
+  }
+  function emaConnections(part, rows, hasWindow, dual, plc2, ports = groupedPorts(part)) {
+    const linkWindow = hasWindow && !dual && !plc2 ? windowPinLinks(part, rows) : void 0;
+    const linkRoutes = dual || part.variants?.some((v) => v.topology?.routes?.length) ? routeRowLookup(part, rows) : void 0;
+    return (part.variants ?? []).flatMap((v) => {
+      const { symbol, connection_markers: markers, transfers, connections, unresolved } = v;
+      if (!symbol)
+        return [];
+      const devices2 = v.devices?.filter((d) => d.symbol.bridges?.length).map((d) => ({
+        tag: d.tag,
+        position: d.position,
+        ...pinGraph(d.symbol)
+      }));
+      const objects = v.ema_functions;
+      const graph = v.topology?.ports.length === symbol.pins?.length ? v.topology : void 0;
+      if (!(symbol.bridges?.length || devices2?.length || markers?.length || transfers?.length || connections || graph || objects?.length || unresolved?.length || v.library_anchors?.length))
+        return [];
+      const window = plc2?.get(v);
+      const complex = dual?.view === v ? dual : void 0;
+      const plan = window?.plan ?? complex;
+      const rowMap = graph && linkRoutes?.(v, graph, !!complex);
+      const routed = complex ? new Set(graph?.routes?.flatMap((r) => [r.from, r.to])) : void 0;
+      const routeRows = routed && rowMap ? new Map([...rowMap].filter(([pin]) => routed.has(pin))) : rowMap;
+      const windowPins = complex ? complex.links.map((l) => ({
+        ...l,
+        primaryPin: l.pin,
+        featureRowId: rowMap?.get(l.pin),
+        matchingRowCount: rowMap?.has(l.pin) ? 1 : 0
+      })) : window?.links ?? linkWindow?.(v);
+      return [{
+        path: v.macro_source?.path,
+        functionType: v.function_type,
+        variantId: v.variant_id,
+        ...pinGraph(symbol, devicePins(v), graph, routeRows),
+        objects,
+        markers,
+        transfers,
+        connections,
+        unresolved,
+        devices: devices2,
+        libraryAnchors: v.library_anchors,
+        groupedPorts: ports.get(v),
+        windowPins,
+        plcFrames: window?.frames,
+        plcBoxCount: window?.boxCount,
+        plcKind: window?.kind,
+        plcOriginShift: window?.originShift,
+        hiddenPlcPin: window?.hiddenPin,
+        foldedPins: complex?.foldedPins,
+        isolatedBreaks: complex?.isolatedBreaks,
+        nativeJunctions: plan?.nativeJunctions,
+        wireIssues: window?.plan?.issues ?? complex?.wireIssues,
+        nativeWires: plan?.nativeWires,
+        windowOriginShift: complex?.originShift ?? (window?.plan && window.originShift),
+        topology: graph && {
+          junctionLinks: graph.junction_links,
+          transferPins: graph.transfer_pins,
+          candidates: graph.candidates,
+          blocked: graph.blocked,
+          routes: graph.routes,
+          untraced: graph.untraced
+        }
+      }];
+    });
+  }
+  function applyEmaDescriptions(part, rows) {
+    const views = (part.variants ?? []).filter((v) => v.function_type === 1);
+    const full = views.filter((v) => v.variant_id === 0);
+    if (full.length !== 1 || !full[0].macro_source?.path || rows.length !== part.features.filter((f) => f.feature_type === "function-template").length)
+      return 0;
+    const primary = full[0];
+    const points = devicePins(primary);
+    if (!points)
+      return 0;
+    rows = matchingRows(points, rows);
+    if (points.length !== rows.length)
+      return 0;
+    const names2 = /* @__PURE__ */ new Map();
+    const counts = /* @__PURE__ */ new Map();
+    const key3 = (label, definition) => JSON.stringify([label, definition]);
+    for (const [i, point] of points.entries()) {
+      const label = primary.symbol.pins[i].label;
+      const k = key3(label, devicePointName(point.definition));
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+      names2.set(label, names2.has(label) ? "" : point.description);
+    }
+    for (const row2 of rows) {
+      const k = key3(row2.linkPointIndex ?? "", row2.featureDefinition);
+      const count = counts.get(k);
+      if (!count)
+        return 0;
+      counts.set(k, count - 1);
+    }
+    for (const v of views) {
+      if (v === primary)
+        continue;
+      const other = devicePins(v);
+      if (!other || v.macro_source?.path !== primary.macro_source?.path)
+        return 0;
+      for (const [i, point] of other.entries()) {
+        const label = v.symbol.pins[i].label;
+        if (point.description && names2.get(label) !== point.description)
+          names2.delete(label);
+      }
+    }
+    let added = 0;
+    for (const row2 of rows) {
+      const description = names2.get(row2.linkPointIndex ?? "");
+      if (description && !row2.linkPointDesc) {
+        row2.linkPointDesc = description;
+        added++;
+      }
+    }
+    return added;
+  }
+
+  // packages/ads-mapper/dist/ema-components.js
+  var vertical = [[0, 4, 1], [0, -4, 4]];
+  var components = {
+    "IEC_symbol/1/0": { name: "S", definition: "201/1/2", slots: vertical },
+    "IEC_symbol/2/0": { name: "O", definition: "202/1/2", slots: vertical },
+    "IEC_symbol/35/0": { name: "SSD", definition: "600/1/2", slots: vertical },
+    "IEC_symbol/50/0": { name: "F1", definition: "500/1/1", slots: vertical },
+    "IEC_symbol/119/0": { name: "RST2", definition: "1203/1/1", slots: vertical },
+    "IEC_symbol/99/0": { name: "VTHY3", definition: "1204/2/1", slots: [[8, 4, 1], [8, -4, 4], [0, -4, 4]] },
+    "IEC_symbol/1012/0": { name: "W3", definition: "203/1/2", slots: [[0, 4, 1], [4, -4, 4], [8, 4, 1]] },
+    "IEC_symbol/57/0": { name: "G32", definition: "802/99/1", slots: [[0, 8, 1], [0, -8, 4], [8, 8, 1], [16, 8, 1], [16, -8, 4]] },
+    "SPECIAL/236/2": { name: "NWBCP", definition: "300/4/1", slots: [[0, -4, 4]] }
+  };
+  function libraryComponent(v, t, pin, r, anchor) {
+    if (!anchor?.applied || anchor.source.record !== "O17")
+      return;
+    const { source, slots, name } = anchor;
+    const master = [r.special ? "SPECIAL" : "IEC_symbol", r.master, r.orientation].join("/");
+    const rule = components[master];
+    if (!rule || source.master !== master || name !== rule.name || rule.definition !== r.definition.join("/") || source.plug !== r.plug || Boolean(r.plug) !== r.special || source.designations.length !== slots.length || source.designations.join(";") !== r.designation || r.designation.replace(/;/g, "") || r.description.replace(/;/g, "") || JSON.stringify(rule.slots) !== JSON.stringify(slots))
+      return;
+    for (const [j, [x, y, dir]] of slots.entries()) {
+      const p = v.symbol.pins[pin + j], port = t.ports[pin + j];
+      if (!p?.unnamed || p.label || p.source_object !== r.object || p.source_slot !== j + 1 || port.direction !== (dir === 1 ? "Up" : "Down") || p.pos.x !== source.placement.x + x || p.pos.y !== source.placement.y - y)
+        return;
+    }
+    return rule.name === "NWBCP" ? "NWB1CPPOJIC" : rule.name;
+  }
+  function placeholderPlugs(part) {
+    const plugs = /* @__PURE__ */ new Set();
+    for (const [f, m] of templateTargets(part)) {
+      const label = f.pins?.join(" ");
+      if (m.target === null && m.definition === "1302/2/1" && label?.endsWith("..")) {
+        const plug = label.slice(0, -2);
+        if (!plug || plugs.has(plug))
+          return;
+        plugs.add(plug);
+      }
+    }
+    return plugs;
+  }
+
+  // packages/ads-mapper/dist/symbol-rename.js
+  var LIB_SPECIAL = "SPECIAL";
+  var LIB_IEC = "IEC_SYS_Symbol";
+  var UNCONDITIONAL_RENAME = {
+    DCPNG: "DCP",
+    PLCCPOV: "PLCCP"
+  };
+  var VARIANT_ALWAYS_A = /* @__PURE__ */ new Set(["PLCC"]);
+  var VARIANT_COMPRESS_NAMES = /* @__PURE__ */ new Set([
+    "PLCCP",
+    "PLCCP2",
+    "PLCCPOV",
+    "DCP2",
+    "DCP"
+  ]);
+  var VARIANT_COMPRESS = {
+    E: "A",
+    F: "B",
+    G: "C",
+    H: "D"
+  };
+  var BREAK_NEAR_MM = 20;
+  var BREAK_SYMBOLS = /* @__PURE__ */ new Set(["ACBP", "DCBR", "CBRK", "BRK"]);
+  function isBreakByDefinition(def) {
+    return typeof def === "string" && def.includes("\u65AD\u5F00");
+  }
+  function isSpecial(lib) {
+    return String(lib ?? "").trim().toUpperCase() === LIB_SPECIAL;
+  }
+  function isPlcConnectionPoint(row2) {
+    if (VARIANT_COMPRESS_NAMES.has(row2.symbolName.trim().toUpperCase()))
+      return true;
+    const def = String(row2.featureDefinition ?? "");
+    return def.includes("PLC") && def.includes("\u8FDE\u63A5\u70B9");
+  }
+  function normalizeVariant(row2) {
+    const name = row2.symbolName.trim().toUpperCase();
+    const cur = String(row2.variant ?? "").trim().toUpperCase() || "A";
+    if (VARIANT_ALWAYS_A.has(name)) {
+      if (cur === "A")
+        return { variant: "A" };
+      return {
+        variant: "A",
+        decision: {
+          id: row2.id,
+          field: "variant",
+          from: cur,
+          to: "A",
+          reason: `${name} \u7CFB\u7EDF\u53EA\u6709\u53D8\u4F53 A\uFF08\u6307\u5357\u7B2C 80 \u884C\uFF09`
         }
       };
-      if (row.pins?.length) {
-        graph.param = {
-          pins: row.pins.map((index, k) => ({
-            id: k + 1,
-            type: "none",
-            index,
-            desc: "",
-            rotation: 0,
-            direction: k % 2 === 0 ? "up" : "down",
-            offset: [0, k % 2 === 0 ? -25 : 25]
-          }))
-        };
+    }
+    if (isPlcConnectionPoint(row2) && VARIANT_COMPRESS[cur]) {
+      const to = VARIANT_COMPRESS[cur];
+      return {
+        variant: to,
+        decision: {
+          id: row2.id,
+          field: "variant",
+          from: cur,
+          to,
+          reason: "PLC \u8FDE\u63A5\u70B9/DCP2 \u7684 E/F/G/H \u53D8\u91CF\u5199\u6210 A/B/C/D\uFF08\u6307\u5357\u7B2C 81 \u884C\uFF09"
+        }
+      };
+    }
+    return { variant: cur };
+  }
+  function variantSide(variant) {
+    switch (String(variant ?? "").trim().toUpperCase()) {
+      case "A":
+        return "below";
+      case "B":
+        return "right";
+      case "C":
+        return "above";
+      case "D":
+        return "left";
+      default:
+        return null;
+    }
+  }
+  function hasNearbyBreak(dcp2, others) {
+    if (!dcp2.position)
+      return null;
+    const side = variantSide(dcp2.variant);
+    if (!side)
+      return null;
+    let best = null;
+    let bestDist = Infinity;
+    for (const o of others) {
+      if (o.id === dcp2.id)
+        continue;
+      const nm = o.symbolName.trim().toUpperCase();
+      if (!BREAK_SYMBOLS.has(nm) && !isBreakByDefinition(o.featureDefinition))
+        continue;
+      if (!o.position)
+        continue;
+      const dx = o.position[0] - dcp2.position[0];
+      const dy = o.position[1] - dcp2.position[1];
+      const onSide = side === "below" ? dy > 0 : side === "above" ? dy < 0 : side === "right" ? dx > 0 : dx < 0;
+      if (!onSide)
+        continue;
+      const d = Math.hypot(dx, dy);
+      if (d > BREAK_NEAR_MM)
+        continue;
+      if (d < bestDist) {
+        bestDist = d;
+        best = o;
       }
-      graphs.push(graph);
+    }
+    return best;
+  }
+  function normalizeSymbolRows(rows) {
+    const decisions = [];
+    const stage1 = rows.map((r) => {
+      const { variant, decision } = normalizeVariant(r);
+      if (decision)
+        decisions.push(decision);
+      return { ...r, variant, position: r.position ? [...r.position] : void 0 };
     });
-    for (const [i, sh] of (opts.extraShapes ?? []).entries()) {
-      graphs.push({
-        id: `${prefix}sh${i + 1}`,
-        type: sh.type ?? "line",
-        svg: sh.svg
+    const stage2 = stage1.map((r) => {
+      const nm = r.symbolName.trim().toUpperCase();
+      const to = UNCONDITIONAL_RENAME[nm];
+      if (!to || !isSpecial(r.symbolLibraryName))
+        return r;
+      decisions.push({
+        id: r.id,
+        field: "name",
+        from: r.symbolName,
+        to,
+        reason: `SPECIAL \u5E93 ${nm} \u5728 ADS \u4E0D\u5B58\u5728\uFF0C\u5199\u6210 ${to}\uFF08\u6307\u5357\u7B2C 78\u201379 \u884C\uFF09`
+      });
+      return { ...r, symbolName: to, symbolLibraryName: LIB_SPECIAL };
+    });
+    const out = stage2.map((r) => {
+      if (r.symbolName.trim().toUpperCase() !== "DCP2")
+        return r;
+      const hit = hasNearbyBreak(r, stage2);
+      if (!hit)
+        return r;
+      decisions.push({
+        id: r.id,
+        field: "name",
+        from: r.symbolName,
+        to: "DCP",
+        reason: `\u53D8\u91CF ${r.variant} \u65B9\u5411 ${BREAK_NEAR_MM}mm \u5185\u6709\u65AD\u5F00\u7B26\u53F7 ${hit.symbolName}\uFF08\u6307\u5357\u7B2C 82 \u884C\uFF09`
+      });
+      return { ...r, symbolName: "DCP" };
+    });
+    return { rows: out, decisions };
+  }
+
+  // packages/ads-mapper/dist/ema-wire-models.js
+  var targetIds = {
+    PLCCP: 310,
+    DCP: 160,
+    DCP2: 161,
+    S: 396,
+    O: 419,
+    F1: 367,
+    G32: 1209,
+    W3: 459,
+    VTHY3: 92586,
+    CO: 140,
+    TLRU: 141,
+    TOUR: 212
+  };
+  var directions = { up: "Up", down: "Down", left: "Left", right: "Right" };
+  function readModel(content, variant) {
+    if (typeof content === "string") {
+      try {
+        content = JSON.parse(content);
+      } catch {
+        return;
+      }
+    }
+    const raw = content?.pins;
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 5)
+      return;
+    const pins = [];
+    for (const p of raw) {
+      if (!Number.isSafeInteger(p?.id) || p.id <= 0 || pins.some((q) => q.id === p.id) || !Array.isArray(p.offset) || p.offset.length !== 2 || !p.offset.every(Number.isFinite) || typeof p.direction !== "string" || !Object.hasOwn(directions, p.direction))
+        return;
+      pins.push({
+        id: p.id,
+        dir: directions[p.direction],
+        x: p.offset[0],
+        y: p.offset[1],
+        transfer: p.transfer
       });
     }
-    const content = {
-      graphs,
-      wires: [],
-      linkInfos: [],
-      // CHe 会按解析到的 variantId 重建；这里留空
-      defs: []
+    return { variant, pins };
+  }
+  function wireModels(rows) {
+    const models = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      if (!row2 || typeof row2 !== "object" || !("symbolId" in row2) || !("name" in row2) || typeof row2.symbolId !== "number" || !Object.values(targetIds).includes(row2.symbolId) || typeof row2.name !== "string" || !/^[ABCD]$/.test(row2.name))
+        continue;
+      const key3 = row2.symbolId + row2.name;
+      models.set(key3, !models.has(key3) && "content" in row2 ? readModel(row2.content, row2.name) : void 0);
+    }
+    return models;
+  }
+  function deviceModel(v, links, models, issues) {
+    const { symbolName: name, variant } = links[0];
+    if (!(name in targetIds)) {
+      issues.add(name + " \u6682\u4E0D\u652F\u6301\u63A5\u7EBF");
+      return;
+    }
+    const id = targetIds[name];
+    const key3 = id + variant;
+    const model = models.get(key3);
+    const fail = () => {
+      issues.add(`${name} #${id} ${variant}\uFF08${models.has(key3) ? "\u91CD\u590D\u6216\u5F15\u811A\u5E03\u5C40\u4E0D\u7B26" : "\u7F3A\u5C11\u6A21\u578B"}\uFF09`);
+      return void 0;
     };
+    if (!model || model.pins.length !== links.length)
+      return fail();
+    const source = links.map((l) => ({ link: l, dir: v.topology.ports[l.pin].direction, ...v.symbol.pins[l.pin].pos }));
+    if (name === "PLCCP" || name === "DCP") {
+      const p = model.pins[0];
+      if (links.length !== 1 || p.dir !== source[0].dir || p.x !== 0 || p.y !== 0)
+        return fail();
+      return /* @__PURE__ */ new Map([[links[0].pin, p.id]]);
+    }
+    if (model.pins.length < 2)
+      return fail();
+    const compare = (a, b) => a.dir === b.dir ? a.x - b.x : a.dir === "Up" ? -1 : 1;
+    const target = [...model.pins].sort(compare);
+    source.sort(compare);
+    for (const [i, p] of target.entries()) {
+      if (source[i].dir !== p.dir || target.length === 2 && p.x !== 0)
+        return fail();
+      for (let j = 0; j < i; j++) {
+        if (Math.sign(p.x - target[j].x) !== Math.sign(source[i].x - source[j].x) || Math.sign(p.y - target[j].y) !== Math.sign(source[i].y - source[j].y) || p.dir === target[j].dir && p.x === target[j].x)
+          return fail();
+      }
+    }
+    return new Map(source.map(({ link }, i) => [link.pin, target[i].id]));
+  }
+  var turn = (a, b) => [a, b].sort().join("/");
+  function fitsJunction(pins, links) {
+    const arms = new Set(links.flat());
+    if (pins.length !== arms.size || new Set(pins.map((p) => p.dir)).size !== arms.size || pins.some((p) => !arms.has(p.dir)))
+      return false;
+    for (const { dir, x, y } of pins) {
+      if (dir === "Up" || dir === "Down") {
+        if (x !== 0 || (dir === "Up" ? y > 0 : y < 0))
+          return false;
+      } else if (y !== 0 || (dir === "Left" ? x > 0 : x < 0))
+        return false;
+    }
+    if (pins.length === 2 && pins.every((p) => p.transfer == null))
+      return true;
+    const actual = /* @__PURE__ */ new Set();
+    for (const p of pins) {
+      if (!Array.isArray(p.transfer))
+        return false;
+      for (const id of p.transfer) {
+        if (typeof id !== "number" && typeof id !== "string")
+          return false;
+        const other = pins.find((q) => String(q.id) === String(id));
+        if (!other || other === p)
+          return false;
+        actual.add(turn(p.dir, other.dir));
+      }
+    }
+    return actual.size === links.length && links.every(([a, b]) => actual.has(turn(a, b)));
+  }
+  function junctionModel(name, links, models, issues) {
+    const id = targetIds[name];
+    const variants = [..."ABCD"].map((v) => models.get(id + v)).filter((m) => !!m && fitsJunction(m.pins, links));
+    if (variants.length !== 1) {
+      const reason = variants.length ? "\u591A\u4E2A\u5339\u914D" : [..."ABCD"].some((v) => models.has(id + v)) ? "\u65B9\u5411\u6216\u4F20\u9012\u4E0D\u7B26" : "\u7F3A\u5C11\u6A21\u578B";
+      issues.add(`${name} #${id} ${[...new Set(links.flat())].sort().join("+")}\uFF08${reason}\uFF09`);
+      return;
+    }
+    const { variant, pins } = variants[0];
+    return { variant, pins: new Map(pins.map((p) => [p.dir, p.id])) };
+  }
+
+  // packages/ads-mapper/dist/ema-wires.js
+  var same = (a, b) => "pin" in a ? "pin" in b && a.pin === b.pin : "junction" in b && a.junction === b.junction;
+  function segments(v, t, nodes) {
+    if (!t.routes?.length || t.untraced?.length || nodes.length !== t.junction_links.length)
+      return;
+    const blocked = /* @__PURE__ */ new Set();
+    for (const [a, b, stops] of t.blocked) {
+      if (!stops.length || !("pin" in a) || !("pin" in b) || stops.some((i) => !v.connection_markers?.[i]))
+        return;
+      blocked.add(a.pin);
+      blocked.add(b.pin);
+    }
+    const position = (end) => "pin" in end ? v.symbol.pins[end.pin]?.pos : nodes[end.junction]?.pos;
+    const result = [];
+    const arms = /* @__PURE__ */ new Set();
+    const turns = /* @__PURE__ */ new Set();
+    for (const [a, b] of t.candidates) {
+      const p = position(a), q = position(b);
+      if (!p || !q || ![p.x, p.y, q.x, q.y].every(Number.isFinite) || p.x === q.x === (p.y === q.y))
+        return;
+      if (v.connection_markers?.some(({ position: m }) => m.x >= Math.min(p.x, q.x) && m.x <= Math.max(p.x, q.x) && m.y >= Math.min(p.y, q.y) && m.y <= Math.max(p.y, q.y)))
+        return;
+      const edge = [];
+      for (const end of [a, b]) {
+        const [start, finish] = end === a ? [p, q] : [q, p];
+        const dir = start.x === finish.x ? start.y < finish.y ? "Down" : "Up" : start.x < finish.x ? "Right" : "Left";
+        const arm = "pin" in end ? "p" + end.pin : "j" + end.junction + dir;
+        if (arms.has(arm) || "pin" in end && (blocked.has(end.pin) || t.ports[end.pin]?.direction !== dir))
+          return;
+        arms.add(arm);
+        edge.push({ end, dir });
+      }
+      result.push({ arms: edge, routes: [] });
+    }
+    const paths = /* @__PURE__ */ new Set();
+    for (const [index, { from, to, segments: walk }] of t.routes.entries()) {
+      const pair = from + "/" + to;
+      if (from >= to || !walk.length || paths.has(pair) || t.ports[from]?.object === t.ports[to]?.object)
+        return;
+      paths.add(pair);
+      let current = { pin: from };
+      let incoming;
+      const visited = /* @__PURE__ */ new Set();
+      for (const i of walk) {
+        const segment = result[i];
+        if (!segment || !Number.isSafeInteger(i))
+          return;
+        const [a, b] = segment.arms;
+        const [start, finish] = same(a.end, current) ? [a, b] : [b, a];
+        if (!same(start.end, current))
+          return;
+        if (incoming) {
+          if (!("junction" in current) || visited.has(current.junction))
+            return;
+          const j = current.junction;
+          visited.add(j);
+          const key3 = turn(incoming, start.dir);
+          if (!t.junction_links[j]?.some(([u, w]) => turn(u, w) === key3))
+            return;
+          turns.add(j + key3);
+        }
+        segment.routes.push(index);
+        current = finish.end;
+        incoming = finish.dir;
+      }
+      if (!same(current, { pin: to }))
+        return;
+    }
+    if (result.some((s) => !s.routes.length) || t.junction_links.some((links, i) => links.some(([a, b]) => !turns.has(i + turn(a, b)))))
+      return;
+    return result;
+  }
+  function sourceJunctions(v, t, nodes) {
+    const anchors = (v.library_anchors ?? []).filter((a) => a.source.record === "O42");
+    const at = (p) => [p.x, p.y].join();
+    const byPos = new Map(anchors.map((a) => [at(a.source.placement), a]));
+    if (byPos.size !== anchors.length || byPos.size !== nodes.length || new Set(anchors.map((a) => a.source.object)).size !== anchors.length)
+      return;
+    const result = [];
+    for (const [i, { pos, kind }] of nodes.entries()) {
+      const anchor = byPos.get(at(pos));
+      if (!anchor?.applied || !anchor.source.object)
+        return;
+      byPos.delete(at(pos));
+      const { name, source, slots } = anchor;
+      const links = t.junction_links[i];
+      if (name === "CO") {
+        if (kind !== "Corner" || !/^SPECIAL\/70\/[0-3]$/.test(source.master) || links.length !== 1)
+          return;
+      } else if (name === "TLRU" || name === "TOUR") {
+        if (kind && kind !== "Tee" || source.master !== (name === "TLRU" ? "SPECIAL/64/0" : "SPECIAL/66/0") || links.length !== 2 || !links.every((pair) => pair.includes("Down")))
+          return;
+      } else
+        return;
+      const expected = name === "CO" ? [[2, 4], [2, 1], [8, 1], [8, 4]][Number(source.master.slice(-1))] : name === "TLRU" ? [4, 8, 2] : [4, 1, 2];
+      if (slots.length !== expected.length || slots.some((slot, index) => slot[2] !== expected[index]))
+        return;
+      const directions3 = new Set(links.flat());
+      const code = { Up: 1, Right: 2, Down: 4, Left: 8 };
+      if (directions3.size !== links.length + 1 || slots.length !== directions3.size || ![...directions3].every((d) => slots.some(([x, y, k]) => k === code[d] && y === 0 && x === (name !== "CO" && d === "Right" ? 2 : 0))))
+        return;
+      result.push({ name, object: source.object });
+    }
+    return result;
+  }
+  function planWires(v, t, links, models, [dx, dy]) {
+    const empty = { issues: [], wires: [], graphs: [], nativeJunctions: [], nativeWires: [] };
+    if (!t.candidates.length)
+      return empty;
+    const nodes = v.connections?.junctions ?? [];
+    const edges = segments(v, t, nodes);
+    const anchors = edges && sourceJunctions(v, t, nodes);
+    if (!edges || !anchors)
+      return { ...empty, issues: ["\u8FDE\u63A5\u6BB5\u3001\u65AD\u70B9\u6216\u8F6C\u5411\u5173\u7CFB\u4E0D\u5B8C\u6574"] };
+    const ports = new Map(links.map((l) => [l.pin, l]));
+    const devices2 = /* @__PURE__ */ new Map();
+    for (const link of links) {
+      const group = devices2.get(link.graphId) ?? [];
+      group.push(link);
+      devices2.set(link.graphId, group);
+    }
+    const issues = /* @__PURE__ */ new Set();
+    const active = new Set(edges.flatMap((s) => s.arms.flatMap((a) => "pin" in a.end ? [a.end.pin] : [])));
+    const ids = /* @__PURE__ */ new Map();
+    for (const group of devices2.values()) {
+      if (!group.some((l) => active.has(l.pin)))
+        continue;
+      const pins = deviceModel(v, group, models, issues);
+      if (pins) {
+        for (const [i, id] of pins)
+          if (active.has(i))
+            ids.set(i, id);
+      }
+    }
+    const junctions = anchors.map(({ name }, i) => junctionModel(name, t.junction_links[i], models, issues));
+    if (issues.size)
+      return { ...empty, issues: [...issues] };
+    const plan = { issues: [], wires: [], graphs: [], nativeWires: [], nativeJunctions: [] };
+    for (const [i, { name, object }] of anchors.entries()) {
+      const { variant, pins } = junctions[i];
+      const graphId = "Aj" + i;
+      const { x, y } = nodes[i].pos;
+      const symbolInfo = { symbolLibraryName: "SPECIAL", symbolName: name, variantName: variant, variant };
+      plan.graphs.push({ id: graphId, type: "symbol", position: [x + dx, y + dy], rotation: 0, symbolInfo });
+      plan.nativeJunctions.push({
+        graphId,
+        junction: i,
+        object,
+        symbolName: name,
+        variant,
+        pins: [...pins].map(([direction, adsPinId]) => ({ direction, adsPinId }))
+      });
+    }
+    const resolve = ({ end, dir }) => "pin" in end ? { graphId: ports.get(end.pin)?.graphId, pin: ids.get(end.pin) } : { graphId: "Aj" + end.junction, pin: junctions[end.junction]?.pins.get(dir) };
+    const order = nodes.length ? [...edges.keys()] : t.routes.map((r) => r.segments[0]);
+    for (const [index, segment] of order.entries()) {
+      const { arms: [a, b], routes } = edges[segment];
+      const route = routes[0];
+      const [from, to] = !nodes.length && !same(a.end, { pin: t.routes[route].from }) ? [b, a] : [a, b];
+      const p = resolve(from), q = resolve(to);
+      if (!p.graphId || !q.graphId || !p.pin || !q.pin || p.graphId === q.graphId)
+        return { ...empty, issues: ["\u8FDE\u63A5\u6BB5\u7F3A\u5C11\u72EC\u7ACB\u7684\u56FE\u5143\u6216\u5F15\u811A"] };
+      const wireId = "Aw" + index;
+      plan.wires.push({ id: wireId, fromSymbol: p.graphId, fromPin: p.pin, toSymbol: q.graphId, toPin: q.pin });
+      plan.nativeWires.push({ wireId, route, ...nodes.length && { segment, routes } });
+    }
+    for (const [pin, id] of ids)
+      ports.get(pin).adsPinId = id;
+    return plan;
+  }
+
+  // packages/ads-mapper/dist/ema-dual.js
+  function contactDrawing(prims) {
+    const index = /* @__PURE__ */ new Map();
+    const removed = /* @__PURE__ */ new Set();
+    const magenta = /* @__PURE__ */ new Set();
+    const key3 = (kind, a, b) => [kind, a.x, a.y, b?.x, b?.y].join();
+    prims.forEach((prim, i) => {
+      const p = prim;
+      let k;
+      if ("Circle" in p && p.Circle.color?.join() === "255,0,255" && !p.Circle.fill && p.Circle.r === 1) {
+        magenta.add(i);
+        k = key3("ring", p.Circle.c);
+      } else if ("Path" in p && p.Path.color?.join() === "255,0,255" && p.Path.pts.length === 2 && !p.Path.dashed && !p.Path.closed && !p.Path.fill && p.Path.width === 0.25) {
+        magenta.add(i);
+        k = key3("stem", p.Path.pts[0], p.Path.pts[1]);
+      } else if ("Line" in p && !p.Line.dashed) {
+        k = key3("line", p.Line.a, p.Line.b);
+      } else
+        return;
+      index.set(k, index.has(k) ? null : i);
+    });
     return {
-      name,
-      type: name,
-      representationType: "Multi-line",
-      content: JSON.stringify(content)
+      take(kind, a, b) {
+        const i = index.get(key3(kind, a, b));
+        if (i == null || removed.has(i))
+          return false;
+        removed.add(i);
+        magenta.delete(i);
+        return true;
+      },
+      remaining: () => magenta.size ? [] : prims.filter((p, i) => !removed.has(i) && !("Text" in p && p.Text.text === ""))
     };
   }
-  function estimateMacroSize(rows, rowPitchMm = ROW_PITCH_MM) {
-    const h = Math.max(rowPitchMm, rows.length * rowPitchMm);
-    const w = rowPitchMm;
-    return { widthMm: w, heightMm: h, widthPx: w * MM_TO_PX, heightPx: h * MM_TO_PX };
+  function render(placements, [dx, dy], v) {
+    const graphs = [];
+    const visible = new Set(v.symbol.prims.flatMap((p) => "Text" in p ? [p.Text.text.trim()] : []));
+    for (const { point, pin, name, variant, labels, source } of placements) {
+      const symbolInfo = {
+        symbolLibraryName: source.special ? LIB_SPECIAL : LIB_IEC,
+        symbolName: name,
+        variantName: variant,
+        variant
+      };
+      const featureDefinition = name === "DCP" ? devicePointName(["1302", "1", source.definition[2]]) : void 0;
+      const description = source.description.split(";").slice(0, name === "DCP" ? 1 : void 0);
+      graphs.push({
+        type: "symbol",
+        id: "Ap" + pin,
+        position: [point.x + dx, point.y + dy],
+        rotation: 0,
+        symbolInfo,
+        fields: { mainFunction: false, featureDefinition },
+        ...(labels.length || description.some(Boolean)) && { attributeRecord: {
+          ...labels.length && { 3003: labels.join("\xB6") },
+          ...description.some(Boolean) && { 3004: description.join("\xB6") }
+        } }
+      });
+      const texts = source.plug && !visible.has(source.plug) ? [source.plug] : labels;
+      for (const [j, label] of texts.entries()) {
+        if (!label || j && labels[0] === label)
+          continue;
+        const { x, y } = v.symbol.pins[pin + j].pos;
+        const up = v.topology.ports[pin + j].direction === "Up";
+        graphs.push({
+          id: "At" + (pin + j),
+          type: "text",
+          svg: `<text x="${x + dx}" y="${y + dy + (up ? -1 : 2.5)}" font-size="1.6" text-anchor="middle" fill="#000000">${escapeXml(label)}</text>`
+        });
+      }
+    }
+    return graphs;
   }
-  function attributeTextGraph(id, code, positionMm) {
-    const names = { 22001: "\u90E8\u4EF6\u7F16\u53F7[1]", 22002: "\u578B\u53F7[1]", 22003: "\u8BA2\u8D27\u53F7[1]" };
+  function dualWindow(part, rows, models) {
+    const views = part.variants?.filter((v2) => v2.function_type === 1);
+    if (views?.length !== 1)
+      return;
+    const [v] = views;
+    const { symbol, topology, ema_functions: records, connection_markers: markers = [] } = v;
+    if (v.variant_id !== 0 || !v.macro_source?.path?.toLowerCase().endsWith(".ema") || !symbol?.key?.startsWith("user:ema:") || v.unresolved?.length || v.devices?.length || !topology || topology.ports.length !== symbol.pins.length || !records?.some((r) => r.special && r.master === "22") || new Set(records.map((r) => r.object)).size !== records.length)
+      return;
+    const boxes = records.filter((r) => r.special && r.master === "0" && r.definition.join("/") === "1303/1/1" && !r.designation);
+    if (boxes.length !== 1 || markers.some((m) => m.kind !== "autoconnect break point" || !m.object))
+      return;
+    const plugs = placeholderPlugs(part);
+    if (!plugs || rows.length + plugs.size !== part.features.filter((f) => f.feature_type === "function-template").length || new Set(markers.map((m) => m.object)).size !== markers.length)
+      return;
+    const anchors = (v.library_anchors ?? []).filter((a) => a.source.record === "O17");
+    const library = new Map(anchors.map((a) => [a.source.object, a]));
+    if (library.size !== anchors.length)
+      return;
+    const active = new Set(topology.candidates.flat().flatMap((e) => "pin" in e ? [e.pin] : []));
+    const usedMarkers = /* @__PURE__ */ new Set();
+    const positions = /* @__PURE__ */ new Set();
+    const drawing = contactDrawing(symbol.prims);
+    const placements = [], links = [];
+    const foldedPins = [];
+    let pin = 0;
+    for (const r of records) {
+      if (!r.object || r.description.includes("\xB6"))
+        return;
+      if (r === boxes[0])
+        continue;
+      const variant = r.orientation === "0" ? "A" : r.orientation === "2" ? "C" : null;
+      if (!variant)
+        return;
+      const d = variant === "A" ? 1 : -1;
+      const def = r.definition.join("/");
+      const auxiliary = !r.special || r.master === "236";
+      const anchor = library.get(r.object);
+      const count = auxiliary ? anchor?.slots.length : r.master === "17" ? 1 : 2;
+      const labels = r.designation.split(";");
+      const graphId = "Ap" + pin;
+      const a = symbol.pins[pin]?.pos, b = symbol.pins[pin + 1]?.pos;
+      if (!a || !count || labels.length !== count || r.description.split(";").length > count)
+        return;
+      for (let j = 0; j < count; j++) {
+        const p = symbol.pins[pin + j], port = topology.ports[pin + j];
+        if (!p || p.internal || !port || port.object !== r.object || port.slot !== j + 1 || p.source_object != null && (p.source_object !== r.object || p.source_slot !== j + 1) || !Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y))
+          return;
+        const key3 = [p.pos.x, p.pos.y].join();
+        if (positions.has(key3))
+          return;
+        positions.add(key3);
+      }
+      if (auxiliary) {
+        const name2 = libraryComponent(v, topology, pin, r, anchor);
+        if (!anchor || !name2 || r.special && active.has(pin))
+          return;
+        library.delete(r.object);
+        for (let j = 0; j < count; j++)
+          links.push({ pin: pin + j, graphId, symbolName: name2, variant });
+        placements.push({ pin, point: anchor.source.placement, name: name2, variant, labels: [], source: r });
+        pin += count;
+        continue;
+      }
+      const placeholder = r.plug && r.master === "22" && def === "1302/2/1" && r.designation === ".;" && plugs.delete(r.plug);
+      if (r.plug && !placeholder)
+        return;
+      if (!labels[0] || !placeholder && labels.some((s) => s.trim() !== s || /^\.+$/.test(s) || s.includes("\xB6")) || !devicePointName(["1302", "1", r.definition[2]]) || !(count === 1 ? def.startsWith("1302/1/") : r.master === "22" && def.startsWith("1302/2/")))
+        return;
+      for (let j = 0; j < count; j++) {
+        const p = symbol.pins[pin + j];
+        if (p.unnamed || p.pos.x !== a.x || p.label !== (placeholder ? r.plug + ".." : labels[j] || labels[0]) || topology.ports[pin + j].direction !== ((j ? -d : d) === 1 ? "Up" : "Down"))
+          return;
+      }
+      let point = a;
+      let name = count === 1 ? "DCP" : "DCP2";
+      if (anchor) {
+        const { source, slots } = anchor;
+        const expected = d > 0 ? [[0, 3, 1], [0, -1, 4]] : [[0, -4, 4], [0, 1, 1]];
+        if (!anchor.applied || anchor.name !== name || count !== 2 || source.plug || source.designations.length !== count || source.master !== "SPECIAL/22/" + r.orientation || source.designations.join(";") !== r.designation || JSON.stringify(slots) !== JSON.stringify(expected) || source.placement.x !== a.x || source.placement.y - slots[0][1] !== a.y || source.placement.y - slots[1][1] !== b.y || !drawing.take("line", a, b))
+          return;
+        library.delete(r.object);
+        point = source.placement;
+      } else {
+        const at = (mm) => ({ x: a.x, y: a.y + mm * d });
+        if (!drawing.take("ring", at(4)) || !drawing.take("stem", at(3), a))
+          return;
+        if (count === 2) {
+          if (labels[1] && labels[1] !== labels[0] || b.y !== at(6).y || !drawing.take("stem", at(5), b))
+            return;
+          point = at(4);
+        }
+      }
+      if (name === "DCP2") {
+        const hits = markers.filter((m) => m.position.x === b.x && d * (m.position.y - b.y) >= 0 && d * (m.position.y - point.y) <= BREAK_NEAR_MM);
+        if (hits.length) {
+          if (hits.length !== 1 || active.has(pin + 1) || usedMarkers.has(hits[0].object) || labels[1] && labels[1] !== labels[0])
+            return;
+          usedMarkers.add(hits[0].object);
+          foldedPins.push({ pin: pin + 1, marker: hits[0].object, graphId });
+          name = "DCP";
+          point = a;
+        }
+      }
+      const visible = name === "DCP" ? 1 : 2;
+      for (let j = 0; j < visible; j++)
+        links.push({ pin: pin + j, graphId, symbolName: name, variant });
+      placements.push({ pin, point, name, variant, labels: placeholder ? [] : labels.slice(0, visible), source: r });
+      pin += count;
+    }
+    if (library.size || plugs.size || pin !== symbol.pins.length)
+      return;
+    const isolatedBreaks = [];
+    const stopped = /* @__PURE__ */ new Set();
+    for (const m of markers) {
+      if (usedMarkers.has(m.object))
+        continue;
+      const hits = links.filter((l) => {
+        const p = symbol.pins[l.pin];
+        const delta = (m.position.y - p.pos.y) * (topology.ports[l.pin].direction === "Up" ? -1 : 1);
+        return p.unnamed && l.symbolName !== "NWB1CPPOJIC" && m.position.x === p.pos.x && delta >= 0 && delta <= 2;
+      });
+      if (hits.length !== 1 || active.has(hits[0].pin) || stopped.has(hits[0].pin))
+        return;
+      stopped.add(hits[0].pin);
+      isolatedBreaks.push({ pin: hits[0].pin, marker: m.object, graphId: "Ab" + isolatedBreaks.length });
+    }
+    const prims = drawing.remaining();
+    if (!prims.some((p) => "Poly" in p && p.Poly.closed))
+      return;
+    const geo = symbolToEaShapes({ ...symbol, prims }, { prefix: "Ag" });
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((s) => s.type === "picture"))
+      return;
+    const graphs = [...geo.shapes, ...render(placements, geo.originShift, v)];
+    for (const { graphId, marker } of isolatedBreaks) {
+      const { x, y } = markers.find((m) => m.object === marker).position;
+      const symbolInfo = { symbolLibraryName: LIB_SPECIAL, symbolName: "ACBP", variant: "A", variantName: "A" };
+      graphs.push({
+        type: "symbol",
+        id: graphId,
+        symbolInfo,
+        rotation: 0,
+        position: [x + geo.originShift[0], y + geo.originShift[1]]
+      });
+    }
+    const plan = planWires(v, topology, links, models, geo.originShift);
+    graphs.push(...plan.graphs);
     return {
-      id,
-      type: "dynamicText",
-      text: names[code],
-      position: positionMm,
-      binding: { code, name: names[code] }
+      view: v,
+      links,
+      foldedPins,
+      isolatedBreaks,
+      originShift: geo.originShift,
+      nativeWires: plan.nativeWires,
+      nativeJunctions: plan.nativeJunctions,
+      wireIssues: plan.issues,
+      variant: {
+        name: "A",
+        type: "A",
+        representationType: "Multi-line",
+        content: JSON.stringify({ graphs, wires: plan.wires, linkInfos: [], defs: [] })
+      }
     };
+  }
+
+  // packages/ads-mapper/dist/ema-plc-attribute.js
+  function row(v) {
+    return v != null && typeof v === "object" && !Array.isArray(v) ? v : void 0;
+  }
+  var normalize = (s) => typeof s === "string" ? s.replace(/\s+/g, "").toLowerCase() : "";
+  var names = /* @__PURE__ */ new Set(["plc\u5730\u5740", "plc\u8FDE\u63A5\u70B9\u5730\u5740", "plcaddress", "plcconnectionpointaddress"]);
+  var hosts = /* @__PURE__ */ new Set(["\u8BBE\u5907", "\u529F\u80FD", "device", "function"]);
+  var otherProperties = /* @__PURE__ */ new Set([
+    3e3,
+    3001,
+    3002,
+    3003,
+    3004,
+    3005,
+    3007,
+    3008,
+    3009,
+    3093,
+    3101,
+    3102,
+    3103,
+    3116,
+    3201,
+    3202,
+    3203,
+    3205,
+    3206,
+    3301,
+    3316,
+    4e3,
+    4001,
+    20400,
+    22001,
+    22002,
+    22003
+  ]);
+  function validPlcCode(code) {
+    return Number.isSafeInteger(code) && code > 0 && !otherProperties.has(code) && (code < 4501 || code > 4514);
+  }
+  function attribute(r, binding) {
+    const host = binding ? "\u8BBE\u5907" : r.sourceObjectName;
+    if (typeof host !== "string" || !hosts.has(normalize(host)) || typeof r.name !== "string")
+      return;
+    const name = normalize(r.name);
+    const category = normalize(r.categoryName);
+    if (!names.has(name) && !(["\u5730\u5740", "address"].includes(name) && category === "plc"))
+      return;
+    if ([r.readOnly, r.isReadOnly, r.readonly].some((v) => v === true || v === 1 || v === "1" || v === "true"))
+      return;
+    const code = typeof r.code === "string" && /^[1-9]\d*$/.test(r.code) ? Number(r.code) : r.code;
+    if (typeof code !== "number" || !validPlcCode(code))
+      throw new Error("PLC \u5730\u5740\u5C5E\u6027\u7801\u65E0\u6548\u6216\u4E0E\u5DF2\u6709 ADS \u5C5E\u6027\u51B2\u7A81");
+    return {
+      code,
+      name: r.name,
+      sourceObjectName: host,
+      ...typeof r.categoryName === "string" && { categoryName: r.categoryName }
+    };
+  }
+  function bindings(content) {
+    if (typeof content === "string") {
+      try {
+        content = JSON.parse(content);
+      } catch {
+        return [];
+      }
+    }
+    const groups = row(content)?.attributeTextGroups;
+    if (!Array.isArray(groups))
+      return [];
+    const result = [];
+    for (const group of groups) {
+      const texts = row(group)?.texts;
+      if (!Array.isArray(texts))
+        continue;
+      for (const value of texts) {
+        const text = row(value);
+        if (text)
+          result.push(text);
+      }
+    }
+    return result;
+  }
+  function resolvePlcAttribute(input, models = []) {
+    const matches2 = /* @__PURE__ */ new Map();
+    const add = (r, binding = false) => {
+      const a = attribute(r, binding);
+      if (a)
+        matches2.set(a.code, a);
+    };
+    const fromModel = (r) => {
+      if (r.symbolId !== 310 || !/^[ABCD]$/.test(String(r.name)))
+        return;
+      for (const b of bindings(r.content))
+        add(b, true);
+    };
+    if (input != null) {
+      const envelope = row(input);
+      const rows = Array.isArray(input) ? input : envelope?.code === 200 ? envelope.data : null;
+      if (!Array.isArray(rows))
+        throw new Error("\u8BF7\u9009\u62E9 Eleace \u5C5E\u6027\u5B57\u5178\u6216 PLCCP \u53D8\u4F53 JSON \u6570\u7EC4");
+      for (const value of rows) {
+        const r = row(value);
+        if (!r)
+          continue;
+        if (r.symbolId != null)
+          fromModel(r);
+        else
+          add(r);
+      }
+      if (!matches2.size)
+        throw new Error("\u5C5E\u6027\u5B57\u5178\u4E2D\u672A\u627E\u5230\u53EF\u5199\u7684\u8BBE\u5907\u6216\u529F\u80FD PLC \u5730\u5740\uFF0C\u8BF7\u6838\u5BF9\u76EE\u6807\u5E73\u53F0\u7684\u5C5E\u6027\u5B9A\u4E49");
+    }
+    for (const model of models) {
+      const r = row(model);
+      if (r)
+        fromModel(r);
+    }
+    if (matches2.size > 1)
+      throw new Error("PLC \u5730\u5740\u5C5E\u6027\u7801\u4E0D\u552F\u4E00\uFF0C\u8BF7\u6838\u5BF9\u5B57\u5178\u4E0E PLCCP \u53D8\u4F53\u662F\u5426\u6765\u81EA\u540C\u4E00\u5E73\u53F0");
+    return matches2.values().next().value;
+  }
+
+  // packages/ads-mapper/dist/ema-plc-address.js
+  var kinds = { "1": "IO", "2": "DI", "3": "DO", "4": "AI", "5": "AO", "6": "IO" };
+  var key2 = (material, terminal) => JSON.stringify([material, terminal]);
+  function plcAddressMap(rows) {
+    const result = /* @__PURE__ */ new Map();
+    const addresses = /* @__PURE__ */ new Set();
+    if (!Array.isArray(rows))
+      throw new Error("PLC \u5730\u5740\u8868\u5FC5\u987B\u662F JSON \u6570\u7EC4");
+    for (const [i, value] of rows.entries()) {
+      const { materialNo, terminal, address } = value ?? {};
+      const valid = (s) => typeof s === "string" && !!s && s.trim() === s && s.length <= 160 && !/[\u0000-\u001f]/.test(s);
+      const at = `PLC \u5730\u5740\u8868\u7B2C ${i + 1} \u884C`;
+      if (!valid(materialNo) || !valid(terminal) || typeof address !== "string")
+        throw new Error(at + " \u9700\u8981 materialNo\u3001terminal \u548C address");
+      if (!address)
+        continue;
+      if (!valid(address) || !/^%?[IQEA](?:X?\d+\.[0-7]|[BWD]\d+)$/i.test(address))
+        throw new Error(at + " \u7684\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u4F8B\u5982 %I0.0\u3001%Q1.2 \u6216 %IW64");
+      const id = key2(materialNo, terminal);
+      const normalized = key2(materialNo, address.toUpperCase().replace(/^%/, "").replace(/^E/, "I").replace(/^A/, "Q").replace(/^([IQ])X/, "$1"));
+      if (result.has(id) || addresses.has(normalized))
+        throw new Error(at + " \u7684\u7269\u6599\u7AEF\u5B50\u6216\u5730\u5740\u91CD\u590D");
+      addresses.add(normalized);
+      result.set(id, { materialNo, terminal, address, used: false });
+    }
+    return result;
+  }
+  function compatible(kind, address) {
+    const m = /^%?([IQEA])([XBWD]?)/i.exec(address);
+    if (!m)
+      return false;
+    if (kind === "IO")
+      return true;
+    return kind.endsWith("I") === /^[IE]$/i.test(m[1]) && kind.startsWith("A") === /^[BWD]$/i.test(m[2]);
+  }
+  function applyPlcAddresses(material, windows, table, addressCode) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const [v, view] of windows) {
+      const records = new Map(v.ema_functions.map((r) => [r.object, r]));
+      for (const link of view.links) {
+        const obj = records.get(v.topology.ports[link.pin].object);
+        const [category, group, id] = obj.definition;
+        if (!link.qualifiedLabel && !obj.plc)
+          continue;
+        if (category !== "300" || group !== "1" || !Object.hasOwn(kinds, id))
+          continue;
+        const kind = kinds[id];
+        const { channel, dataType, address } = obj.plc ?? {};
+        link.plc = { kind, channel, dataType, ...address && { address, source: "P20400" } };
+        if (!link.qualifiedLabel)
+          continue;
+        const idKey = key2(material, link.qualifiedLabel);
+        const groupLinks = groups.get(idKey) ?? [];
+        groupLinks.push(link);
+        groups.set(idKey, groupLinks);
+      }
+    }
+    for (const [id, links] of groups) {
+      const entry = table.get(id);
+      if (entry)
+        entry.used = true;
+      const values = (k) => new Set(links.map((l) => l.plc[k]).filter(Boolean));
+      const source = links.find((l) => l.plc.address)?.plc?.address;
+      const conflict = values("kind").size > 1 || values("channel").size > 1 || values("dataType").size > 1 || values("address").size > 1 || entry && (!compatible(links[0].plc.kind, entry.address) || source && entry.address !== source);
+      for (const link of links) {
+        const point = link.plc;
+        if (conflict) {
+          point.conflict = true;
+          delete point.address;
+          delete point.source;
+        } else if (source || entry) {
+          point.address = source ?? entry.address;
+          point.source = source ? "P20400" : "project";
+        }
+      }
+    }
+    for (const view of windows.values()) {
+      const points = view.links.filter((l) => l.plc);
+      if (!points.length)
+        continue;
+      const content = JSON.parse(view.variant.content);
+      const byId = new Map(content.graphs.map((g) => [g.id, g]));
+      const plcPoints = points.map(({ graphId, qualifiedLabel, plc: plc2 }) => {
+        const g = byId.get(graphId);
+        if (plc2.address && g.attributeRecord) {
+          const code = addressCode ?? 4e3;
+          if (g.attributeRecord[code] != null && g.attributeRecord[code] !== plc2.address)
+            throw new Error(`PLC \u5730\u5740\u4E0E\u7AEF\u5B50 ${qualifiedLabel ?? graphId} \u5DF2\u6709\u5C5E\u6027 ${code} \u51B2\u7A81`);
+          g.attributeRecord[code] = plc2.address;
+          if (addressCode != null)
+            plc2.nativeCode = addressCode;
+        }
+        return { graphId, materialNo: material, terminal: qualifiedLabel, signal: g.attributeRecord?.[3004], ...plc2 };
+      });
+      content.extra = { ...content.extra, plcPoints };
+      view.variant.content = JSON.stringify(content);
+    }
+  }
+
+  // packages/ads-mapper/dist/ema-plc-frame.js
+  function baseCandidates(view, links, byId) {
+    const t = view.topology;
+    const busy = /* @__PURE__ */ new Set();
+    for (const [a, b] of [...t.candidates, ...t.blocked]) {
+      if ("pin" in a)
+        busy.add(a.pin);
+      if ("pin" in b)
+        busy.add(b.pin);
+    }
+    const records = new Map(view.ema_functions.map((o) => [o.object, o]));
+    const options = /* @__PURE__ */ new Map();
+    for (const { graphId, pin, symbolName, qualifiedLabel } of links) {
+      if (busy.has(pin) || symbolName !== "PLCCP" && symbolName !== "NWB1CPPOJIC")
+        continue;
+      const { object, slot } = t.ports[pin];
+      const o = records.get(object);
+      if (!o?.special || o.plc?.address || o.plc?.channel || o.plc?.dataType)
+        continue;
+      const tuple = o.definition.join("/");
+      const graph = byId.get(graphId);
+      const desc = String(graph.attributeRecord?.[3004] ?? "").trim();
+      const common2 = qualifiedLabel && ((tuple === "300/2/6" || tuple === "300/3/6" || tuple === "300/4/1") && /^\d*M$/i.test(desc) || tuple === "300/99/0" && /^GND(?: IN)?$/i.test(desc));
+      const network2 = !qualifiedLabel && view.function_type === 2 && tuple === "300/4/1" && o.master === "236" && o.plug && !o.designation && symbolName === "NWB1CPPOJIC";
+      if (!common2 && !network2)
+        continue;
+      options.set(graphId, {
+        graphId,
+        object,
+        slot,
+        role: common2 ? "common" : "network",
+        originalSymbol: symbolName,
+        originalDefinition: graph.fields?.featureDefinition
+      });
+    }
+    return options;
+  }
+  function matches(prim, f) {
+    if (!("Poly" in prim))
+      return false;
+    const { pts, closed, fill } = prim.Poly;
+    if (!closed || fill || pts.length !== 4)
+      return false;
+    const close = (a, b) => Math.abs(a - b) <= 1e-3;
+    const corners = /* @__PURE__ */ new Set();
+    for (const [i, p] of pts.entries()) {
+      const next = pts[(i + 1) % 4];
+      if (close(p.x, next.x) === close(p.y, next.y))
+        return false;
+      const x = close(p.x, f.x) ? 0 : close(p.x, f.x + f.width) ? 1 : -1;
+      const y = close(p.y, f.y) ? 0 : close(p.y, f.y + f.height) ? 1 : -1;
+      if (x < 0 || y < 0)
+        return false;
+      corners.add(2 * y + x);
+    }
+    return corners.size === 4;
+  }
+  function plcFrames(boxes, prims, shapes, links, contacts, prefix, rep, [dx, dy], view, keepSymbols) {
+    const frames = [];
+    const byId = new Map(contacts.map((g) => [g.id, g]));
+    const owners = /* @__PURE__ */ new Map();
+    const outlines = /* @__PURE__ */ new Set();
+    for (const box of boxes) {
+      const f = box.plc_frame;
+      if (!f || f.width < 1 || f.height < 1 || ![f.x, f.y, f.width, f.height].every(Number.isFinite))
+        return [];
+      const indices = prims.flatMap((p, i) => matches(p, f) ? [i] : []);
+      if (indices.length !== 1 || outlines.has(indices[0]))
+        return [];
+      outlines.add(indices[0]);
+      const graphId = prefix + "g" + (indices[0] + 1);
+      if (!shapes.some((g) => g.id === graphId && g.type === "polygon"))
+        return [];
+      const frame = { object: box.object, graphId, native: false, members: [] };
+      for (const { graphId: member } of links) {
+        const [x, y] = byId.get(member).position.map(Number);
+        if (x < f.x + dx - 1e-3 || x > f.x + dx + f.width + 1e-3 || y < f.y + dy - 1e-3 || y > f.y + dy + f.height + 1e-3)
+          continue;
+        if (owners.has(member))
+          return [];
+        owners.set(member, frame);
+        frame.members.push(member);
+      }
+      frames.push(frame);
+    }
+    if (owners.size !== links.length)
+      return [];
+    const options = keepSymbols ? /* @__PURE__ */ new Map() : baseCandidates(view, links, byId);
+    const byGraph = new Map(links.map((l) => [l.graphId, l]));
+    for (const [i, frame] of frames.entries()) {
+      if (!frame.members.some((id) => byId.get(id).symbolInfo?.symbolName === "DCP")) {
+        const choices = frame.members.flatMap((id) => options.get(id) ?? []);
+        const base2 = choices.find((c) => c.role === "common") ?? choices[0];
+        if (!base2)
+          continue;
+        const graph = byId.get(base2.graphId);
+        graph.symbolInfo.symbolName = "DCP";
+        if (graph.fields)
+          delete graph.fields.featureDefinition;
+        byGraph.get(base2.graphId).symbolName = "DCP";
+        frame.adaptedBase = base2;
+      }
+      const f = boxes[i].plc_frame;
+      const index = shapes.findIndex((g) => g.id === frame.graphId);
+      const symbolInfo = { symbolLibraryName: LIB_SPECIAL, symbolName: "PLCC", variant: "A", variantName: "A", representationType: rep };
+      shapes[index] = {
+        id: frame.graphId,
+        type: "symbol",
+        rotation: 0,
+        position: [f.x + dx, f.y + dy],
+        width: f.width,
+        height: f.height,
+        symbolInfo,
+        fields: {
+          bpDirection: "In/Out",
+          mainFunction: true,
+          featureCategoryName: "PLC\u76D2\u5B50",
+          .../^[A-Z]{1,8}$/.test(f.mark) && { markLetter: f.mark }
+        }
+      };
+      for (const member of frame.members)
+        byId.get(member).boxGraph = frame.graphId;
+      frame.native = true;
+    }
+    return frames;
   }
 
   // packages/ads-mapper/dist/representation.js
@@ -10926,6 +12530,435 @@ var EdzMapper = (() => {
     return `${rep}|${variantLetterValue.toUpperCase()}`;
   }
 
+  // packages/ads-mapper/dist/ema-plc-box.js
+  function plcLookup(part, rows, groups) {
+    const placeholders = /* @__PURE__ */ new Map();
+    const templates = /* @__PURE__ */ new Map();
+    for (const [f, match] of templateTargets(part)) {
+      const label = f.pins?.[0];
+      if (!label || f.pins?.length !== 1)
+        continue;
+      if (match.definition === "1302/1/1" && !match.target && label.endsWith("..")) {
+        placeholders.set(label, placeholders.has(label) ? void 0 : match.description);
+      }
+      if (!match.definition.startsWith("300/") && match.definition !== "1302/1/1")
+        continue;
+      templates.set(label, templates.has(label) || !match.target ? void 0 : {
+        tuple: match.definition,
+        leaf: match.target.featureDefinition,
+        description: match.description
+      });
+    }
+    const byLabel = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      const key3 = row2.linkPointIndex;
+      if (!key3)
+        continue;
+      const list = byLabel.get(key3) ?? [];
+      list.push(row2);
+      byLabel.set(key3, list);
+    }
+    const plugs = /* @__PURE__ */ new Map();
+    for (const links of groups.values())
+      for (const link of links) {
+        const key3 = link.multilineVariant + ":" + link.multilineObject;
+        plugs.set(key3, plugs.has(key3) && plugs.get(key3) !== link.plug ? "" : link.plug);
+      }
+    return {
+      plug: (v, r) => r.plug || plugs.get(v.variant_id + ":" + r.object) || "",
+      placeholder(r) {
+        return r.definition.join("/") === "1302/1/1" && r.plug && r.designation === "." && r.description && (part.eplan_source ? placeholders.get(r.plug + "..") === r.description : !part.features.length);
+      },
+      match(label, tuple, description) {
+        const t = templates.get(label);
+        const candidates = byLabel.get(label) ?? [];
+        if (!t || t.tuple !== tuple || description && t.description && t.description !== description)
+          return;
+        if (candidates.length !== 1 || candidates[0].featureDefinition !== t.leaf)
+          return;
+        return candidates[0];
+      }
+    };
+  }
+  var directions2 = {
+    Up: { variant: "A", dx: 0, dy: 1, orientations: ["0", "4"] },
+    Left: { variant: "B", dx: 1, dy: 0, orientations: ["1", "7"] },
+    Down: { variant: "C", dx: 0, dy: -1, orientations: ["2", "6"] },
+    Right: { variant: "D", dx: -1, dy: 0, orientations: ["3", "5"] }
+  };
+  var banks = /* @__PURE__ */ new Map([["260", 5], ["264", 9], ["265", 10]]);
+  function network(v, r, a, start, plug) {
+    const { source, slots } = a;
+    const count = banks.get(r.master);
+    const single = r.master === "236";
+    if (r.definition.join("/") !== "300/4/1" || !a.applied || source.record !== "O17" || source.object !== r.object || source.master !== "SPECIAL/" + r.master + "/" + r.orientation || source.plug !== r.plug || source.designations.join(";") !== r.designation || source.descriptions.join(";") !== r.description)
+      return;
+    if (single) {
+      if (a.name !== "NWBCP" || !plug || slots.length !== 1 || source.descriptions.length > 1 || r.designation || !["0", "2"].includes(r.orientation))
+        return;
+    } else if (!count || v.function_type !== 1 || r.orientation !== "6" || a.name !== "NWB" + count + "CPPO" || slots.length !== count || source.designations.length !== count || new Set(source.designations).size !== count || source.descriptions.length > count || source.designations.some((n2) => !n2 || /^\.+$|[;¶\s]/.test(n2)))
+      return;
+    const down = r.orientation !== "0";
+    const points = [];
+    for (const [j, slot] of slots.entries()) {
+      const p = v.symbol.pins[start + j], port = v.topology.ports[start + j];
+      const designation = source.designations[j] ?? "", description = source.descriptions[j] ?? "";
+      const label = r.plug && designation ? r.plug + "." + designation : designation;
+      if (!p || p.source_object !== r.object || p.source_slot !== j + 1 || port.object !== r.object || port.slot !== j + 1 || port.direction !== (down ? "Down" : "Up") || Boolean(p.unnamed) !== single || p.label !== label || (p.description ?? "") !== description || slot.join() !== [4 * j, down ? -4 : 4, down ? 4 : 1].join() || p.pos.x !== source.placement.x + slot[0] || p.pos.y !== source.placement.y - slot[1])
+        return;
+      points.push({ symbolName: "NWB1CPPOJIC", variant: down ? "C" : "A", plug, designation, description, tuple: "300/4/1" });
+    }
+    return points;
+  }
+  function isolatedSlot(v, r, a, pin) {
+    const p = v.symbol.pins[pin], port = v.topology.ports[pin];
+    const markers = v.connection_markers;
+    return v.function_type === 1 && r.orientation === "2" && a.name === "DCPNG" && a.applied && a.source.master === "SPECIAL/38/2" && a.source.record === "O17" && a.source.plug === r.plug && a.source.designations.join(";") === "." && a.source.descriptions.join(";") === r.description && a.slots.length === 1 && a.slots[0].join() === "0,0,4" && p?.unnamed && !p.label && p.source_object === r.object && p.source_slot === 1 && port.direction === "Down" && port.object === r.object && port.slot === 1 && p.pos.x === a.source.placement.x && p.pos.y === a.source.placement.y && markers?.length === 2 && markers[0].object !== markers[1].object && [-4, 4].every((dy) => markers.some((m) => m.kind === "autoconnect break point" && m.object && m.position.x === p.pos.x && m.position.y === p.pos.y + dy));
+  }
+  function plcBox(v, lookup, keepSymbols) {
+    const { symbol, topology, ema_functions: records } = v;
+    const name = macroVariantLetter(v.variant_id);
+    const representationType = macroRepFromEplanFuncType(v.function_type);
+    if (!name || !representationType || !records?.length || !topology)
+      return;
+    const rep = repCodeFromMacroRep(representationType);
+    if (rep !== 1 && rep !== 2 && rep !== 4)
+      return;
+    const boxes = records.filter((r) => r.master === "1");
+    if (!boxes.length || boxes.some((r) => !r.special || !r.object || r.orientation !== "0" || r.designation || r.definition.join("/") !== "301/1/1"))
+      return;
+    const terminals = v.library_anchors?.filter((a) => a.source.record === "O17") ?? [];
+    const anchors = new Map(terminals.map((a) => [a.source.object, a]));
+    if (anchors.size !== terminals.length)
+      return;
+    const drawing = contactDrawing(symbol.prims);
+    const contacts = [];
+    let hiddenPin;
+    for (const r of records) {
+      if (r.master === "1")
+        continue;
+      if (!r.special || !r.object || r.plug.includes("\xB6"))
+        return;
+      const a = anchors.get(r.object);
+      if (r.master === "38" && a && lookup.placeholder(r)) {
+        if (hiddenPin != null || !isolatedSlot(v, r, a, contacts.length))
+          return;
+        hiddenPin = contacts.length;
+        contacts.push(void 0);
+        anchors.delete(r.object);
+        continue;
+      }
+      if (a) {
+        const points = network(v, r, a, contacts.length, lookup.plug(v, r));
+        if (!points)
+          return;
+        contacts.push(...points);
+        anchors.delete(r.object);
+        continue;
+      }
+      const port = topology.ports[contacts.length], p = symbol.pins[contacts.length];
+      const { designation, description, plug } = r;
+      const tuple = r.definition.join("/");
+      const placeholder = r.master === "17" && lookup.placeholder(r);
+      if (!p || port.object !== r.object || port.slot !== 1 || p.source_object || p.unnamed)
+        return;
+      const dcp = r.master === "17" && tuple === "1302/1/1" && v.function_type === 1;
+      if (placeholder) {
+        if (v.function_type !== 1 || p.label !== plug + "..")
+          return;
+      } else if (!dcp && (r.master !== "13" || !/^300\/(1\/[1-6]|2\/[4-6]|3\/[56]|4\/1|99\/0)$/.test(tuple)) || !designation && !(plug && tuple === "300/4/1") || /^\.+$|[;¶]/.test(designation) || /[;¶]/.test(description) || p.label !== (plug && designation ? plug + "." + designation : designation))
+        return;
+      const d = directions2[port.direction];
+      if (!d || !d.orientations.some((o) => o === r.orientation))
+        return;
+      const at = (mm) => ({ x: p.pos.x + mm * d.dx, y: p.pos.y + mm * d.dy });
+      if (!drawing.take("ring", at(4)) || !drawing.take("stem", at(3), p.pos))
+        return;
+      contacts.push({
+        symbolName: dcp ? "DCP" : "PLCCP",
+        variant: d.variant,
+        plug,
+        designation: placeholder ? "" : designation,
+        description,
+        tuple
+      });
+    }
+    if (contacts.length !== symbol.pins.length || anchors.size || v.connection_markers?.length && hiddenPin == null || !contacts.some((c) => c && c.symbolName !== "DCP"))
+      return;
+    const prims = drawing.remaining().filter((p) => !("Field" in p && p.Field.kind === "Tag"));
+    if (prims.filter((p) => "Poly" in p && p.Poly.closed).length < boxes.length)
+      return;
+    const prefix = (rep === 1 ? "" : rep === 2 ? "o" : "s") + name;
+    const geo = symbolToEaShapes({ ...symbol, prims }, { prefix: prefix + "g" });
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((s) => s.type === "picture"))
+      return;
+    const [dx, dy] = geo.originShift;
+    const graphs = [];
+    const links = [];
+    const positions = /* @__PURE__ */ new Set();
+    const labels = /* @__PURE__ */ new Set();
+    for (const [pin, c] of contacts.entries()) {
+      const { pos, internal } = symbol.pins[pin];
+      const key3 = [pos.x, pos.y].join();
+      if (internal || !Number.isFinite(pos.x) || !Number.isFinite(pos.y) || positions.has(key3))
+        return;
+      positions.add(key3);
+      if (!c)
+        continue;
+      const { symbolName, variant, plug, designation, description } = c;
+      const label = designation && (plug ? plug + "." + designation : designation);
+      if (label && labels.has(label))
+        return;
+      if (label)
+        labels.add(label);
+      const row2 = label ? lookup.match(label, c.tuple, description) : void 0;
+      const graphId = prefix + "p" + pin;
+      const symbolInfo = { symbolLibraryName: LIB_SPECIAL, symbolName, variantName: variant, variant, representationType: rep };
+      graphs.push({
+        id: graphId,
+        type: "symbol",
+        position: [pos.x + dx, pos.y + dy],
+        rotation: 0,
+        symbolInfo,
+        fields: { mainFunction: false, featureDefinition: row2?.featureDefinition },
+        ...plug && { param: { plugLocation: plug, plugLocationAuto: plug } },
+        attributeRecord: {
+          ...designation && { 3003: designation },
+          ...description && { 3004: description },
+          ...plug && { 3301: plug, 3316: plug }
+        }
+      });
+      links.push({
+        pin,
+        graphId,
+        symbolName,
+        variant,
+        qualifiedLabel: label || void 0,
+        featureRowId: row2?.id,
+        matchingRowCount: row2 ? 1 : 0
+      });
+    }
+    for (const [i, marker] of (v.connection_markers ?? []).entries()) {
+      const symbolInfo = { symbolLibraryName: LIB_SPECIAL, symbolName: "ACBP", variantName: "A", variant: "A" };
+      graphs.push({
+        id: prefix + "b" + i,
+        type: "symbol",
+        symbolInfo,
+        rotation: 0,
+        position: [marker.position.x + dx, marker.position.y + dy]
+      });
+    }
+    const shapes = geo.shapes;
+    const frames = plcFrames(boxes, prims, shapes, links, graphs, prefix, rep, geo.originShift, v, keepSymbols);
+    const plcBasePoints = frames.flatMap((f) => f.adaptedBase ? [{ boxGraph: f.graphId, ...f.adaptedBase }] : []);
+    const content = JSON.stringify({
+      graphs: [...shapes, ...graphs],
+      wires: [],
+      linkInfos: [],
+      defs: [],
+      ...plcBasePoints.length && { extra: { plcBasePoints } }
+    });
+    return { variant: { name, type: name, representationType, content }, links, hiddenPin, frames, boxCount: boxes.length, kind: "box", originShift: geo.originShift };
+  }
+
+  // packages/ads-mapper/dist/ema-plc.js
+  function strip(view) {
+    const name = macroVariantLetter(view.variant_id);
+    const { symbol, topology, ema_functions: records, library_anchors: anchors } = view;
+    if (view.function_type !== 1 || view.connection_markers?.length || !name || !records?.length || !topology || records.length !== symbol.pins.length || anchors?.length !== records.length)
+      return;
+    const plug = records[0].plug;
+    const down = records[0].orientation === "6";
+    const variant = down ? "C" : "A";
+    const graphs = [];
+    let dx = 0, dy = 0;
+    if (symbol.prims.length || plug) {
+      const prim = symbol.prims[0];
+      const text = prim && "Text" in prim ? prim.Text : void 0;
+      if (!plug || symbol.prims.length !== 1 || text?.text !== plug)
+        return;
+      const geo = symbolToEaShapes(symbol, { prefix: name + "g", allowFlatDrawing: true });
+      if (!geo || geo.renderedPrimCount !== 1 || geo.shapes.some((g) => g.type !== "text"))
+        return;
+      graphs.push(...geo.shapes);
+      [dx, dy] = geo.originShift;
+    }
+    const links = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const [pin, r] of records.entries()) {
+      const port = topology.ports[pin], p = symbol.pins[pin], a = anchors[pin];
+      const symbolName = pin ? "PLC_CBOX_CON" : "PLC_CBOX_LEFT";
+      const master = pin ? "351" : "352";
+      if (!r.object || r.special || r.master !== master || r.orientation !== (down ? pin ? "2" : "6" : "0") || r.definition[0] !== "300" || r.designation || r.plug !== plug || /[;¶]/.test(r.description) || a.name !== symbolName || !a.applied || a.source.record !== "O17" || a.source.master !== "IEC_symbol/" + master + "/" + r.orientation || a.source.object !== r.object || a.source.plug !== plug || a.source.designations.length !== 1 || a.source.designations[0] !== "" || a.source.descriptions.length !== 1 || a.source.descriptions[0] !== r.description || a.slots.length !== 1 || a.slots[0].join() !== (down ? "0,0,4" : "0,0,1") || port.object !== r.object || port.slot !== 1 || port.direction !== (down ? "Down" : "Up") || p.internal || !p.unnamed || p.label || p.source_object !== r.object || p.source_slot !== 1 || p.pos.x !== a.source.placement.x || p.pos.y !== a.source.placement.y || !Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y) || p.pos.y !== symbol.pins[0].pos.y || seen.has(p.pos.x))
+        return;
+      seen.add(p.pos.x);
+      const graphId = name + "p" + pin;
+      links.push({ graphId, pin, symbolName, variant, matchingRowCount: 0 });
+      const symbolInfo = { symbolLibraryName: LIB_IEC, symbolName, variantName: variant, variant, representationType: 1 };
+      graphs.push({
+        type: "symbol",
+        id: graphId,
+        position: [p.pos.x + dx, p.pos.y + dy],
+        rotation: 0,
+        symbolInfo,
+        fields: { mainFunction: false },
+        ...plug && { param: { plugLocation: plug, plugLocationAuto: plug } },
+        attributeRecord: { ...plug && { 3301: plug, 3316: plug }, ...r.description && { 3004: r.description } }
+      });
+    }
+    const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [] });
+    return { variant: { name, type: name, representationType: "Multi-line", content }, links, kind: "strip", originShift: [dx, dy] };
+  }
+  function plcWindows(part, rows, groups, models, addresses, keepSymbols, addressCode) {
+    const views = part.variants?.filter((v) => [1, 2, 4].includes(v.function_type)).sort((a, b) => a.function_type - b.function_type || a.variant_id - b.variant_id);
+    const path = views?.[0]?.macro_source?.path;
+    if (!views?.length || !path?.toLowerCase().endsWith(".ema") || views.some((v) => v.macro_source?.path !== path) || new Set(views.map((v) => v.function_type + ":" + v.variant_id)).size !== views.length || !views.some((v) => v.ema_functions?.some((r) => r.special ? r.master === "1" : r.master === "352")))
+      return;
+    const lookup = plcLookup(part, rows, groups);
+    const result = /* @__PURE__ */ new Map();
+    for (const view of views) {
+      const { symbol, topology, ema_functions: records } = view;
+      if (!records?.length || !symbol?.key?.startsWith("user:ema:") || !symbol.pins.length || !topology || topology.ports.length !== symbol.pins.length || topology.transfer_pins.length || view.devices?.length || view.transfers?.length || view.connections && Object.entries(view.connections).some(([k, values]) => k !== "junctions" && values.length) || view.function_type !== 1 && (topology.candidates.length || topology.junction_links.length) || symbol.bridges?.length || view.unresolved?.length || new Set(records.map((r) => r.object)).size !== records.length)
+        continue;
+      const item = strip(view) ?? plcBox(view, lookup, keepSymbols);
+      if (item)
+        result.set(view, item);
+    }
+    const primary = new Set([...result.keys()].filter((v) => v.variant_id === 0).map((v) => v.function_type));
+    for (const v of result.keys())
+      if (!primary.has(v.function_type))
+        result.delete(v);
+    if (!result.size)
+      return;
+    applyPlcAddresses(part.part_number || part.id, result, addresses, addressCode);
+    for (const [view, item] of result) {
+      if (!view.topology?.candidates.length)
+        continue;
+      const routable = item.links.filter((l) => l.qualifiedLabel && (l.symbolName === "PLCCP" || l.symbolName === "DCP"));
+      const plan = planWires(view, view.topology, routable, models, item.originShift);
+      item.plan = plan;
+      if (!plan.wires.length)
+        continue;
+      const content = JSON.parse(item.variant.content);
+      content.wires = plan.wires;
+      content.graphs.push(...plan.graphs);
+      item.variant.content = JSON.stringify(content);
+    }
+    return result;
+  }
+
+  // packages/ads-mapper/dist/ema-graphics.js
+  function graphicWindows(part) {
+    const variants = [];
+    for (const v of part.variants ?? []) {
+      const representationType = macroRepFromEplanFuncType(v.function_type);
+      if (!representationType || !isSchematicRep(representationType))
+        continue;
+      const name = macroVariantLetter(v.variant_id);
+      if (!name || v.symbol.pins?.length || v.ema_functions?.length || v.unresolved?.length || v.devices?.length || v.connection_markers?.length || v.transfers?.length || Object.keys(v.connections ?? {}).some((k) => k !== "interruptions"))
+        return null;
+      const prims = [...v.symbol.prims];
+      for (const item of v.connections?.interruptions ?? []) {
+        const { label, pos } = item;
+        if (!label || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
+          return null;
+        prims.push({ Text: { text: label, pos, size: 2.5, anchor: "Left" } });
+      }
+      const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix: name + "g", allowFlatDrawing: true });
+      if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((g) => g.type === "picture"))
+        return null;
+      const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [] });
+      variants.push({ name, type: name, representationType, content });
+    }
+    return variants.length ? variants : null;
+  }
+
+  // packages/ads-mapper/dist/macro-content.js
+  var MM_TO_PX = 5;
+  var ROW_PITCH_MM = 40;
+  var ORIGIN_MM = [100, 100];
+  var PIN_SEPARATOR = "\xB6";
+  function macroVariant(rows, opts = {}) {
+    if (!rows.length)
+      return null;
+    const prefix = opts.idPrefix ?? "m";
+    const pitch = opts.rowPitchMm ?? ROW_PITCH_MM;
+    const name = opts.variantName ?? "A";
+    const graphs = [];
+    rows.forEach((row2, i) => {
+      const x = ORIGIN_MM[0];
+      const y = ORIGIN_MM[1] + i * pitch;
+      const graph = {
+        id: `${prefix}sym${i + 1}`,
+        type: "symbol",
+        // nHe 的 symbol 分支：`o.position=[$p(u),$p(s)]`（$p = ×5）
+        // ⇒ 此处必须写 mm，写 px 会被放大 5 倍。
+        position: [x, y],
+        rotation: 0,
+        symbolInfo: {
+          symbolLibraryName: row2.symbol.symbolLibraryName,
+          symbolName: row2.symbol.symbolName,
+          // FHe 读 variant ?? variantName，两者都给更稳
+          variant: row2.symbol.variant,
+          variantName: row2.symbol.variant
+        },
+        fields: {
+          featureDefinition: row2.featureDefinition,
+          mainFunction: row2.isMain
+        }
+      };
+      if (row2.pins?.length) {
+        graph.param = {
+          pins: row2.pins.map((index, k) => ({
+            id: k + 1,
+            type: "none",
+            index,
+            desc: "",
+            rotation: 0,
+            direction: k % 2 === 0 ? "up" : "down",
+            offset: [0, k % 2 === 0 ? -25 : 25]
+          }))
+        };
+      }
+      graphs.push(graph);
+    });
+    for (const [i, sh] of (opts.extraShapes ?? []).entries()) {
+      graphs.push({
+        id: `${prefix}sh${i + 1}`,
+        type: sh.type ?? "line",
+        svg: sh.svg
+      });
+    }
+    const content = {
+      graphs,
+      wires: [],
+      linkInfos: [],
+      // CHe 会按解析到的 variantId 重建；这里留空
+      defs: []
+    };
+    return {
+      name,
+      type: name,
+      representationType: "Multi-line",
+      content: JSON.stringify(content)
+    };
+  }
+  function estimateMacroSize(rows, rowPitchMm = ROW_PITCH_MM) {
+    const h = Math.max(rowPitchMm, rows.length * rowPitchMm);
+    const w = rowPitchMm;
+    return { widthMm: w, heightMm: h, widthPx: w * MM_TO_PX, heightPx: h * MM_TO_PX };
+  }
+  function attributeTextGraph(id, code, positionMm) {
+    const names2 = { 22001: "\u90E8\u4EF6\u7F16\u53F7[1]", 22002: "\u578B\u53F7[1]", 22003: "\u8BA2\u8D27\u53F7[1]" };
+    return {
+      id,
+      type: "dynamicText",
+      text: names2[code],
+      position: positionMm,
+      binding: { code, name: names2[code] }
+    };
+  }
+
   // packages/ads-mapper/dist/macro-category.js
   var MACRO_CATEGORIES = ["WINDOW_MACRO", "SYMBOL_MACRO", "PAGE_MACRO"];
   function macroExtension(path) {
@@ -10967,9 +13000,9 @@ var EdzMapper = (() => {
     { field: "potentialType", code: null, scope: "both", reason: "ADS \u65E0\u6620\u5C04" }
   ];
   var MACRO_LOST_FIELDS = new Set(MACRO_FEATURE_LOSSES.filter((l) => l.scope === "macro-only").map((l) => l.field));
-  function extractLostFields(row) {
+  function extractLostFields(row2) {
     const lost = {};
-    for (const [k, v] of Object.entries(row)) {
+    for (const [k, v] of Object.entries(row2)) {
       if (!MACRO_LOST_FIELDS.has(k))
         continue;
       if (v == null || v === "")
@@ -10990,19 +13023,19 @@ var EdzMapper = (() => {
     if (!plan.eligible) {
       ext.macroBlockers = plan.blockers.map((b) => b.code);
     }
-    const remarks = featureRows.map((row, i) => {
-      const r = { id: Number(row.id ?? i + 1) };
-      if (row.featureDefinition)
-        r.featureDefinition = String(row.featureDefinition);
-      if (row.linkPointIndex)
-        r.linkPointIndex = String(row.linkPointIndex);
-      if (row.linkPointDesc)
-        r.linkPointDesc = String(row.linkPointDesc);
+    const remarks = featureRows.map((row2, i) => {
+      const r = { id: Number(row2.id ?? i + 1) };
+      if (row2.featureDefinition)
+        r.featureDefinition = String(row2.featureDefinition);
+      if (row2.linkPointIndex)
+        r.linkPointIndex = String(row2.linkPointIndex);
+      if (row2.linkPointDesc)
+        r.linkPointDesc = String(row2.linkPointDesc);
       if (plan.eligible) {
-        const lost = extractLostFields(row);
+        const lost = extractLostFields(row2);
         if (Object.keys(lost).length)
           r.lost = lost;
-        const p = plan.rows.find((x) => x.originalDefinition === String(row.featureDefinition ?? "") && x.sourcePins.join(" ") === String(row.linkPointIndex ?? "")) ?? plan.rows[i];
+        const p = plan.rows.find((x) => x.originalDefinition === String(row2.featureDefinition ?? "") && x.sourcePins.join(" ") === String(row2.linkPointIndex ?? "")) ?? plan.rows[i];
         if (p) {
           r.macroSymbol = {
             name: p.symbol.symbolName,
@@ -11023,6 +13056,86 @@ var EdzMapper = (() => {
       ext.notes = notes.map((n2) => ({ code: n2.code, message: n2.message }));
     }
     return ext;
+  }
+  function summarizeCoverage(parts) {
+    const counts = {
+      sourceAttributes: 0,
+      preservedAttributes: 0,
+      sourceTemplates: 0,
+      parsedTemplates: 0,
+      mappedTemplates: 0,
+      approximateTemplates: 0,
+      schematicViews: 0,
+      windowViews: 0,
+      graphicOnlyViews: 0,
+      multilinePrimitives: 0,
+      renderedPrimitives: 0,
+      decodedPins: 0,
+      windowPins: 0,
+      source3DViews: 0,
+      layouts: 0,
+      pictures: 0,
+      plcBoxes: 0,
+      plcNativeBoxes: 0,
+      plcAddresses: 0,
+      plcNativeAddresses: 0,
+      plcAdaptedBases: 0,
+      plcChannels: 0,
+      plcAddressConflicts: 0,
+      plcViews: 0,
+      plcPins: 0,
+      plcPinsWithUniqueRow: 0,
+      plcNetworkPins: 0,
+      plcHiddenPins: 0
+    };
+    for (const { facts: f } of parts) {
+      counts.sourceAttributes += f.sourceAttributeCount ?? 0;
+      if (f.sourcePreserved)
+        counts.preservedAttributes += f.sourceAttributeCount ?? 0;
+      if (f.sourceTemplateCount) {
+        counts.sourceTemplates += f.sourceTemplateCount;
+        counts.parsedTemplates += f.parsedTemplateCount ?? 0;
+        counts.mappedTemplates += f.mappedTemplateCount ?? 0;
+        counts.approximateTemplates += f.approximateRowCount ?? 0;
+      }
+      counts.schematicViews += f.schematicViewCount ?? 0;
+      counts.windowViews += f.windowMacroVariantCount ?? 0;
+      counts.graphicOnlyViews += f.graphicOnlyCount ?? 0;
+      counts.multilinePrimitives += f.multilinePrimCount ?? 0;
+      counts.renderedPrimitives += f.renderedPrimCount ?? 0;
+      counts.decodedPins += f.decodedPinCount ?? 0;
+      counts.windowPins += f.windowPinCount ?? 0;
+      counts.plcBoxes += f.plcBoxCount ?? 0;
+      counts.plcNativeBoxes += f.plcNativeBoxCount ?? 0;
+      counts.plcNativeAddresses += f.plcNativeAddressCount ?? 0;
+      counts.plcAdaptedBases += f.plcAdaptedBaseCount ?? 0;
+      counts.plcAddresses += f.plcAddressCount ?? 0;
+      counts.plcChannels += f.plcChannelCount ?? 0;
+      counts.plcAddressConflicts += f.plcAddressConflictCount ?? 0;
+      counts.plcViews += f.plcViewCount ?? 0;
+      counts.plcPins += f.plcPinCount ?? 0;
+      counts.plcPinsWithUniqueRow += f.plcMappedRowCount ?? 0;
+      counts.plcNetworkPins += f.plcNetworkPinCount ?? 0;
+      counts.plcHiddenPins += f.plcHiddenPinCount ?? 0;
+      counts.source3DViews += f.source3DViewCount ?? 0;
+      counts.layouts += f.layoutCount;
+      counts.pictures += f.pictureCount;
+    }
+    return counts;
+  }
+  function coverageLines(summary) {
+    const c = summary.coverage;
+    if (!c)
+      return [];
+    const ratio = (n2, total) => total ? `${n2}/${total}\uFF08${(100 * n2 / total).toFixed(1)}%\uFF09` : "\u2014";
+    return [
+      `\u539F\u59CB\u5C5E\u6027\u7559\u5B58 ${ratio(c.preservedAttributes, c.sourceAttributes)}\uFF5C\u529F\u80FD\u6A21\u677F\u89E3\u6790 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
+      `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C`,
+      `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
+      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts}\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
+      ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
+      ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
+    ];
   }
   function buildReport(input) {
     const issuesByCode = {};
@@ -11051,9 +13164,28 @@ var EdzMapper = (() => {
       producer: input.producer ?? "openecraft-edz\u2192ads",
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       summary: {
+        coverage: summarizeCoverage(input.parts),
         parts: input.parts.length,
         withMacro,
         withoutMacro: input.parts.length - withMacro,
+        candidateSegments: input.parts.reduce((n2, p) => n2 + (p.facts.candidateSegmentCount ?? 0), 0),
+        candidateRoutes: input.parts.reduce((n2, p) => n2 + (p.facts.candidateRouteCount ?? 0), 0),
+        untracedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.untracedSegmentCount ?? 0), 0),
+        routePinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.routePinRowCount ?? 0), 0),
+        blockedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.blockedSegmentCount ?? 0), 0),
+        addressedTransfers: input.parts.reduce((n2, p) => n2 + (p.facts.addressedTransferCount ?? 0), 0),
+        logicRows: input.parts.reduce((n2, p) => n2 + (p.facts.logicRowCount ?? 0), 0),
+        dualPoints: input.parts.reduce((n2, p) => n2 + (p.facts.dualPointCount ?? 0), 0),
+        foldedPoints: input.parts.reduce((n2, p) => n2 + (p.facts.foldedPointCount ?? 0), 0),
+        sharedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.sharedSegmentCount ?? 0), 0),
+        nativeJunctions: input.parts.reduce((n2, p) => n2 + (p.facts.nativeJunctionCount ?? 0), 0),
+        nativeWires: input.parts.reduce((n2, p) => n2 + (p.facts.nativeWireCount ?? 0), 0),
+        windowPins: input.parts.reduce((n2, p) => n2 + (p.facts.windowPinCount ?? 0), 0),
+        windowPinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.uniqueWindowRowCount ?? 0), 0),
+        recoveredReferences: input.parts.reduce((n2, p) => n2 + (p.facts.recoveredReferenceCount ?? 0), 0),
+        unresolvedReferences: input.parts.reduce((n2, p) => n2 + (p.facts.unresolvedReferenceCount ?? 0), 0),
+        unnamedAnchors: input.parts.reduce((n2, p) => n2 + (p.facts.unnamedAnchorCount ?? 0), 0),
+        standaloneWindowMacros: input.parts.filter((p) => p.facts.windowMacroVariantCount).length,
         featureRows,
         issuesByCode
       },
@@ -11065,7 +13197,24 @@ var EdzMapper = (() => {
     const L = [];
     const s = report.summary;
     L.push(`\u8F6C\u6362\u62A5\u544A  ${report.producer}  ${report.generatedAt}`);
-    L.push(`\u90E8\u4EF6 ${s.parts}\uFF5C\u6709\u5B8F ${s.withMacro}\uFF5C\u65E0\u5B8F ${s.withoutMacro}\uFF5C\u529F\u80FD\u884C ${s.featureRows}`);
+    const windows = s.standaloneWindowMacros ?? 0;
+    L.push(`\u90E8\u4EF6 ${s.parts}\uFF5C\u6750\u6599\u6709\u5B8F ${s.withMacro}\uFF5C\u6750\u6599\u65E0\u5B8F ${s.withoutMacro}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F ${windows}\uFF5C\u529F\u80FD\u884C ${s.featureRows}`);
+    L.push(...coverageLines(s));
+    if (s.recoveredReferences || s.unresolvedReferences) {
+      L.push(`\u7B26\u53F7\u5E93\u5F15\u7528\u5DF2\u5B9A\u4F4D ${s.recoveredReferences ?? 0}\uFF5C\u5F85\u89E3\u6790 ${s.unresolvedReferences ?? 0}\uFF5C\u65E0\u4EE3\u53F7\u7AEF\u70B9 ${s.unnamedAnchors ?? 0}`);
+    }
+    if (s.dualPoints || s.foldedPoints) {
+      L.push(`DCP2 ${s.dualPoints ?? 0}\uFF5C\u6309\u65AD\u70B9\u6298\u53E0\u4E3A DCP ${s.foldedPoints ?? 0}\uFF5C\u5B9E\u9A8C\u6027\u5BFC\u7EBF ${s.nativeWires ?? 0}\uFF5CADS \u8F6C\u5411\u8282\u70B9 ${s.nativeJunctions ?? 0}`);
+    }
+    if (s.windowPins) {
+      L.push(`\u7A97\u53E3\u5B8F\u7AEF\u70B9 ${s.windowPins}\uFF5C\u552F\u4E00\u5339\u914D\u6750\u6599\u884C ${s.windowPinsWithUniqueRow ?? 0}`);
+    }
+    if (s.logicRows || s.addressedTransfers || s.candidateSegments || s.blockedSegments) {
+      L.push(`\u7AEF\u5B50\u903B\u8F91\u884C ${s.logicRows ?? 0}\uFF5C\u5DF2\u5B9A\u4F4D\u4F20\u9012\u8BB0\u5F55 ${s.addressedTransfers ?? 0}\uFF5C\u5019\u9009\u8FDE\u63A5\u6BB5 ${s.candidateSegments ?? 0}\uFF5C\u65AD\u70B9\u963B\u6B62 ${s.blockedSegments ?? 0}${s.nativeWires ? "" : "\uFF08\u672A\u751F\u6210\u5BFC\u7EBF\uFF09"}`);
+    }
+    if (s.candidateRoutes || s.untracedSegments) {
+      L.push(`\u5019\u9009\u8DEF\u5F84 ${s.candidateRoutes ?? 0}\uFF5C\u5339\u914D\u6750\u6599\u884C\u7684\u8DEF\u5F84\u7AEF\u70B9 ${s.routePinsWithUniqueRow ?? 0}\uFF5C\u5171\u7528\u6BB5 ${s.sharedSegments ?? 0}\uFF5C\u672A\u6210\u8DEF\u5F84\u7684\u5019\u9009\u6BB5 ${s.untracedSegments ?? 0}`);
+    }
     const issues = Object.entries(s.issuesByCode).sort((a, b) => b[1] - a[1]);
     if (issues.length) {
       L.push("");
@@ -11105,7 +13254,7 @@ var EdzMapper = (() => {
   var NO_DEFINITION = "\u5E38\u5F00\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
   var NC_DEFINITION = "\u5E38\u95ED\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
   function templateContacts(rows) {
-    const kinds = rows.map((r) => {
+    const kinds2 = rows.map((r) => {
       const byDef = kindOfDefinition(String(r.featureDefinition ?? ""));
       if (byDef)
         return byDef;
@@ -11116,9 +13265,9 @@ var EdzMapper = (() => {
       return null;
     });
     return {
-      no: kinds.filter((k) => k === "no").length,
-      nc: kinds.filter((k) => k === "nc").length,
-      kinds
+      no: kinds2.filter((k) => k === "no").length,
+      nc: kinds2.filter((k) => k === "nc").length,
+      kinds: kinds2
     };
   }
   function applyNameOverride(part, rows, policy = "off") {
@@ -11138,33 +13287,33 @@ var EdzMapper = (() => {
     if (groups.length !== rows.length)
       return { rows: [...rows], records: [] };
     const records = [];
-    const out = rows.map((row, i) => {
+    const out = rows.map((row2, i) => {
       const want = decl.order[i];
       const have = tpl.kinds[i];
       const pins = groups[i];
-      const next = { ...row };
+      const next = { ...row2 };
       if (have !== want) {
         const toDef = want === "no" ? NO_DEFINITION : NC_DEFINITION;
         records.push({
           field: `features[${i}].featureDefinition`,
-          from: row.featureDefinition ?? null,
+          from: row2.featureDefinition ?? null,
           to: toDef,
           reason: `\u540D\u79F0\u58F0\u660E ${decl.no}NO+${decl.nc}NC\uFF0C\u5382\u5546\u6A21\u677F\u4E3A ${tpl.no}NO+${tpl.nc}NC\uFF0C\u4EE5\u540D\u79F0\u4E3A\u51C6`
         });
         next.featureDefinition = toDef;
         const toSym = want === "no" ? "S" : "O";
-        if (row.symbolName !== toSym) {
+        if (row2.symbolName !== toSym) {
           records.push({
             field: `features[${i}].symbolName`,
-            from: row.symbolName ?? null,
+            from: row2.symbolName ?? null,
             to: toSym,
             reason: "\u7B26\u53F7\u968F\u529F\u80FD\u5B9A\u4E49\u7EA0\u6B63"
           });
           next.symbolName = toSym;
-          next.symbolLibraryName = row.symbolLibraryName || "IEC_SYS_Symbol";
+          next.symbolLibraryName = row2.symbolLibraryName || "IEC_SYS_Symbol";
         }
       }
-      const fromPins = String(row.linkPointIndex ?? "");
+      const fromPins = String(row2.linkPointIndex ?? "");
       const toPins = pins.join(" ");
       if (fromPins !== toPins) {
         records.push({
@@ -24947,6 +27096,12 @@ var EdzMapper = (() => {
       __publicField(this, "diagnostics", []);
       __publicField(this, "seq", new SeqAllocator());
       __publicField(this, "opts");
+      __publicField(this, "standalone", false);
+      __publicField(this, "macroOption");
+      __publicField(this, "requestedWires");
+      __publicField(this, "plcCode");
+      __publicField(this, "plcTable", plcAddressMap([]));
+      __publicField(this, "models");
       __publicField(this, "root");
       __publicField(this, "brandById", /* @__PURE__ */ new Map());
       __publicField(this, "categoryById", /* @__PURE__ */ new Map());
@@ -24961,7 +27116,10 @@ var EdzMapper = (() => {
       __publicField(this, "partReports", []);
       /** 最近一次 mapToAds 的报告 */
       __publicField(this, "report", null);
+      this.macroOption = options.emitMacros;
       this.opts = {
+        plcAddresses: options.plcAddresses ?? [],
+        keepPlcSymbols: options.keepPlcSymbols ?? false,
         rootFolder: options.rootFolder ?? DEFAULT_ROOT,
         emitSymbols: options.emitSymbols ?? true,
         emitLayouts: options.emitLayouts ?? true,
@@ -24973,9 +27131,16 @@ var EdzMapper = (() => {
         nameOverride: options.nameOverride ?? "off",
         emitExtensionRemark: options.emitExtensionRemark ?? true
       };
+      const supplied = Array.isArray(options.wireModels) ? options.wireModels : [];
+      this.requestedWires = supplied.length > 0;
+      this.models = wireModels(supplied);
+      this.plcCode = resolvePlcAttribute(options.plcAttributes, supplied)?.code;
       this.root = this.opts.rootFolder;
     }
     mapToAds(pkg) {
+      this.standalone = pkg.metadata.source_format === "eplan-ema";
+      this.opts.emitMacros = this.macroOption ?? (this.standalone || this.opts.plcAddresses.length > 0 || this.plcCode != null);
+      this.plcTable = plcAddressMap(this.opts.plcAddresses);
       this.diagnostics = [];
       this.seq = new SeqAllocator();
       this.features.clear();
@@ -25004,6 +27169,9 @@ var EdzMapper = (() => {
         const built = this.buildPartResources(part, symbols, layouts, pictures, macros);
         materials.push(this.buildMaterial(part, built));
       }
+      const unused = [...this.plcTable.values()].filter((r) => !r.used);
+      if (unused.length)
+        this.push("warning", "PLC_MAP_UNUSED", `PLC \u5730\u5740\u8868\u4E2D ${unused.length} \u6761\u8BB0\u5F55\u672A\u5339\u914D\u5230\u5DF2\u5BFC\u51FA\u7684 I/O \u7AEF\u5B50`, { terminals: unused.slice(0, 20).map((r) => r.materialNo + " / " + r.terminal) });
       const resources = {
         categoryTree: this.buildTree(pkg.categories.map((c) => c.path)),
         folderTrees: {
@@ -25026,7 +27194,7 @@ var EdzMapper = (() => {
         resources
       };
       this.validateReferences(out);
-      this.report = buildReport({ parts: this.partReports });
+      this.report = buildReport({ parts: this.partReports, producer: this.standalone ? "openecraft-ema\u2192ads" : void 0 });
       return out;
     }
     getDiagnostics() {
@@ -25142,7 +27310,9 @@ var EdzMapper = (() => {
           const refKey = symbolKey(folder, name, seq);
           const variants = ft1.map((v, i) => symbolVariant(v, variantName(i), "1", `s${seq}_${i}_`)).filter((r) => r != null);
           if (variants.length) {
-            const target = this.resolvePartFeature(part);
+            const target = this.standalone ? null : this.resolvePartFeature(part);
+            out.renderedPrimCount = variants.reduce((n2, v) => n2 + (v.renderedPrimCount ?? 0), 0);
+            out.symbolCount = 1;
             symbols.push({
               refKey,
               name,
@@ -25159,8 +27329,10 @@ var EdzMapper = (() => {
           }
         }
       }
-      const featureRows = this.buildFeatures(part);
-      const override = applyNameOverride(part, featureRows, this.opts.nameOverride);
+      out.approximateRowIds = [];
+      const featureRows = this.buildFeatures(part, out.approximateRowIds);
+      out.emaDescriptionCount = applyEmaDescriptions(part, featureRows);
+      const override = applyNameOverride(part, featureRows, this.standalone ? "off" : this.opts.nameOverride);
       const rows = override.rows;
       out.featureRows = rows;
       out.overrides = override.records;
@@ -25170,8 +27342,25 @@ var EdzMapper = (() => {
         poleCount: this.partPoleCount(part)
       });
       out.macroPlan = plan;
+      const dual = this.opts.emitMacros && plan.blockers.some((b) => b.code === "MACRO_DEVICE_POINTS" || b.code === "MACRO_NO_FEATURE_ROWS") ? dualWindow(part, rows, this.models) : void 0;
+      const groups = groupedPorts(part);
+      const plc2 = this.opts.emitMacros && !dual && !plan.eligible ? plcWindows(part, rows, groups, this.models, this.plcTable, this.opts.keepPlcSymbols, this.plcCode) : void 0;
       if (this.opts.emitMacros) {
-        if (plan.eligible) {
+        const native = dual ? [dual.variant] : plc2 ? Array.from(plc2.values(), (p) => p.variant) : (this.standalone || plan.blockers.some((b) => b.code === "MACRO_DEVICE_POINTS")) && windowVariants(part, rows, this.standalone);
+        const windows = native || this.standalone && graphicWindows(part);
+        if (windows) {
+          const name = `${baseName}_\u7A97\u53E3\u5B8F`;
+          const refKey = macroKey(folder, name, this.seq.alloc("macro", folder, name));
+          macros.push({
+            refKey,
+            name,
+            description: part.description || void 0,
+            category: "WINDOW_MACRO",
+            folderPath: folder,
+            variants: windows
+          });
+          out.windowMacro = { refKey, count: windows.length, ...!native && { graphicOnly: true } };
+        } else if (plan.eligible) {
           const name = `${baseName}_\u5B8F`;
           const seq = this.seq.alloc("macro", folder, name);
           const refKey = macroKey(folder, name, seq);
@@ -25204,6 +27393,7 @@ var EdzMapper = (() => {
           });
         }
       }
+      out.ema = emaConnections(part, rows, !!out.windowMacro && !out.windowMacro.graphicOnly, dual, plc2, groups);
       return out;
     }
     /**
@@ -25243,9 +27433,16 @@ var EdzMapper = (() => {
         return null;
       const srcPath = ft6.macro_source?.path;
       if (srcPath) {
-        this.push("info", "MACRO_2D_PANEL", `\u90E8\u4EF6 ${part.part_number} \u5382\u5546\u5B8F ${srcPath} \u662F 2D \u9762\u677F\u5B8F\uFF08ft6\uFF09\uFF0C\u5DF2\u7528\u4F5C\u5E03\u5C40\u56FE\u5F62\uFF0C\u975E\u539F\u7406\u56FE\u5B8F`, { partNumber: part.part_number, macroPath: srcPath });
+        this.push("info", "MACRO_2D_PANEL", `\u90E8\u4EF6 ${part.part_number} \u5382\u5546\u5B8F ${srcPath} \u7684 2D \u9762\u677F\u53D8\u4F53\uFF08ft6\uFF09\u7528\u4E8E\u5E03\u5C40\u56FE\u5F62`, { partNumber: part.part_number, macroPath: srcPath });
       }
       const dims = this.dims(part);
+      if (this.standalone) {
+        const b = symbolBounds(ft6.symbol.prims);
+        if (!b)
+          return null;
+        dims.width = b.maxX - b.minX;
+        dims.height = b.maxY - b.minY;
+      }
       if (!(dims.width > 0) || !(dims.height > 0)) {
         this.push("info", "LAYOUT_NO_DIMS", `\u90E8\u4EF6 ${part.part_number} \u7F3A\u5BBD\u9AD8\uFF0C\u672A\u4EA7\u5E03\u5C40`);
         return null;
@@ -25279,12 +27476,130 @@ var EdzMapper = (() => {
         features: featureRows
       };
       const accessories = this.buildRelatedItems(part, "accessory");
-      const components = this.buildRelatedItems(part, "component");
+      const components2 = this.buildRelatedItems(part, "component");
       if (accessories.length)
         other.accessoryItems = accessories;
-      if (components.length)
-        other.componentGroupItems = components;
+      if (components2.length)
+        other.componentGroupItems = components2;
       const plan = refs.macroPlan;
+      const provenance = this.macroProvenanceNotes(part, !!refs.macroRefKey);
+      if (refs.approximateRowIds?.length) {
+        provenance.push({ code: "FEATURE_APPROX", message: `\u8FD1\u4F3C\u6620\u5C04\u529F\u80FD\u884C ${refs.approximateRowIds.join(", ")}\uFF0C\u8BF7\u6309\u539F\u6A21\u677F\u786E\u8BA4` });
+      }
+      const pending = refs.ema?.flatMap((v) => v.unresolved ?? []) ?? [];
+      if (pending.length) {
+        const message = `\u4ECD\u6709 ${pending.length} \u6761\u5E93\u5F15\u7528\u672A\u786E\u5B9A\u7AEF\u70B9\u5173\u7CFB\uFF0C\u672A\u751F\u6210\u5BF9\u5E94\u7684\u63A5\u7EBF`;
+        provenance.push({ code: "EMA_UNRESOLVED", message });
+        this.push("warning", "EMA_UNRESOLVED", message, { partNumber: part.part_number });
+      }
+      const applied = refs.ema?.flatMap((v) => v.libraryAnchors?.filter((a) => a.applied) ?? []) ?? [];
+      if (applied.length) {
+        const message = `\u6309\u5E93\u5B9A\u4E49\u5B9A\u4F4D ${applied.length} \u6761\u5F15\u7528\uFF0C\u672A\u4ECE\u65E0\u4EE3\u53F7\u7AEF\u70B9\u63A8\u65AD\u7AEF\u5B50\u7F16\u53F7`;
+        provenance.push({ code: "EMA_ANCHORS", message });
+        this.push("info", "EMA_ANCHORS", message, { partNumber: part.part_number });
+      }
+      if (refs.emaDescriptionCount) {
+        provenance.push({ code: "EMA_SIGNALS", message: `\u4ECE\u540C\u4E00 EMA \u4E3B\u53D8\u4F53\u7684 A186 \u8865\u5145\u4E86 ${refs.emaDescriptionCount} \u4E2A\u8FDE\u63A5\u70B9\u8BF4\u660E` });
+      }
+      if (refs.ema?.some((v) => v.markers?.length || v.transfers?.length || v.connections || v.invalidBridgeCount || v.bridges.length || v.devices?.length)) {
+        provenance.push({ code: "EMA_TOPOLOGY", message: "\u4FDD\u7559\u7535\u4F4D\u4F20\u9012\u548C\u8FDE\u63A5\u6807\u8BB0\u4F9B\u6838\u5BF9\uFF0C\u672A\u5C06\u7535\u4F4D\u6865\u8F6C\u6362\u4E3A\u5BFC\u7EBF" });
+      }
+      const candidates = refs.ema?.reduce((n2, v) => n2 + (v.topology?.candidates.length ?? 0), 0) ?? 0;
+      if (candidates) {
+        const count = refs.ema.reduce((n2, v) => n2 + (v.topology?.routes?.length ?? 0), 0);
+        const wires = refs.ema.reduce((n2, v) => n2 + (v.nativeWires?.length ?? 0), 0);
+        const status = wires ? `\u5DF2\u6309\u672C\u5730\u5F15\u811A\u6A21\u578B\u5199\u5165 ${wires} \u6761\u5B9E\u9A8C\u6027\u5BFC\u7EBF\uFF0C\u8BF7\u5728\u76EE\u6807\u5E73\u53F0\u6838\u5BF9` : this.requestedWires ? "\u8DEF\u5F84\u6216\u5F15\u811A\u6A21\u578B\u672A\u901A\u8FC7\u5B8C\u6574\u6838\u5BF9\uFF0C\u672A\u751F\u6210\u5BFC\u7EBF" : "\u4EC5\u4F9B\u590D\u6838\uFF0C\u672A\u751F\u6210\u5BFC\u7EBF";
+        const message = `\u53D1\u73B0 ${candidates} \u6BB5\u540C\u8F74\u76F8\u5411\u7684\u5019\u9009\u8FDE\u63A5\uFF0C\u8FFD\u8E2A\u5230 ${count} \u6761\u7AEF\u70B9\u95F4\u8DEF\u5F84\uFF0C${status}`;
+        this.push("info", "EMA_CANDIDATES", message, { partNumber: part.part_number });
+        provenance.push({ code: "EMA_CANDIDATES", message });
+      }
+      if (this.opts.emitMacros && !refs.windowMacro && part.variants?.some((v) => v.function_type === 1 && v.ema_functions?.some((f) => f.special && f.master === "22"))) {
+        const message = "\u53CC\u7AEF\u8BBE\u5907\u5B8F\u7684\u5BF9\u8C61\u3001\u69FD\u4F4D\u6216\u51E0\u4F55\u672A\u80FD\u5B8C\u6574\u5339\u914D\uFF0C\u5DF2\u8DF3\u8FC7\u72EC\u7ACB\u7A97\u53E3\u5B8F";
+        provenance.push({ code: "EMA_DUAL_INCOMPLETE", message });
+        this.push("info", "EMA_DUAL_INCOMPLETE", message, { partNumber: part.part_number });
+      }
+      const networkContacts = refs.ema?.flatMap((v) => v.windowPins?.filter((l) => l.symbolName === "NWB1CPPOJIC") ?? []) ?? [];
+      if (networkContacts.length) {
+        const numbered = networkContacts.filter((l) => l.qualifiedLabel).length;
+        const message = `${networkContacts.length} \u4E2A\u7F51\u7EDC\u7AEF\u70B9\u6309\u529F\u80FD\u8FD1\u4F3C\u4F7F\u7528 NWB1CPPOJIC\uFF0C\u5176\u4E2D ${numbered} \u4E2A\u4FDD\u7559\u6E90\u7AEF\u5B50\u4EE3\u53F7\u3002\u672A\u6307\u5B9A\u7CFB\u7EDF\u5F15\u811A ID\u3002`;
+        provenance.push({ code: "EMA_NETWORK_APPROX", message });
+        this.push("warning", "EMA_NETWORK_APPROX", message, { partNumber: part.part_number });
+      }
+      const wireIssues = refs.ema?.flatMap((v) => v.wireIssues ?? []) ?? [];
+      if (wireIssues.length) {
+        const message = "\u7A97\u53E3\u5B8F\u63A5\u7EBF\u672A\u542F\u7528\u6216\u672A\u901A\u8FC7\u6838\u5BF9\u3002" + wireIssues.join("\u3001");
+        provenance.push({ code: "EMA_WIRE_MODELS", message });
+        this.push(this.requestedWires ? "warning" : "info", "EMA_WIRE_MODELS", message, { partNumber: part.part_number });
+      }
+      if (this.standalone) {
+        provenance.push({ code: "STANDALONE_EMA", message: "\u72EC\u7ACB EMA \u4F7F\u7528\u5185\u5BB9\u751F\u6210\u7684\u5360\u4F4D\u7F16\u53F7\uFF0C\u65E0\u7269\u6599\u6A21\u677F\u3002" });
+        if (part.variants?.some((v) => v.function_type === 10)) {
+          provenance.push({ code: "EMA_3D", message: "3D \u8868\u793A\u672A\u8F6C\u4E3A\u53EF\u7F16\u8F91\u6A21\u578B\uFF0C\u9884\u89C8\u56FE\u4EC5\u4F9B\u53C2\u8003\u3002" });
+        }
+      }
+      const conflicts = refs.ema?.flatMap((v) => v.windowPins?.filter((p) => p.definitionConflict) ?? []) ?? [];
+      if (conflicts.length) {
+        const message = `${conflicts.map((p) => p.qualifiedLabel).join("\u3001")} \u5728 EMA \u4E2D\u4E3A PE\uFF0C\u90E8\u4EF6\u6A21\u677F\u4E3A\u5E38\u89C4\u8FDE\u63A5\u70B9\u3002\u4EC5\u4FDD\u7559\u4EE3\u53F7\u4E0E\u4F4D\u7F6E\uFF0C\u672A\u6307\u5B9A\u63A5\u5730\u529F\u80FD\u6216\u5173\u8054\u529F\u80FD\u884C\u3002`;
+        provenance.push({ code: "EMA_POINT_CONFLICT", message });
+        this.push("warning", "EMA_POINT_CONFLICT", message, { partNumber: part.part_number });
+      }
+      const strips = refs.ema?.filter((v) => v.plcKind === "strip") ?? [];
+      if (strips.length) {
+        const message = `\u5DF2\u751F\u6210 ${strips.length} \u4E2A PLC \u63D2\u5934\u89C6\u56FE\uFF0C\u4FDD\u7559\u7AEF\u70B9\u63CF\u8FF0\uFF0C\u672A\u63A8\u65AD\u9488\u53F7\u6216\u5173\u8054\u7269\u6599\u884C\u3002`;
+        this.push("info", "EMA_PLC_STRIP", message, { partNumber: part.part_number });
+        provenance.push({ code: "EMA_PLC_STRIP", message });
+      }
+      const boxes = refs.ema?.filter((v) => v.plcKind === "box") ?? [];
+      if (boxes.length) {
+        const native = boxes.flatMap((v) => v.plcFrames ?? []).filter((f) => f.native).length;
+        const fallback = boxes.reduce((n2, v) => n2 + (v.plcBoxCount ?? 0), 0) - native;
+        const adapted = boxes.flatMap((v) => v.plcFrames?.flatMap((f) => f.adaptedBase ?? []) ?? []);
+        const message = `\u5DF2\u751F\u6210 ${native} \u4E2A\u539F\u751F PLC \u76D2\u5B50\uFF0C${fallback} \u4E2A\u4FDD\u7559\u6E90\u56FE\u8F6E\u5ED3\u3002`;
+        if (adapted.length) {
+          const common2 = adapted.filter((p) => p.role === "common").length;
+          const detail = `\u4E3A\u6EE1\u8DB3\u76D2\u5B50\u57FA\u51C6\u70B9\u8981\u6C42\uFF0C${common2} \u4E2A\u516C\u5171\u7AEF\u3001${adapted.length - common2} \u4E2A\u7F51\u7EDC\u63D2\u53E3\u6539\u7528 DCP\uFF0C\u539F\u5750\u6807\u4E0E\u7AEF\u5B50\u5C5E\u6027\u4FDD\u7559\u3002`;
+          this.push("warning", "EMA_PLC_BASE", detail, { partNumber: part.part_number });
+          provenance.push({ code: "EMA_PLC_BASE", message: detail });
+        }
+        this.push("info", "EMA_PLC_BOX", message, { partNumber: part.part_number });
+        provenance.push({ code: "EMA_PLC_BOX", message });
+      }
+      const points = refs.ema?.flatMap((v) => v.windowPins?.flatMap((l) => l.plc ? [l.plc] : []) ?? []) ?? [];
+      if (points.length) {
+        const mapped = points.filter((p) => p.address).length;
+        const conflicts2 = points.filter((p) => p.conflict).length;
+        const native = points.filter((p) => p.nativeCode != null).length;
+        const note = native ? `\u4F7F\u7528\u76EE\u6807\u5E73\u53F0 PLC \u5730\u5740\u5C5E\u6027 ${this.plcCode}\u3002` : mapped ? "\u672A\u63D0\u4F9B\u76EE\u6807\u5C5E\u6027\u5B9A\u4E49\uFF0C\u5730\u5740\u4EC5\u5199\u5165\u529F\u80FD\u6587\u672C\u4E0E\u6269\u5C55\u6570\u636E\u3002" : "\u672A\u4ECE\u901A\u9053\u53F7\u63A8\u7B97\u9879\u76EE\u5730\u5740\u3002";
+        const message = `PLC \u8F93\u5165\u8F93\u51FA\u5171 ${points.length} \u4E2A\u89C6\u56FE\u7AEF\u70B9\uFF0C\u5DF2\u5199\u5165\u5730\u5740 ${mapped} \u4E2A\uFF0C\u539F\u751F\u5C5E\u6027 ${native} \u4E2A\uFF0C\u51B2\u7A81 ${conflicts2} \u4E2A\u3002${note}`;
+        this.push(conflicts2 || native < mapped ? "warning" : "info", "EMA_PLC_ADDRESS", message, { partNumber: part.part_number });
+        provenance.push({ code: "EMA_PLC_ADDRESS", message });
+      }
+      if (boxes.some((v) => v.hiddenPlcPin != null)) {
+        const message = "\u9690\u85CF\u63D2\u5934\u7684\u70B9\u53F7\u53EA\u4F5C\u5360\u4F4D\uFF0C\u4FDD\u7559\u6E90\u4F4D\u7F6E\u548C\u4E24\u4FA7\u65AD\u70B9\uFF0C\u672A\u751F\u6210\u53EF\u89C1\u7AEF\u5B50\u3002";
+        this.push("warning", "EMA_PLC_HIDDEN", message, { partNumber: part.part_number });
+        provenance.push({ code: "EMA_PLC_HIDDEN", message });
+      }
+      const skipped = this.opts.emitMacros && refs.ema?.filter((v) => !v.plcKind && v.objects?.some((o) => o.special ? o.master === "1" && o.definition.join("/") === "301/1/1" : o.master === "352" && o.definition[0] === "300"));
+      if (skipped && skipped.length) {
+        const message = `${skipped.length} \u4E2A PLC \u89C6\u56FE\u7F3A\u5C11\u53EF\u9010\u70B9\u6838\u5BF9\u7684\u7AEF\u5B50\u6216\u5B8C\u6574\u51E0\u4F55\uFF0C\u672A\u751F\u6210\u5BF9\u5E94\u7A97\u53E3\u89C6\u56FE\u3002`;
+        const views = skipped.map((v) => [v.functionType, v.variantId]);
+        provenance.push({ code: "EMA_PLC_SKIPPED", message, detail: { views } });
+        this.push("warning", "EMA_PLC_SKIPPED", message, { partNumber: part.part_number, views });
+      }
+      if (refs.windowMacro?.graphicOnly) {
+        const message = "\u4EC5\u4FDD\u7559\u56FE\u5F62\u6216\u4E2D\u65AD\u70B9\u6587\u5B57\uFF0C\u672A\u521B\u5EFA\u7535\u6C14\u7AEF\u70B9\u6216\u5BFC\u7EBF\u3002";
+        provenance.push({ code: "EMA_GRAPHIC_ONLY", message, detail: refs.windowMacro });
+        this.push("warning", "EMA_GRAPHIC_ONLY", message, { partNumber: part.part_number });
+      } else if (refs.windowMacro) {
+        const message = this.standalone ? "\u72EC\u7ACB\u7A97\u53E3\u5B8F\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u672A\u751F\u6210\u7269\u6599\u529F\u80FD\u884C\u3002" : "\u5DF2\u751F\u6210\u72EC\u7ACB\u7A97\u53E3\u5B8F\uFF0C\u672A\u7ED1\u5B9A\u6750\u6599\u4EE5\u4FDD\u7559\u529F\u80FD\u884C\u3002\u653E\u7F6E\u540E\u8BF7\u6838\u5BF9\u8FDE\u63A5\u70B9\u4EE3\u53F7\u548C\u65B9\u5411\u3002";
+        provenance.push({ code: "EMA_WINDOW_MACRO", message, detail: refs.windowMacro });
+        this.push("info", "EMA_WINDOW_MACRO", message, { partNumber: part.part_number, ...refs.windowMacro });
+      }
+      for (const note of provenance) {
+        if (note.code === "MACRO_SERIES_MISMATCH") {
+          this.push("warning", note.code, note.message, { partNumber: part.part_number, ...note.detail });
+        }
+      }
       if (this.opts.emitExtensionRemark && plan) {
         const ext = buildExtension({
           featureRows,
@@ -25292,13 +27607,30 @@ var EdzMapper = (() => {
           overrides: refs.overrides,
           // 宏来源诚实性同样进扩展备注（裁决 2：报告 + 备注两处都要）
           notes: [
-            ...this.macroProvenanceNotes(part, !!refs.macroRefKey),
+            ...provenance,
             ...this.edzSymbolAttrNotes(part)
           ]
         });
+        if (refs.approximateRowIds?.length)
+          ext.approximateRowIds = refs.approximateRowIds;
+        if (refs.ema?.length)
+          ext.emaConnections = refs.ema;
+        if (refs.windowMacro)
+          ext.windowMacroRefKey = refs.windowMacro.refKey;
+        if (this.standalone) {
+          const src = part.source_data;
+          ext.standaloneEma = {
+            syntheticPartNumber: true,
+            macroName: part.name,
+            version: typeof src?.version === "string" ? src.version : void 0,
+            pxfVersion: typeof src?.pxfVersion === "string" ? src.pxfVersion : void 0
+          };
+        }
+        if (part.eplan_source)
+          ext.eplanSource = part.eplan_source;
         other[EXTENSION_KEY] = ext;
       }
-      this.partReports.push(this.buildPartReport(part, refs, featureRows));
+      this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance));
       const material = {
         refKey: materialKey(part.part_number, part.id),
         materialNo: part.part_number || void 0,
@@ -25342,8 +27674,7 @@ var EdzMapper = (() => {
      *
      * - `MACRO_SYNTHESIZED`：产了宏但无厂商原理图宏（ft1/2/4）⇒ 宏是合成的，
      *   不是厂商原始放置组合，用户需知道这点。
-     * - `MACRO_2D_PANEL`：厂商 GROUPSYMBOLMACRO 指向的是 ft6 2D 面板宏，
-     *   只能作布局图形，不能放原理图。
+     * - `MACRO_2D_PANEL`：仅描述 ft6 变体，不能据此排除同文件的原理图变体。
      */
     macroProvenanceNotes(part, hasMacro) {
       const out = [];
@@ -25364,9 +27695,23 @@ var EdzMapper = (() => {
       if (panelPath) {
         out.push({
           code: "MACRO_2D_PANEL",
-          message: `\u5382\u5546\u5B8F ${panelPath} \u662F 2D \u9762\u677F\u5B8F\uFF08ft6\uFF09\uFF0C\u4EC5\u7528\u4F5C\u5E03\u5C40\u56FE\u5F62\uFF0C\u4E0D\u80FD\u653E\u539F\u7406\u56FE`,
+          message: `\u5382\u5546\u5B8F ${panelPath} \u7684 2D \u9762\u677F\u53D8\u4F53\uFF08ft6\uFF09\u4EC5\u7528\u4E8E\u5E03\u5C40\u56FE\u5F62`,
           detail: { macroPath: panelPath, functionType: 6 }
         });
+      }
+      const model = part.type_number?.match(/^([a-z]+)(\d+)(?:[-_.]|$)/i);
+      if (model) {
+        const paths = new Set(part.variants?.map((v) => v.macro_source?.path));
+        for (const path of paths) {
+          const family = path?.split(/[\\/]/).pop()?.match(/^([a-z]+)(\d+)(?:[-_.]|$)/i);
+          if (family && family[1].toUpperCase() === model[1].toUpperCase() && family[2] !== model[2]) {
+            out.push({
+              code: "MACRO_SERIES_MISMATCH",
+              message: `\u578B\u53F7 ${part.type_number} \u5F15\u7528\u4E0D\u540C\u7CFB\u5217\u7684\u5B8F ${path}\uFF0C\u5DF2\u4FDD\u7559\u5382\u5546\u5F15\u7528\uFF0C\u8BF7\u6838\u5BF9\u9002\u7528\u6027`,
+              detail: { model: part.type_number, macroPath: path }
+            });
+          }
+        }
       }
       return out;
     }
@@ -25399,19 +27744,19 @@ var EdzMapper = (() => {
         }
       ];
     }
-    buildPartReport(part, refs, featureRows) {
+    buildPartReport(part, refs, featureRows, provenance) {
       const plan = refs.macroPlan;
       const hasMacro = !!refs.macroRefKey;
       const losses = [];
       const notes = [];
       if (hasMacro && plan) {
-        for (const row of featureRows) {
-          const lost = extractLostFields(row);
+        for (const row2 of featureRows) {
+          const lost = extractLostFields(row2);
           for (const [field, value] of Object.entries(lost)) {
             losses.push({
               kind: "feature-field",
               field,
-              message: `\u529F\u80FD\u884C ${row.id} \u7684 ${field} \u5728\u5B8F\u8DEF\u5F84\u4E0B\u4E0D\u5BFC\u5165\uFF08\u539F\u503C\u5DF2\u5B58\u6269\u5C55\u5907\u6CE8\uFF09`,
+              message: `\u529F\u80FD\u884C ${row2.id} \u7684 ${field} \u5728\u5B8F\u8DEF\u5F84\u4E0B\u4E0D\u5BFC\u5165\uFF08\u539F\u503C\u5DF2\u5B58\u6269\u5C55\u5907\u6CE8\uFF09`,
               value
             });
           }
@@ -25437,18 +27782,87 @@ var EdzMapper = (() => {
           detail: { ...o }
         });
       }
-      notes.push(...this.macroProvenanceNotes(part, hasMacro));
+      notes.push(...provenance);
       notes.push(...this.edzSymbolAttrNotes(part));
+      const schematic = (part.variants ?? []).filter((v) => isSchematicMacroSource(v.function_type));
+      const source = part.eplan_source;
+      const plcViews = refs.ema?.filter((v) => v.plcKind) ?? [];
+      const plcPins = plcViews.flatMap((v) => v.windowPins ?? []);
+      const sourceAttributes = (source?.part.attributes.length ?? 0) + (source?.variant?.attributes.length ?? 0);
       return {
         materialNo: part.part_number || part.id,
         name: part.name || void 0,
         facts: {
           macro: hasMacro,
+          sourceAttributeCount: sourceAttributes,
+          ...plcViews.length && {
+            plcViewCount: plcViews.length,
+            plcBoxCount: plcViews.reduce((n2, v) => n2 + (v.plcBoxCount ?? 0), 0),
+            plcNativeBoxCount: plcViews.flatMap((v) => v.plcFrames ?? []).filter((f) => f.native).length,
+            plcChannelCount: plcPins.filter((l) => l.plc?.channel != null).length,
+            plcAdaptedBaseCount: plcViews.flatMap((v) => v.plcFrames ?? []).filter((f) => f.adaptedBase).length,
+            plcNativeAddressCount: plcPins.filter((l) => l.plc?.nativeCode != null).length,
+            plcAddressCount: plcPins.filter((l) => l.plc?.address).length,
+            plcAddressConflictCount: plcPins.filter((l) => l.plc?.conflict).length,
+            plcPinCount: plcPins.length,
+            plcMappedRowCount: plcPins.filter((l) => l.featureRowId != null).length,
+            plcNetworkPinCount: plcPins.filter((l) => l.symbolName === "NWB1CPPOJIC").length,
+            plcHiddenPinCount: plcViews.filter((v) => v.hiddenPlcPin != null).length
+          },
+          schematicViewCount: schematic.length,
+          source3DViewCount: part.variants?.filter((v) => v.function_type === 10).length ?? 0,
+          decodedPinCount: schematic.reduce((n2, v) => n2 + (v.symbol?.pins?.length ?? 0), 0),
+          multilinePrimCount: schematic.reduce((n2, v) => n2 + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
+          renderedPrimCount: refs.renderedPrimCount ?? 0,
+          graphicOnlyCount: refs.windowMacro?.graphicOnly ? refs.windowMacro.count : 0,
+          ...refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length },
+          ...refs.ema?.length && {
+            emaDescriptionCount: refs.emaDescriptionCount,
+            recoveredReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.libraryAnchors?.filter((a) => a.applied).length ?? 0), 0),
+            unresolvedReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.unresolved?.length ?? 0), 0),
+            unnamedAnchorCount: refs.ema.reduce((n2, v) => n2 + v.pins.filter((p) => p.unnamed).length, 0),
+            groupedPortCount: refs.ema.reduce((n2, v) => n2 + (v.groupedPorts?.length ?? 0), 0),
+            candidateSegmentCount: refs.ema.reduce((n2, v) => n2 + (v.topology?.candidates.length ?? 0), 0),
+            candidateRouteCount: refs.ema.reduce((n2, v) => n2 + (v.topology?.routes?.length ?? 0), 0),
+            untracedSegmentCount: refs.ema.reduce((n2, v) => n2 + (v.topology?.untraced?.reduce((m, group) => m + group.segments.length, 0) ?? 0), 0),
+            routePinRowCount: refs.ema.reduce((n2, v) => n2 + v.pins.filter((p) => p.featureRowId != null).length, 0),
+            blockedSegmentCount: refs.ema.reduce((n2, v) => n2 + (v.topology?.blocked.length ?? 0), 0),
+            addressedTransferCount: refs.ema.reduce((n2, v) => n2 + (v.topology?.transferPins.length ?? 0), 0),
+            logicRowCount: refs.ema.reduce((n2, v) => n2 + (v.objects?.reduce((m, o) => m + (o.logic?.rows.length ?? 0), 0) ?? 0), 0),
+            dualPointCount: refs.ema.reduce((n2, v) => n2 + (v.windowPins?.filter((p) => p.symbolName === "DCP2" && v.pins[p.pin].slot === 1).length ?? 0), 0),
+            foldedPointCount: refs.ema.reduce((n2, v) => n2 + (v.foldedPins?.length ?? 0), 0),
+            wireIssues: refs.ema.flatMap((v) => v.wireIssues ?? []),
+            nativeJunctionCount: refs.ema.reduce((n2, v) => n2 + (v.nativeJunctions?.length ?? 0), 0),
+            sharedSegmentCount: refs.ema.reduce((n2, v) => {
+              const seen = /* @__PURE__ */ new Set(), shared = /* @__PURE__ */ new Set();
+              for (const r of v.topology?.routes ?? [])
+                for (const i of r.segments) {
+                  if (seen.has(i))
+                    shared.add(i);
+                  seen.add(i);
+                }
+              return n2 + shared.size;
+            }, 0),
+            nativeWireCount: refs.ema.reduce((n2, v) => n2 + (v.nativeWires?.length ?? 0), 0),
+            windowPinCount: refs.ema.reduce((n2, v) => n2 + (v.windowPins?.length ?? 0), 0),
+            uniqueWindowRowCount: refs.ema.reduce((n2, v) => n2 + (v.windowPins?.filter((p) => p.featureRowId !== void 0).length ?? 0), 0),
+            junctionCount: refs.ema.reduce((n2, v) => n2 + (v.connections?.junctions?.length ?? 0), 0),
+            bridgeCount: refs.ema.reduce((n2, v) => n2 + v.bridges.length + (v.devices?.reduce((m, d) => m + d.bridges.length, 0) ?? 0), 0),
+            markerCount: refs.ema.reduce((n2, v) => n2 + (v.markers?.length ?? 0), 0),
+            transferCount: refs.ema.reduce((n2, v) => n2 + (v.transfers?.length ?? 0), 0)
+          },
+          ...refs.windowMacro && { windowMacroVariantCount: refs.windowMacro.count },
           macroRowCount: hasMacro ? plan?.rows.length ?? 0 : 0,
-          symbolCount: 0,
+          symbolCount: refs.symbolCount ?? 0,
           layoutCount: refs.layoutRefKey ? 1 : 0,
           pictureCount: refs.pictureRefKey ? 1 : 0,
           featureRowCount: featureRows.length,
+          ...part.eplan_source && {
+            sourceTemplateCount: part.eplan_source.variant?.function_templates.length || part.eplan_source.part.function_templates.length,
+            mappedTemplateCount: part.features.some((f) => f.feature_type === "function-template") ? featureRows.filter((row2) => !!row2.featureDefinition).length : 0,
+            parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template").length,
+            sourcePreserved: this.opts.emitExtensionRemark && !!plan
+          },
           macroSymbols: hasMacro ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))] : []
         },
         losses,
@@ -25460,8 +27874,8 @@ var EdzMapper = (() => {
       const list = this.seriesByBrand.get(part.brand_id) ?? [];
       if (!list.length)
         return null;
-      const no = (part.part_number || "").toUpperCase();
-      return list.find((s) => no.includes(s.name.toUpperCase())) ?? null;
+      const no2 = (part.part_number || "").toUpperCase();
+      return list.find((s) => no2.includes(s.name.toUpperCase())) ?? null;
     }
     buildAttributes(part) {
       const attrs = {};
@@ -25505,7 +27919,9 @@ var EdzMapper = (() => {
      *
      * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
      */
-    buildFeatures(part) {
+    buildFeatures(part, approximateRowIds) {
+      if (this.standalone)
+        return [];
       const templates = part.features.filter((f) => f.feature_type === "function-template");
       const rows = [];
       const text = [part.name, part.description, part.type_number, part.part_number].filter(Boolean).join(" ");
@@ -25518,10 +27934,12 @@ var EdzMapper = (() => {
         this.push("info", "NO_FEATURE_TEMPLATE", `\u90E8\u4EF6 ${part.part_number} \u65E0\u529F\u80FD\u6A21\u677F\u4E14\u540D\u79F0\u65E0\u89E6\u70B9\u58F0\u660E\uFF0C\u672A\u4EA7\u529F\u80FD\u884C`);
         return rows;
       }
+      const points = templateTargets(part);
       templates.forEach((f, i) => {
-        const pins = f.pins?.length ? f.pins : this.pinsFromProperties(f);
+        const pins = (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap((pin) => pin.split("\xB6")).filter(Boolean);
         const kind = f.properties?.kind || void 0;
-        const inferred = inferFeature({
+        const point = points.get(f);
+        const inferred = point ? { ...point, via: "eplan" } : inferFeature({
           text: `${text} ${f.name}`,
           poleCount: poleCountFromPins(pins),
           kind,
@@ -25538,29 +27956,31 @@ var EdzMapper = (() => {
           this.featureTargets.set(target.featureDefinition, target);
           this.registerFeature(target);
           if (inferred.approximate) {
+            approximateRowIds?.push(rows.length + 1);
             this.push("warning", "FEATURE_APPROX", `\u90E8\u4EF6 ${part.part_number} \u529F\u80FD\u300C${f.name}\u300D\u8FD1\u4F3C\u6620\u5C04\u5230\u300C${target.featureDefinition}\u300D\uFF0C\u5BFC\u5165\u524D\u8BF7\u786E\u8BA4`, { partNumber: part.part_number, via: inferred.via, target: target.featureDefinition });
           }
         }
-        const row = {
+        const row2 = {
           id: rows.length + 1,
           linkPointIndex: pins.length ? pins.join(" ") : null,
-          linkPointDesc: this.descFromPins(part, pins),
-          isMainFunction: f.is_main === true || i === 0 && !templates.some((x) => x.is_main)
+          linkPointDesc: point?.description || this.descFromPins(part, pins),
+          // A pinless box template may have been omitted. Its first pin is not the box.
+          isMainFunction: !point?.connection && (f.is_main === true || i === 0 && !templates.some((x) => x.is_main))
         };
         if (target) {
-          row.featureDefinition = target.featureDefinition;
+          row2.featureDefinition = target.featureDefinition;
           if (target.symbolName && target.symbolLibraryName) {
-            row.symbolName = target.symbolName;
-            row.symbolLibraryName = target.symbolLibraryName;
+            row2.symbolName = target.symbolName;
+            row2.symbolLibraryName = target.symbolLibraryName;
           }
         }
         for (const [k, v] of Object.entries(f.properties ?? {})) {
           if (FEATURE_PASSTHROUGH.has(k) && v != null && v !== "") {
             ;
-            row[k] = String(v);
+            row2[k] = String(v);
           }
         }
-        rows.push(row);
+        rows.push(row2);
       });
       return rows;
     }
@@ -25593,7 +28013,7 @@ var EdzMapper = (() => {
           return;
         const target = inferred.target;
         this.registerFeature(target);
-        const row = {
+        const row2 = {
           id: rows.length + 1,
           linkPointIndex: pins.join(" "),
           linkPointDesc: this.descFromPins(part, pins),
@@ -25601,10 +28021,10 @@ var EdzMapper = (() => {
           featureDefinition: target.featureDefinition
         };
         if (target.symbolName && target.symbolLibraryName) {
-          row.symbolName = target.symbolName;
-          row.symbolLibraryName = target.symbolLibraryName;
+          row2.symbolName = target.symbolName;
+          row2.symbolLibraryName = target.symbolLibraryName;
         }
-        rows.push(row);
+        rows.push(row2);
       });
       if (rows.length) {
         this.push("warning", "FEATURE_PINS_SYNTHESIZED", `\u90E8\u4EF6 ${part.part_number} \u8FDE\u63A5\u70B9\u4EE3\u53F7\u6309\u540D\u79F0\u58F0\u660E\uFF08${decl.no}NO+${decl.nc}NC\uFF09\u63A8\u5BFC\uFF0C\u975E EDZ \u539F\u503C\uFF0C\u5BFC\u5165\u524D\u8BF7\u6838\u5BF9`, { partNumber: part.part_number, declared: `${decl.no}NO+${decl.nc}NC` });
@@ -25625,7 +28045,7 @@ var EdzMapper = (() => {
         return [];
       this.featureTargets.set(target.featureDefinition, target);
       this.registerFeature(target);
-      const row = {
+      const row2 = {
         id: 1,
         linkPointIndex: null,
         linkPointDesc: "",
@@ -25633,14 +28053,14 @@ var EdzMapper = (() => {
         featureDefinition: target.featureDefinition
       };
       if (target.symbolName && target.symbolLibraryName) {
-        row.symbolName = target.symbolName;
-        row.symbolLibraryName = target.symbolLibraryName;
+        row2.symbolName = target.symbolName;
+        row2.symbolLibraryName = target.symbolLibraryName;
       }
       this.push("info", "FEATURE_BY_NAME", `\u90E8\u4EF6 ${part.part_number} \u65E0\u529F\u80FD\u6A21\u677F\u4E0E\u8FDE\u63A5\u70B9\uFF0C\u6309\u540D\u79F0\u7C7B\u522B\u843D\u300C${target.featureDefinition}\u300D\uFF0C\u672A\u5199\u8FDE\u63A5\u70B9\u4EE3\u53F7`, { partNumber: part.part_number, target: target.featureDefinition, via: inferred.via });
       if (inferred.approximate) {
         this.push("warning", "FEATURE_APPROX", `\u90E8\u4EF6 ${part.part_number} \u540D\u79F0\u7C7B\u522B\u8FD1\u4F3C\u6620\u5C04\u5230\u300C${target.featureDefinition}\u300D\uFF0C\u5BFC\u5165\u524D\u8BF7\u786E\u8BA4`, { partNumber: part.part_number, via: inferred.via, target: target.featureDefinition });
       }
-      return [row];
+      return [row2];
     }
     /** 连接点描述：汇总该功能 pins 的接线能力（截面积 / 根数） */
     descFromPins(part, pins) {
@@ -25668,12 +28088,12 @@ var EdzMapper = (() => {
         if (rel.relationship_type !== kind)
           continue;
         const target = this.partById.get(rel.target_part_id);
-        const no = target?.part_number || rel.properties?.partNumber;
-        if (!no) {
+        const no2 = target?.part_number || rel.properties?.partNumber;
+        if (!no2) {
           this.push("info", "REL_UNRESOLVED", `\u90E8\u4EF6 ${part.part_number} \u7684 ${kind} \u76EE\u6807 ${rel.target_part_id} \u4E0D\u5728\u5305\u5185\uFF0C\u5DF2\u8DF3\u8FC7`);
           continue;
         }
-        out.push({ materialNo: no, clientId: `${kind}${++n2}` });
+        out.push({ materialNo: no2, clientId: `${kind}${++n2}` });
       }
       return out;
     }
@@ -25691,11 +28111,11 @@ var EdzMapper = (() => {
       }).target;
     }
     registerFeature(target) {
-      const key2 = `${target.featurePath.join("/")}::${target.featureDefinition}`;
-      if (this.features.has(key2))
+      const key3 = `${target.featurePath.join("/")}::${target.featureDefinition}`;
+      if (this.features.has(key3))
         return;
       const seq = this.seq.alloc("feature", target.featurePath, target.featureDefinition);
-      this.features.set(key2, {
+      this.features.set(key3, {
         refKey: featureKey(target.featurePath, target.featureDefinition, seq),
         name: target.featureDefinition,
         featurePath: target.featurePath
@@ -27660,8 +30080,8 @@ var EdzMapper = (() => {
     deflateSetDictionary: deflateSetDictionary_1,
     deflateInfo
   };
-  var _has = (obj, key2) => {
-    return Object.prototype.hasOwnProperty.call(obj, key2);
+  var _has = (obj, key3) => {
+    return Object.prototype.hasOwnProperty.call(obj, key3);
   };
   var assign = function(obj) {
     const sources = Array.prototype.slice.call(arguments, 1);
@@ -29963,6 +32383,118 @@ var EdzMapper = (() => {
       return new TextDecoder("utf-8").decode(b);
     return Buffer.from(b).toString("utf-8");
   }
+  function checkPlcFrames(graphs, wires, at, errors) {
+    const name = (g) => g?.symbolInfo?.symbolName;
+    const boxes = graphs.filter((g) => name(g) === "PLCC");
+    const ids = new Set(boxes.map((g) => g.id));
+    if (ids.size !== boxes.length)
+      errors.push(`${at} PLC \u76D2\u5B50 ID \u91CD\u590D`);
+    for (const g of boxes) {
+      const { variantName: variantName2, variant } = g.symbolInfo;
+      const w = Number(g.width), h = Number(g.height);
+      if ((variantName2 ?? variant) !== "A" || variant && variant !== "A" || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1)
+        errors.push(`${at} PLC \u76D2\u5B50\u5FC5\u987B\u4E3A A \u53D8\u4F53\u4E14\u5BBD\u9AD8\u81F3\u5C11 1 mm`);
+      const members = graphs.filter((m) => m?.boxGraph === g.id);
+      if (!members.some((m) => name(m) === "DCP" || name(m) === "PCP"))
+        errors.push(`${at} PLC \u76D2\u5B50 ${g.id} \u7F3A\u5C11\u672C\u76D2\u7684 DCP/PCP \u57FA\u51C6\u70B9`);
+      if (!Array.isArray(g.position))
+        continue;
+      const [x, y] = g.position.map(Number);
+      for (const m of members) {
+        if (!Array.isArray(m.position))
+          continue;
+        const [px2, py] = m.position.map(Number);
+        if (px2 < x - 1e-3 || py < y - 1e-3 || px2 > x + w + 1e-3 || py > y + h + 1e-3)
+          errors.push(`${at} PLC \u7AEF\u70B9 ${m.id} \u5728\u76D2\u5B50\u8303\u56F4\u4E4B\u5916`);
+      }
+    }
+    if (Array.isArray(wires) && wires.some((w) => ids.has(w?.fromSymbol) || ids.has(w?.toSymbol)))
+      errors.push(`${at} \u5BFC\u7EBF\u4E0D\u5F97\u76F4\u63A5\u8FDE\u63A5 PLC \u76D2\u5B50`);
+  }
+  function checkPlcBindings(graphs, extra, at, errors) {
+    const { plcPoints, plcBasePoints } = extra;
+    if (!Array.isArray(plcPoints) && !Array.isArray(plcBasePoints))
+      return;
+    const byId = new Map(graphs.map((g) => [g?.id, g]));
+    const name = (id) => byId.get(id)?.symbolInfo?.symbolName;
+    const bases = /* @__PURE__ */ new Set();
+    if (Array.isArray(plcBasePoints))
+      for (const b of plcBasePoints) {
+        if (!b || bases.has(b.boxGraph) || name(b.boxGraph) !== "PLCC" || name(b.graphId) !== "DCP" || byId.get(b.graphId)?.boxGraph !== b.boxGraph || !["PLCCP", "NWB1CPPOJIC"].includes(b.originalSymbol) || !["network", "common"].includes(b.role)) {
+          errors.push(`${at} PLC \u57FA\u51C6\u70B9\u4E0E\u76D2\u5B50\u6216\u539F\u59CB\u7B26\u53F7\u4E0D\u7B26`);
+          continue;
+        }
+        bases.add(b.boxGraph);
+      }
+    if (Array.isArray(plcPoints))
+      for (const p of plcPoints) {
+        if (p?.nativeCode == null)
+          continue;
+        const record = byId.get(p.graphId)?.attributeRecord;
+        if (!validPlcCode(p.nativeCode) || !p.address || p.conflict || !["PLCCP", "PLC_CBOX_LEFT", "PLC_CBOX_CON"].includes(String(name(p.graphId))) || record?.[p.nativeCode] !== p.address)
+          errors.push(`${at} PLC \u7AEF\u70B9 ${p.graphId} \u539F\u751F\u5730\u5740\u5C5E\u6027\u4E0E\u6765\u6E90\u4E0D\u4E00\u81F4`);
+      }
+  }
+  function checkWires(graphs, wires, at, errors) {
+    const symbols = /* @__PURE__ */ new Set(), ids = /* @__PURE__ */ new Set(), pairs = /* @__PURE__ */ new Set();
+    for (const g of graphs) {
+      if (typeof g?.id !== "string")
+        continue;
+      if (ids.has(g.id))
+        errors.push(`${at} \u91CD\u590D\u56FE\u5143 id ${g.id}`);
+      ids.add(g.id);
+      if (String(g.type).toLowerCase() === "symbol")
+        symbols.add(g.id);
+    }
+    for (const [index, wire] of wires.entries()) {
+      const where = `${at} wires[${index}]`;
+      const w = wire;
+      if (!w || typeof w.id !== "string" || !w.id.trim() || ids.has(w.id)) {
+        errors.push(`${where} \u7F3A\u5C11\u6216\u91CD\u590D\u5BFC\u7EBF id`);
+        continue;
+      }
+      ids.add(w.id);
+      const ends = [];
+      for (const side of ["from", "to"]) {
+        const sym = w[side + "Symbol"], pin = w[side + "Pin"];
+        if (typeof sym !== "string" || !symbols.has(sym) || typeof pin !== "number" || !Number.isSafeInteger(pin) || pin <= 0) {
+          errors.push(`${where} ${side} \u7B26\u53F7\u6216\u5F15\u811A\u5F15\u7528\u65E0\u6548`);
+        } else
+          ends.push(JSON.stringify([sym, pin]));
+      }
+      if (ends.length !== 2)
+        continue;
+      const pair = JSON.stringify(ends.sort());
+      if (ends[0] === ends[1] || pairs.has(pair))
+        errors.push(`${where} \u81EA\u8FDE\u6216\u91CD\u590D\u5BFC\u7EBF`);
+      pairs.add(pair);
+    }
+  }
+  function checkSvgAttributes(svg, at, errors) {
+    const tags = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[A-Za-z_][\w:.-]*/g;
+    const attr = /\s+([\w:.-]+)\s*=\s*(['"])/y;
+    const seen = /* @__PURE__ */ new Set();
+    let tag;
+    while (tag = tags.exec(svg)) {
+      if (tag[0].startsWith("<!"))
+        continue;
+      seen.clear();
+      attr.lastIndex = tags.lastIndex;
+      let pair;
+      while (pair = attr.exec(svg)) {
+        const [, key3, quote] = pair;
+        if (seen.has(key3)) {
+          errors.push(`${at} SVG \u5143\u7D20 ${tag[0].slice(1)} \u91CD\u590D\u5C5E\u6027 ${key3}`);
+          return;
+        }
+        seen.add(key3);
+        const end = svg.indexOf(quote, attr.lastIndex);
+        if (end < 0)
+          return;
+        tags.lastIndex = attr.lastIndex = end + 1;
+      }
+    }
+  }
   var AdsPackager = class {
     /**
      * 打包 ADS 包为 gzip 字节（`.ads` 文件内容）。
@@ -30300,6 +32832,8 @@ var EdzMapper = (() => {
             if (!hasSvg && !hasTransform && !isText) {
               errors.push(`${ga} \u65E2\u65E0 svg \u4E5F\u65E0 transform\uFF08type=${type}\uFF09\uFF0CnHe \u4F1A throw\u300C\u4E0D\u662F EA \u7CBE\u7B80\u683C\u5F0F\u300D`);
             }
+            if (hasSvg)
+              checkSvgAttributes(g.svg, ga, errors);
             if (hasSvg && !EA_WHITELIST.has(type)) {
               errors.push(`${ga} \u4E0D\u652F\u6301\u7684 EA \u57FA\u5143\u7C7B\u578B: ${type}`);
             }
@@ -30313,6 +32847,12 @@ var EdzMapper = (() => {
               }
             }
           }
+          if (Array.isArray(c.wires) && c.wires.length)
+            checkWires(c.graphs, c.wires, va, errors);
+          if (c.extra)
+            checkPlcBindings(c.graphs, c.extra, va, errors);
+          if (boxes.includes("PLCC"))
+            checkPlcFrames(c.graphs, c.wires, va, errors);
           if (boxes.length && !dcps.length) {
             errors.push(`${va} \u542B\u76D2\u5B50\u7B26\u53F7 ${boxes.join("/")} \u4F46\u65E0 DCP/PCP\uFF0CsHe \u4F1A throw\u300C\u5B8F\u76D2\u5B50\u65E0\u8FDE\u63A5\u70B9\uFF0C\u65E0\u6CD5\u5B9A\u57FA\u51C6\u70B9\u300D`);
           }
@@ -30372,6 +32912,7 @@ var EdzMapper = (() => {
       ]);
       for (const [i, s] of ea.entries()) {
         const svg = String(s.svg ?? "");
+        checkSvgAttributes(svg, `${at} shapes[${i}]`, errors);
         const tag = /^<\s*([a-zA-Z][\w:-]*)/.exec(svg.trim())?.[1]?.toLowerCase().replace(/^svg:/, "");
         if (!tag) {
           errors.push(`${at} shapes[${i}] \u65E0\u6CD5\u89E3\u6790 svg \u6839\u6807\u7B7E`);
@@ -30532,19 +33073,21 @@ var EdzMapper = (() => {
           errors.push(`${at} ${label} \u5750\u6807\u975E\u6CD5: ${JSON.stringify(v)}`);
         }
       };
+      if (typeof c.symbol === "string")
+        checkSvgAttributes(c.symbol, `${at} content.symbol`, errors);
       if (c.offset != null)
         pair(c.offset, "content.offset");
-      for (const key2 of ["pins", "pinTexts"]) {
-        const list = c[key2];
+      for (const key3 of ["pins", "pinTexts"]) {
+        const list = c[key3];
         if (list == null)
           continue;
         if (!Array.isArray(list)) {
-          errors.push(`${at} content.${key2} \u5FC5\u987B\u662F\u6570\u7EC4`);
+          errors.push(`${at} content.${key3} \u5FC5\u987B\u662F\u6570\u7EC4`);
           continue;
         }
         for (const [i, item] of list.entries()) {
           if (item?.offset != null)
-            pair(item.offset, `content.${key2}[${i}].offset`);
+            pair(item.offset, `content.${key3}[${i}].offset`);
         }
       }
       if (c.symbol != null && typeof c.symbol !== "string") {
@@ -30608,10 +33151,10 @@ var EdzMapper = (() => {
     const decisions = [];
     const groups = /* @__PURE__ */ new Map();
     for (const r of kept) {
-      const key2 = `${r.variant.toUpperCase()}|${r.representationType}`;
-      const list = groups.get(key2) ?? [];
+      const key3 = `${r.variant.toUpperCase()}|${r.representationType}`;
+      const list = groups.get(key3) ?? [];
       list.push(r);
-      groups.set(key2, list);
+      groups.set(key3, list);
     }
     const removed = /* @__PURE__ */ new Set();
     for (const list of groups.values()) {
@@ -30650,158 +33193,6 @@ var EdzMapper = (() => {
       }
     }
     return { kept: kept.filter((r) => !removed.has(r.id)), decisions };
-  }
-
-  // packages/ads-mapper/dist/symbol-rename.js
-  var LIB_SPECIAL = "SPECIAL";
-  var LIB_IEC = "IEC_SYS_Symbol";
-  var UNCONDITIONAL_RENAME = {
-    DCPNG: "DCP",
-    PLCCPOV: "PLCCP"
-  };
-  var VARIANT_ALWAYS_A = /* @__PURE__ */ new Set(["PLCC"]);
-  var VARIANT_COMPRESS_NAMES = /* @__PURE__ */ new Set([
-    "PLCCP",
-    "PLCCP2",
-    "PLCCPOV",
-    "DCP2",
-    "DCP"
-  ]);
-  var VARIANT_COMPRESS = {
-    E: "A",
-    F: "B",
-    G: "C",
-    H: "D"
-  };
-  var BREAK_NEAR_MM = 20;
-  var BREAK_SYMBOLS = /* @__PURE__ */ new Set(["ACBP", "DCBR", "CBRK", "BRK"]);
-  function isBreakByDefinition(def) {
-    return typeof def === "string" && def.includes("\u65AD\u5F00");
-  }
-  function isSpecial(lib) {
-    return String(lib ?? "").trim().toUpperCase() === LIB_SPECIAL;
-  }
-  function isPlcConnectionPoint(row) {
-    if (VARIANT_COMPRESS_NAMES.has(row.symbolName.trim().toUpperCase()))
-      return true;
-    const def = String(row.featureDefinition ?? "");
-    return def.includes("PLC") && def.includes("\u8FDE\u63A5\u70B9");
-  }
-  function normalizeVariant(row) {
-    const name = row.symbolName.trim().toUpperCase();
-    const cur = String(row.variant ?? "").trim().toUpperCase() || "A";
-    if (VARIANT_ALWAYS_A.has(name)) {
-      if (cur === "A")
-        return { variant: "A" };
-      return {
-        variant: "A",
-        decision: {
-          id: row.id,
-          field: "variant",
-          from: cur,
-          to: "A",
-          reason: `${name} \u7CFB\u7EDF\u53EA\u6709\u53D8\u4F53 A\uFF08\u6307\u5357\u7B2C 80 \u884C\uFF09`
-        }
-      };
-    }
-    if (isPlcConnectionPoint(row) && VARIANT_COMPRESS[cur]) {
-      const to = VARIANT_COMPRESS[cur];
-      return {
-        variant: to,
-        decision: {
-          id: row.id,
-          field: "variant",
-          from: cur,
-          to,
-          reason: "PLC \u8FDE\u63A5\u70B9/DCP2 \u7684 E/F/G/H \u53D8\u91CF\u5199\u6210 A/B/C/D\uFF08\u6307\u5357\u7B2C 81 \u884C\uFF09"
-        }
-      };
-    }
-    return { variant: cur };
-  }
-  function variantSide(variant) {
-    switch (String(variant ?? "").trim().toUpperCase()) {
-      case "A":
-        return "below";
-      case "B":
-        return "right";
-      case "C":
-        return "above";
-      case "D":
-        return "left";
-      default:
-        return null;
-    }
-  }
-  function hasNearbyBreak(dcp2, others) {
-    if (!dcp2.position)
-      return null;
-    const side = variantSide(dcp2.variant);
-    if (!side)
-      return null;
-    let best = null;
-    let bestDist = Infinity;
-    for (const o of others) {
-      if (o.id === dcp2.id)
-        continue;
-      const nm = o.symbolName.trim().toUpperCase();
-      if (!BREAK_SYMBOLS.has(nm) && !isBreakByDefinition(o.featureDefinition))
-        continue;
-      if (!o.position)
-        continue;
-      const dx = o.position[0] - dcp2.position[0];
-      const dy = o.position[1] - dcp2.position[1];
-      const onSide = side === "below" ? dy > 0 : side === "above" ? dy < 0 : side === "right" ? dx > 0 : dx < 0;
-      if (!onSide)
-        continue;
-      const d = Math.hypot(dx, dy);
-      if (d > BREAK_NEAR_MM)
-        continue;
-      if (d < bestDist) {
-        bestDist = d;
-        best = o;
-      }
-    }
-    return best;
-  }
-  function normalizeSymbolRows(rows) {
-    const decisions = [];
-    const stage1 = rows.map((r) => {
-      const { variant, decision } = normalizeVariant(r);
-      if (decision)
-        decisions.push(decision);
-      return { ...r, variant, position: r.position ? [...r.position] : void 0 };
-    });
-    const stage2 = stage1.map((r) => {
-      const nm = r.symbolName.trim().toUpperCase();
-      const to = UNCONDITIONAL_RENAME[nm];
-      if (!to || !isSpecial(r.symbolLibraryName))
-        return r;
-      decisions.push({
-        id: r.id,
-        field: "name",
-        from: r.symbolName,
-        to,
-        reason: `SPECIAL \u5E93 ${nm} \u5728 ADS \u4E0D\u5B58\u5728\uFF0C\u5199\u6210 ${to}\uFF08\u6307\u5357\u7B2C 78\u201379 \u884C\uFF09`
-      });
-      return { ...r, symbolName: to, symbolLibraryName: LIB_SPECIAL };
-    });
-    const out = stage2.map((r) => {
-      if (r.symbolName.trim().toUpperCase() !== "DCP2")
-        return r;
-      const hit = hasNearbyBreak(r, stage2);
-      if (!hit)
-        return r;
-      decisions.push({
-        id: r.id,
-        field: "name",
-        from: r.symbolName,
-        to: "DCP",
-        reason: `\u53D8\u91CF ${r.variant} \u65B9\u5411 ${BREAK_NEAR_MM}mm \u5185\u6709\u65AD\u5F00\u7B26\u53F7 ${hit.symbolName}\uFF08\u6307\u5357\u7B2C 82 \u884C\uFF09`
-      });
-      return { ...r, symbolName: "DCP" };
-    });
-    return { rows: out, decisions };
   }
 
   // packages/ads-mapper/dist/index.js

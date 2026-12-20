@@ -42,6 +42,7 @@ import type {
 } from './types/ads.js'
 import type { EaShape } from './types/ads.js'
 import { EA_IDENTITY_TRANSFORM } from './types/ads.js'
+import { devicePins } from './ema-window.js'
 import { escapeXml, shapesToSvgGroup, symbolToEaShapes, prim2dBounds } from './geometry.js'
 import { prim2dToProductShapes, productShapesToSvgGroup } from './product-shapes.js'
 import type { EplanVariant, Model2d, Prim2d, UserSymbol } from './types/intermediate.js'
@@ -157,12 +158,13 @@ export interface SymbolVariantResult {
   height: number
   /** 连接点数 */
   pinCount: number
+  renderedPrimCount?: number
 }
 
 /**
  * OpenECraft 符号变体 → ADS 变体（原理图符号 / 布局）。
  *
- * 坐标处理：`symbolToEaShapes` 翻 y 并平移到非负象限（保 4 mm 网格，不缩放），
+ * 坐标处理：`symbolToEaShapes` 统一 y 方向并平移到非负象限（保 4 mm 网格，不缩放），
  * 再整体平移到画布中心，使 `content.offset = [-w/2, -h/2]`。
  *
  * @param repType `'1'` 原理图符号 / `'10'` 布局
@@ -185,13 +187,14 @@ export function symbolVariant(
   const dy = center[1] - geo.height / 2
 
   const shapes = geo.shapes.map((s) => shiftShape(s, dx, dy))
+  const records = devicePins(v)
   const pins = geo.pins.map((p, i) => ({
     id: `${idPrefix}p${i + 1}`,
     pinId: i + 1,
     x: p.x + dx,
     y: p.y + dy,
     index: p.label || String(i + 1),
-    desc: p.label || `连接点描述[${i + 1}]`,
+    desc: records?.[i].description || p.description || p.label || `连接点描述[${i + 1}]`,
   }))
   // ABB/Siemens 的 ft6 符号 pins 为空（引擎未解出 native pin）；
   // 此时不产 pin shape（避免 pinId 无意义），由 features 行承载连接点代号。
@@ -200,7 +203,8 @@ export function symbolVariant(
 
   const content: AdsSymbolVariantContent = {
     offset: [-geo.width / 2, -geo.height / 2],
-    symbol: shiftSvgGroup(shapesToSvgGroup(shapes), dx, dy),
+    // shapes 已在画布内居中，预览与编辑坐标必须完全一致。
+    symbol: shapesToSvgGroup(shapes),
     pins: pins.map((p) => contentPin(p.pinId, p.x, p.y, p.index, p.desc, center)),
     pinTexts: pinTexts(pins, center),
     markLetter: symbol.letter || undefined,
@@ -219,6 +223,7 @@ export function symbolVariant(
     width: geo.width,
     height: geo.height,
     pinCount: pins.length,
+    renderedPrimCount: geo.renderedPrimCount,
   }
 }
 
@@ -243,6 +248,9 @@ export function shiftSvgCoords(svg: string, dx: number, dy: number): string {
   // x / x1 / x2 / cx 加 dx；y / y1 / y2 / cy 加 dy
   for (const k of ['x', 'x1', 'x2', 'cx']) out = shiftAttrOn(out, k, dx)
   for (const k of ['y', 'y1', 'y2', 'cy']) out = shiftAttrOn(out, k, dy)
+  // The text rotation pivot must move with the text's x/y attributes.
+  out = out.replace(/transform="rotate\(([-\d.e+]+) ([-\d.e+]+) ([-\d.e+]+)\)"/g,
+    (_m, angle, x, y) => `transform="rotate(${angle} ${round(Number(x) + dx)} ${round(Number(y) + dy)})"`)
   out = out.replace(/points="([^"]*)"/g, (_m, pts: string) => {
     const shifted = pts
       .trim()
@@ -261,14 +269,9 @@ export function shiftSvgCoords(svg: string, dx: number, dy: number): string {
 function shiftAttrOn(svg: string, name: string, d: number): string {
   // 前置必须是空白，避免 x 命中 x1 / cx / rx
   return svg.replace(
-    new RegExp(`(\\s)${name}="([-\\d.]+)"`, 'g'),
+    new RegExp(`(\\s)${name}="([-\\d.e+]+)"`, 'g'),
     (_m, sp, v) => `${sp}${name}="${round(Number(v) + d)}"`,
   )
-}
-
-function shiftSvgGroup(group: string, dx: number, dy: number): string {
-  if (dx === 0 && dy === 0) return group
-  return `<g transform="translate(${round(dx)},${round(dy)})">${group}</g>`
 }
 
 /**

@@ -78,7 +78,8 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { fitSymbol } from './geometry.js'
+import { templateTargets } from './device-points.js'
+import { fitSymbol, symbolBounds } from './geometry.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
 import { auxPinGroups, declaredContacts } from './pin-codes.js'
 import {
@@ -88,6 +89,14 @@ import {
   type PinPolicy,
   type SymbolPolicy,
 } from './macro-map.js'
+import { applyEmaDescriptions, emaConnections, groupedPorts } from './ema-connections.js'
+import { dualWindow } from './ema-dual.js'
+import { wireModels } from './ema-wire-models.js'
+import { resolvePlcAttribute } from './ema-plc-attribute.js'
+import { plcAddressMap } from './ema-plc-address.js'
+import { plcWindows } from './ema-plc.js'
+import { graphicWindows } from './ema-graphics.js'
+import { windowVariants } from './ema-window.js'
 import { macroVariant } from './macro-content.js'
 import { categoryFromMacroPath, isSchematicMacroSource } from './macro-category.js'
 import {
@@ -136,6 +145,14 @@ export interface MapOptions {
    * 丢失的原值会写进 `otherAttributes.edzImport` 扩展备注。
    */
   emitMacros?: boolean
+  /** Optional local ADS list-variant-content rows. No models means no wires. */
+  wireModels?: unknown[]
+  /** Explicit project addresses keyed by materialNo + full terminal. */
+  plcAddresses?: unknown[]
+  /** Eleace list-attribute-info response or PLCCP list-variant-content. */
+  plcAttributes?: unknown
+  /** Keep original point symbols even if only a graphical frame can be exported. */
+  keepPlcSymbols?: boolean
   /** 宏内符号选择策略。默认 'shortest'（白名单优先 + 最短名兜底） */
   macroSymbolPolicy?: SymbolPolicy
   /** 宏内连接点代号策略。默认 'override-verified'（仅对已实测 pin 数的符号覆盖） */
@@ -153,9 +170,15 @@ const DEFAULT_ROOT = 'EDZ 导入'
 
 /** `buildPartResources` 的出参（含宏计划，供 buildMaterial 写扩展备注） */
 interface BuiltRefs {
+  symbolCount?: number
+  approximateRowIds?: number[]
+  ema?: ReturnType<typeof emaConnections>
+  emaDescriptionCount?: number
   pictureRefKey?: string
   layoutRefKey?: string
   macroRefKey?: string
+  windowMacro?: { refKey: string; count: number; graphicOnly?: boolean }
+  renderedPrimCount?: number
   featureRows?: AdsMaterialFeatureItem[]
   overrides?: EdzImportExtension['overrides']
   macroPlan?: MacroPlan
@@ -185,7 +208,13 @@ const FEATURE_PASSTHROUGH = new Set([
 export class AdsMapper {
   private diagnostics: MapDiagnostic[] = []
   private seq = new SeqAllocator()
-  private opts: Required<MapOptions>
+  private opts: Required<Omit<MapOptions, 'wireModels' | 'plcAttributes'>>
+  private standalone = false
+  private readonly macroOption?: boolean
+  private requestedWires: boolean
+  private readonly plcCode?: number
+  private plcTable = plcAddressMap([])
+  private models: ReturnType<typeof wireModels>
   private root: string
 
   private brandById = new Map<string, Brand>()
@@ -204,7 +233,10 @@ export class AdsMapper {
   private report: ConvertReport | null = null
 
   constructor(options: MapOptions = {}) {
+    this.macroOption = options.emitMacros
     this.opts = {
+      plcAddresses: options.plcAddresses ?? [],
+      keepPlcSymbols: options.keepPlcSymbols ?? false,
       rootFolder: options.rootFolder ?? DEFAULT_ROOT,
       emitSymbols: options.emitSymbols ?? true,
       emitLayouts: options.emitLayouts ?? true,
@@ -216,10 +248,17 @@ export class AdsMapper {
       nameOverride: options.nameOverride ?? 'off',
       emitExtensionRemark: options.emitExtensionRemark ?? true,
     }
+    const supplied = Array.isArray(options.wireModels) ? options.wireModels : []
+    this.requestedWires = supplied.length > 0
+    this.models = wireModels(supplied)
+    this.plcCode = resolvePlcAttribute(options.plcAttributes, supplied)?.code
     this.root = this.opts.rootFolder
   }
 
   mapToAds(pkg: IntermediatePackage): AdsPackage {
+    this.standalone = pkg.metadata.source_format === 'eplan-ema'
+    this.opts.emitMacros = this.macroOption ?? (this.standalone || this.opts.plcAddresses.length > 0 || this.plcCode != null)
+    this.plcTable = plcAddressMap(this.opts.plcAddresses)
     this.diagnostics = []
     this.seq = new SeqAllocator()
     this.features.clear()
@@ -258,6 +297,11 @@ export class AdsMapper {
       materials.push(this.buildMaterial(part, built))
     }
 
+    const unused = [...this.plcTable.values()].filter(r => !r.used)
+    if (unused.length) this.push('warning', 'PLC_MAP_UNUSED',
+      `PLC 地址表中 ${unused.length} 条记录未匹配到已导出的 I/O 端子`,
+      { terminals: unused.slice(0, 20).map(r => r.materialNo + ' / ' + r.terminal) })
+
     const resources: AdsResources = {
       categoryTree: this.buildTree(pkg.categories.map((c) => c.path)),
       folderTrees: {
@@ -281,7 +325,7 @@ export class AdsMapper {
       resources,
     }
     this.validateReferences(out)
-    this.report = buildReport({ parts: this.partReports })
+    this.report = buildReport({ parts: this.partReports, producer: this.standalone ? 'openecraft-ema→ads' : undefined })
     return out
   }
 
@@ -419,7 +463,9 @@ export class AdsMapper {
           .map((v, i) => symbolVariant(v, variantName(i), '1', `s${seq}_${i}_`))
           .filter((r): r is NonNullable<typeof r> => r != null)
         if (variants.length) {
-          const target = this.resolvePartFeature(part)
+          const target = this.standalone ? null : this.resolvePartFeature(part)
+          out.renderedPrimCount = variants.reduce((n, v) => n + (v.renderedPrimCount ?? 0), 0)
+          out.symbolCount = 1
           symbols.push({
             refKey,
             name,
@@ -440,8 +486,10 @@ export class AdsMapper {
     //
     // 必须放在 buildFeatures 之后才能拿到功能行；这里先算一遍功能行
     // （buildMaterial 会再算一次，两者都是纯函数，结果一致）。
-    const featureRows = this.buildFeatures(part)
-    const override = applyNameOverride(part, featureRows, this.opts.nameOverride)
+    out.approximateRowIds = []
+    const featureRows = this.buildFeatures(part, out.approximateRowIds)
+    out.emaDescriptionCount = applyEmaDescriptions(part, featureRows)
+    const override = applyNameOverride(part, featureRows, this.standalone ? 'off' : this.opts.nameOverride)
     const rows = override.rows
     out.featureRows = rows
     out.overrides = override.records
@@ -453,8 +501,22 @@ export class AdsMapper {
     })
     out.macroPlan = plan
 
+    const dual = this.opts.emitMacros && plan.blockers.some(b =>
+      b.code === 'MACRO_DEVICE_POINTS' || b.code === 'MACRO_NO_FEATURE_ROWS')
+      ? dualWindow(part, rows, this.models) : undefined
+    const groups = groupedPorts(part)
+    const plc = this.opts.emitMacros && !dual && !plan.eligible ? plcWindows(part, rows, groups, this.models, this.plcTable, this.opts.keepPlcSymbols, this.plcCode) : undefined
     if (this.opts.emitMacros) {
-      if (plan.eligible) {
+      const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : (this.standalone || plan.blockers.some(b =>
+        b.code === 'MACRO_DEVICE_POINTS')) && windowVariants(part, rows, this.standalone)
+      const windows = native || (this.standalone && graphicWindows(part))
+      if (windows) {
+        const name = `${baseName}_窗口宏`
+        const refKey = macroKey(folder, name, this.seq.alloc('macro', folder, name))
+        macros.push({ refKey, name, description: part.description || undefined,
+          category: 'WINDOW_MACRO', folderPath: folder, variants: windows })
+        out.windowMacro = { refKey, count: windows.length, ...(!native && { graphicOnly: true }) }
+      } else if (plan.eligible) {
         const name = `${baseName}_宏`
         const seq = this.seq.alloc('macro', folder, name)
         const refKey = macroKey(folder, name, seq)
@@ -466,7 +528,7 @@ export class AdsMapper {
           const src = (part.variants ?? []).find(
             (v) => isSchematicMacroSource(v.function_type) && v.macro_source,
           )
-          const srcPath = (src?.macro_source as { path?: string } | undefined)?.path
+          const srcPath = src?.macro_source?.path
           const decision = categoryFromMacroPath(srcPath)
           macros.push({
             refKey,
@@ -504,6 +566,7 @@ export class AdsMapper {
       }
     }
 
+    out.ema = emaConnections(part, rows, !!out.windowMacro && !out.windowMacro.graphicOnly, dual, plc, groups)
     return out
   }
 
@@ -542,18 +605,25 @@ export class AdsMapper {
     }
     const ft6 = (part.variants ?? []).find((v) => v.function_type === 6 && v.symbol?.prims?.length)
     if (!ft6) return null
-    // 诚实记录：厂商 GROUPSYMBOLMACRO 指向的是 2D 面板/安装面宏（ft6），
-    // 不是原理图宏。它只能产布局图形，不能用来放原理图。
-    const srcPath = (ft6.macro_source as { path?: string } | undefined)?.path
+    // 同一 EMA 可能兼有 ft1 和 ft6，布局仅取 ft6 变体。
+    const srcPath = ft6.macro_source?.path
     if (srcPath) {
       this.push(
         'info',
         'MACRO_2D_PANEL',
-        `部件 ${part.part_number} 厂商宏 ${srcPath} 是 2D 面板宏（ft6），已用作布局图形，非原理图宏`,
+        `部件 ${part.part_number} 厂商宏 ${srcPath} 的 2D 面板变体（ft6）用于布局图形`,
         { partNumber: part.part_number, macroPath: srcPath },
       )
     }
     const dims = this.dims(part)
+    if (this.standalone) {
+      // Draw in the original millimetres. The graphic envelope is not
+      // evidence of the product's physical dimensions.
+      const b = symbolBounds(ft6.symbol.prims)
+      if (!b) return null
+      dims.width = b.maxX - b.minX
+      dims.height = b.maxY - b.minY
+    }
     if (!(dims.width > 0) || !(dims.height > 0)) {
       this.push('info', 'LAYOUT_NO_DIMS', `部件 ${part.part_number} 缺宽高，未产布局`)
       return null
@@ -607,6 +677,131 @@ export class AdsMapper {
     // `otherAttributes` 顶层自定义键可活到服务器：PHe 只改 attributes 内 17 键，
     // zHe/QHe 只换 attributes/features，Fvt 的排除清单不含顶层未知键。
     const plan = refs.macroPlan
+    const provenance = this.macroProvenanceNotes(part, !!refs.macroRefKey)
+    if (refs.approximateRowIds?.length) {
+      provenance.push({ code: 'FEATURE_APPROX', message: `近似映射功能行 ${refs.approximateRowIds.join(', ')}，请按原模板确认` })
+    }
+    const pending = refs.ema?.flatMap(v => v.unresolved ?? []) ?? []
+    if (pending.length) {
+      const message = `仍有 ${pending.length} 条库引用未确定端点关系，未生成对应的接线`
+      provenance.push({ code: 'EMA_UNRESOLVED', message })
+      this.push('warning', 'EMA_UNRESOLVED', message, { partNumber: part.part_number })
+    }
+    const applied = refs.ema?.flatMap(v => v.libraryAnchors?.filter(a => a.applied) ?? []) ?? []
+    if (applied.length) {
+      const message = `按库定义定位 ${applied.length} 条引用，未从无代号端点推断端子编号`
+      provenance.push({ code: 'EMA_ANCHORS', message })
+      this.push('info', 'EMA_ANCHORS', message, { partNumber: part.part_number })
+    }
+    if (refs.emaDescriptionCount) {
+      provenance.push({ code: 'EMA_SIGNALS', message: `从同一 EMA 主变体的 A186 补充了 ${refs.emaDescriptionCount} 个连接点说明` })
+    }
+    if (refs.ema?.some(v => v.markers?.length || v.transfers?.length || v.connections || v.invalidBridgeCount || v.bridges.length || v.devices?.length)) {
+      provenance.push({ code: 'EMA_TOPOLOGY', message: '保留电位传递和连接标记供核对，未将电位桥转换为导线' })
+    }
+    const candidates = refs.ema?.reduce((n, v) => n + (v.topology?.candidates.length ?? 0), 0) ?? 0
+    if (candidates) {
+      const count = refs.ema!.reduce((n, v) => n + (v.topology?.routes?.length ?? 0), 0)
+      const wires = refs.ema!.reduce((n, v) => n + (v.nativeWires?.length ?? 0), 0)
+      const status = wires ? `已按本地引脚模型写入 ${wires} 条实验性导线，请在目标平台核对` :
+        this.requestedWires ? '路径或引脚模型未通过完整核对，未生成导线' : '仅供复核，未生成导线'
+      const message = `发现 ${candidates} 段同轴相向的候选连接，追踪到 ${count} 条端点间路径，${status}`
+      this.push('info', 'EMA_CANDIDATES', message, { partNumber: part.part_number })
+      provenance.push({ code: 'EMA_CANDIDATES', message })
+    }
+    if (this.opts.emitMacros && !refs.windowMacro && part.variants?.some(v => v.function_type === 1 &&
+        v.ema_functions?.some(f => f.special && f.master === '22'))) {
+      const message = '双端设备宏的对象、槽位或几何未能完整匹配，已跳过独立窗口宏'
+      provenance.push({ code: 'EMA_DUAL_INCOMPLETE', message })
+      this.push('info', 'EMA_DUAL_INCOMPLETE', message, { partNumber: part.part_number })
+    }
+    const networkContacts = refs.ema?.flatMap(v =>
+      v.windowPins?.filter(l => l.symbolName === 'NWB1CPPOJIC') ?? []) ?? []
+    if (networkContacts.length) {
+      const numbered = networkContacts.filter(l => l.qualifiedLabel).length
+      const message = `${networkContacts.length} 个网络端点按功能近似使用 NWB1CPPOJIC，其中 ${numbered} 个保留源端子代号。未指定系统引脚 ID。`
+      provenance.push({ code: 'EMA_NETWORK_APPROX', message })
+      this.push('warning', 'EMA_NETWORK_APPROX', message, { partNumber: part.part_number })
+    }
+    const wireIssues = refs.ema?.flatMap(v => v.wireIssues ?? []) ?? []
+    if (wireIssues.length) {
+      const message = '窗口宏接线未启用或未通过核对。' + wireIssues.join('、')
+      provenance.push({ code: 'EMA_WIRE_MODELS', message })
+      this.push(this.requestedWires ? 'warning' : 'info', 'EMA_WIRE_MODELS', message, { partNumber: part.part_number })
+    }
+    if (this.standalone) {
+      provenance.push({ code: 'STANDALONE_EMA', message: '独立 EMA 使用内容生成的占位编号，无物料模板。' })
+      if (part.variants?.some(v => v.function_type === 10)) {
+        provenance.push({ code: 'EMA_3D', message: '3D 表示未转为可编辑模型，预览图仅供参考。' })
+      }
+    }
+    const conflicts = refs.ema?.flatMap(v => v.windowPins?.filter(p => p.definitionConflict) ?? []) ?? []
+    if (conflicts.length) {
+      const message = `${conflicts.map(p => p.qualifiedLabel).join('、')} 在 EMA 中为 PE，部件模板为常规连接点。仅保留代号与位置，未指定接地功能或关联功能行。`
+      provenance.push({ code: 'EMA_POINT_CONFLICT', message })
+      this.push('warning', 'EMA_POINT_CONFLICT', message, { partNumber: part.part_number })
+    }
+    const strips = refs.ema?.filter(v => v.plcKind === 'strip') ?? []
+    if (strips.length) {
+      const message = `已生成 ${strips.length} 个 PLC 插头视图，保留端点描述，未推断针号或关联物料行。`
+      this.push('info', 'EMA_PLC_STRIP', message, { partNumber: part.part_number })
+      provenance.push({ code: 'EMA_PLC_STRIP', message })
+    }
+    const boxes = refs.ema?.filter(v => v.plcKind === 'box') ?? []
+    if (boxes.length) {
+      const native = boxes.flatMap(v => v.plcFrames ?? []).filter(f => f.native).length
+      const fallback = boxes.reduce((n, v) => n + (v.plcBoxCount ?? 0), 0) - native
+      const adapted = boxes.flatMap(v => v.plcFrames?.flatMap(f => f.adaptedBase ?? []) ?? [])
+      const message = `已生成 ${native} 个原生 PLC 盒子，${fallback} 个保留源图轮廓。`
+      if (adapted.length) {
+        const common = adapted.filter(p => p.role === 'common').length
+        const detail = `为满足盒子基准点要求，${common} 个公共端、${adapted.length - common} 个网络插口改用 DCP，原坐标与端子属性保留。`
+        this.push('warning', 'EMA_PLC_BASE', detail, { partNumber: part.part_number })
+        provenance.push({ code: 'EMA_PLC_BASE', message: detail })
+      }
+      this.push('info', 'EMA_PLC_BOX', message, { partNumber: part.part_number })
+      provenance.push({ code: 'EMA_PLC_BOX', message })
+    }
+    const points = refs.ema?.flatMap(v => v.windowPins?.flatMap(l => l.plc ? [l.plc] : []) ?? []) ?? []
+    if (points.length) {
+      const mapped = points.filter(p => p.address).length
+      const conflicts = points.filter(p => p.conflict).length
+      const native = points.filter(p => p.nativeCode != null).length
+      const note = native ? `使用目标平台 PLC 地址属性 ${this.plcCode}。` :
+        mapped ? '未提供目标属性定义，地址仅写入功能文本与扩展数据。' : '未从通道号推算项目地址。'
+      const message = `PLC 输入输出共 ${points.length} 个视图端点，已写入地址 ${mapped} 个，原生属性 ${native} 个，冲突 ${conflicts} 个。${note}`
+      this.push(conflicts || native < mapped ? 'warning' : 'info', 'EMA_PLC_ADDRESS', message, { partNumber: part.part_number })
+      provenance.push({ code: 'EMA_PLC_ADDRESS', message })
+    }
+    if (boxes.some(v => v.hiddenPlcPin != null)) {
+      const message = '隐藏插头的点号只作占位，保留源位置和两侧断点，未生成可见端子。'
+      this.push('warning', 'EMA_PLC_HIDDEN', message, { partNumber: part.part_number })
+      provenance.push({ code: 'EMA_PLC_HIDDEN', message })
+    }
+    const skipped = this.opts.emitMacros && refs.ema?.filter(v => !v.plcKind &&
+      v.objects?.some(o => o.special ? o.master === '1' && o.definition.join('/') === '301/1/1' :
+        o.master === '352' && o.definition[0] === '300'))
+    if (skipped && skipped.length) {
+      const message = `${skipped.length} 个 PLC 视图缺少可逐点核对的端子或完整几何，未生成对应窗口视图。`
+      const views = skipped.map(v => [v.functionType, v.variantId])
+      provenance.push({ code: 'EMA_PLC_SKIPPED', message, detail: { views } })
+      this.push('warning', 'EMA_PLC_SKIPPED', message, { partNumber: part.part_number, views })
+    }
+    if (refs.windowMacro?.graphicOnly) {
+      const message = '仅保留图形或中断点文字，未创建电气端点或导线。'
+      provenance.push({ code: 'EMA_GRAPHIC_ONLY', message, detail: refs.windowMacro })
+      this.push('warning', 'EMA_GRAPHIC_ONLY', message, { partNumber: part.part_number })
+    } else if (refs.windowMacro) {
+      const message = this.standalone ? '独立窗口宏保留设备连接点，未生成物料功能行。' :
+        '已生成独立窗口宏，未绑定材料以保留功能行。放置后请核对连接点代号和方向。'
+      provenance.push({ code: 'EMA_WINDOW_MACRO', message, detail: refs.windowMacro })
+      this.push('info', 'EMA_WINDOW_MACRO', message, { partNumber: part.part_number, ...refs.windowMacro })
+    }
+    for (const note of provenance) {
+      if (note.code === 'MACRO_SERIES_MISMATCH') {
+        this.push('warning', note.code, note.message, { partNumber: part.part_number, ...note.detail })
+      }
+    }
     if (this.opts.emitExtensionRemark && plan) {
       const ext = buildExtension({
         featureRows,
@@ -614,15 +809,27 @@ export class AdsMapper {
         overrides: refs.overrides,
         // 宏来源诚实性同样进扩展备注（裁决 2：报告 + 备注两处都要）
         notes: [
-          ...this.macroProvenanceNotes(part, !!refs.macroRefKey),
+          ...provenance,
           ...this.edzSymbolAttrNotes(part),
         ],
       })
+      if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
+      if (refs.ema?.length) ext.emaConnections = refs.ema
+      if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
+      if (this.standalone) {
+        const src = part.source_data
+        ext.standaloneEma = {
+          syntheticPartNumber: true, macroName: part.name,
+          version: typeof src?.version === 'string' ? src.version : undefined,
+          pxfVersion: typeof src?.pxfVersion === 'string' ? src.pxfVersion : undefined,
+        }
+      }
+      if (part.eplan_source) ext.eplanSource = part.eplan_source
       ;(other as Record<string, unknown>)[EXTENSION_KEY] = ext
     }
 
     // ---- 逐部件报告（裁决 2+4）----
-    this.partReports.push(this.buildPartReport(part, refs, featureRows))
+    this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance))
 
     const material: AdsMaterial = {
       refKey: materialKey(part.part_number, part.id),
@@ -669,8 +876,7 @@ export class AdsMapper {
    *
    * - `MACRO_SYNTHESIZED`：产了宏但无厂商原理图宏（ft1/2/4）⇒ 宏是合成的，
    *   不是厂商原始放置组合，用户需知道这点。
-   * - `MACRO_2D_PANEL`：厂商 GROUPSYMBOLMACRO 指向的是 ft6 2D 面板宏，
-   *   只能作布局图形，不能放原理图。
+   * - `MACRO_2D_PANEL`：仅描述 ft6 变体，不能据此排除同文件的原理图变体。
    */
   private macroProvenanceNotes(part: Part, hasMacro: boolean): PartReport['notes'] {
     const out: PartReport['notes'] = []
@@ -678,7 +884,7 @@ export class AdsMapper {
       const src = (part.variants ?? []).find(
         (v) => isSchematicMacroSource(v.function_type) && v.macro_source,
       )
-      const srcPath = (src?.macro_source as { path?: string } | undefined)?.path
+      const srcPath = src?.macro_source?.path
       const decision = categoryFromMacroPath(srcPath)
       if (decision.basis === 'synthesized') {
         out.push({
@@ -689,13 +895,29 @@ export class AdsMapper {
       }
     }
     const ft6 = (part.variants ?? []).find((v) => v.function_type === 6 && v.symbol?.prims?.length)
-    const panelPath = (ft6?.macro_source as { path?: string } | undefined)?.path
+    const panelPath = ft6?.macro_source?.path
     if (panelPath) {
       out.push({
         code: 'MACRO_2D_PANEL',
-        message: `厂商宏 ${panelPath} 是 2D 面板宏（ft6），仅用作布局图形，不能放原理图`,
+        message: `厂商宏 ${panelPath} 的 2D 面板变体（ft6）仅用于布局图形`,
         detail: { macroPath: panelPath, functionType: 6 },
       })
+    }
+    // Compare like-for-like family prefixes (ACS510 vs ACS550). A vendor may
+    // intentionally share drawings, so keep the declared reference unchanged.
+    const model = part.type_number?.match(/^([a-z]+)(\d+)(?:[-_.]|$)/i)
+    if (model) {
+      const paths = new Set(part.variants?.map(v => v.macro_source?.path))
+      for (const path of paths) {
+        const family = path?.split(/[\\/]/).pop()?.match(/^([a-z]+)(\d+)(?:[-_.]|$)/i)
+        if (family && family[1].toUpperCase() === model[1].toUpperCase() && family[2] !== model[2]) {
+          out.push({
+            code: 'MACRO_SERIES_MISMATCH',
+            message: `型号 ${part.type_number} 引用不同系列的宏 ${path}，已保留厂商引用，请核对适用性`,
+            detail: { model: part.type_number, macroPath: path },
+          })
+        }
+      }
     }
     return out
   }
@@ -740,6 +962,7 @@ export class AdsMapper {
     part: Part,
     refs: BuiltRefs,
     featureRows: readonly AdsMaterialFeatureItem[],
+    provenance: PartReport['notes'],
   ): PartReport {
     const plan = refs.macroPlan
     const hasMacro = !!refs.macroRefKey
@@ -782,20 +1005,94 @@ export class AdsMapper {
     }
 
     // 宏来源诚实性（用户裁决：收进转换报告 + 扩展备注）
-    notes.push(...this.macroProvenanceNotes(part, hasMacro))
+    notes.push(...provenance)
     // 厂商 symbol 属性未解析的诚实说明（与宏是否产出无关，两处都记）
     notes.push(...this.edzSymbolAttrNotes(part))
 
+    const schematic = (part.variants ?? []).filter(v => isSchematicMacroSource(v.function_type))
+    const source = part.eplan_source
+    const plcViews = refs.ema?.filter(v => v.plcKind) ?? []
+    const plcPins = plcViews.flatMap(v => v.windowPins ?? [])
+    const sourceAttributes = (source?.part.attributes.length ?? 0) + (source?.variant?.attributes.length ?? 0)
     return {
       materialNo: part.part_number || part.id,
       name: part.name || undefined,
       facts: {
         macro: hasMacro,
+        sourceAttributeCount: sourceAttributes,
+        ...(plcViews.length && {
+          plcViewCount: plcViews.length,
+          plcBoxCount: plcViews.reduce((n,v) => n + (v.plcBoxCount ?? 0), 0),
+          plcNativeBoxCount: plcViews.flatMap(v => v.plcFrames ?? []).filter(f => f.native).length,
+          plcChannelCount: plcPins.filter(l => l.plc?.channel != null).length,
+          plcAdaptedBaseCount: plcViews.flatMap(v => v.plcFrames ?? []).filter(f => f.adaptedBase).length,
+          plcNativeAddressCount: plcPins.filter(l => l.plc?.nativeCode != null).length,
+          plcAddressCount: plcPins.filter(l => l.plc?.address).length,
+          plcAddressConflictCount: plcPins.filter(l => l.plc?.conflict).length,
+          plcPinCount: plcPins.length,
+          plcMappedRowCount: plcPins.filter(l => l.featureRowId != null).length,
+          plcNetworkPinCount: plcPins.filter(l => l.symbolName === 'NWB1CPPOJIC').length,
+          plcHiddenPinCount: plcViews.filter(v => v.hiddenPlcPin != null).length,
+        }),
+        schematicViewCount: schematic.length,
+        source3DViewCount: part.variants?.filter(v => v.function_type === 10).length ?? 0,
+        decodedPinCount: schematic.reduce((n, v) => n + (v.symbol?.pins?.length ?? 0), 0),
+        multilinePrimCount: schematic.reduce((n, v) => n + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
+        renderedPrimCount: refs.renderedPrimCount ?? 0,
+        graphicOnlyCount: refs.windowMacro?.graphicOnly ? refs.windowMacro.count : 0,
+        ...(refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length }),
+        ...(refs.ema?.length && {
+          emaDescriptionCount: refs.emaDescriptionCount,
+          recoveredReferenceCount: refs.ema.reduce((n, v) => n + (v.libraryAnchors?.filter(a => a.applied).length ?? 0), 0),
+          unresolvedReferenceCount: refs.ema.reduce((n, v) => n + (v.unresolved?.length ?? 0), 0),
+          unnamedAnchorCount: refs.ema.reduce((n, v) => n + v.pins.filter(p => p.unnamed).length, 0),
+          groupedPortCount: refs.ema.reduce((n, v) => n + (v.groupedPorts?.length ?? 0), 0),
+          candidateSegmentCount: refs.ema.reduce((n, v) => n + (v.topology?.candidates.length ?? 0), 0),
+          candidateRouteCount: refs.ema.reduce((n, v) => n + (v.topology?.routes?.length ?? 0), 0),
+          untracedSegmentCount: refs.ema.reduce((n, v) =>
+            n + (v.topology?.untraced?.reduce((m, group) => m + group.segments.length, 0) ?? 0), 0),
+          routePinRowCount: refs.ema.reduce((n, v) => n + v.pins.filter(p => p.featureRowId != null).length, 0),
+          blockedSegmentCount: refs.ema.reduce((n, v) => n + (v.topology?.blocked.length ?? 0), 0),
+          addressedTransferCount: refs.ema.reduce((n, v) => n + (v.topology?.transferPins.length ?? 0), 0),
+          logicRowCount: refs.ema.reduce((n, v) =>
+            n + (v.objects?.reduce((m, o) => m + (o.logic?.rows.length ?? 0), 0) ?? 0), 0),
+          dualPointCount: refs.ema.reduce((n, v) => n + (v.windowPins?.filter(p =>
+            p.symbolName === 'DCP2' && v.pins[p.pin].slot === 1).length ?? 0), 0),
+          foldedPointCount: refs.ema.reduce((n, v) => n + (v.foldedPins?.length ?? 0), 0),
+          wireIssues: refs.ema.flatMap(v => v.wireIssues ?? []),
+          nativeJunctionCount: refs.ema.reduce((n, v) => n + (v.nativeJunctions?.length ?? 0), 0),
+          sharedSegmentCount: refs.ema.reduce((n, v) => {
+            const seen = new Set<number>(), shared = new Set<number>()
+            for (const r of v.topology?.routes ?? []) for (const i of r.segments) {
+              if (seen.has(i)) shared.add(i)
+              seen.add(i)
+            }
+            return n + shared.size
+          }, 0),
+          nativeWireCount: refs.ema.reduce((n, v) => n + (v.nativeWires?.length ?? 0), 0),
+          windowPinCount: refs.ema.reduce((n, v) => n + (v.windowPins?.length ?? 0), 0),
+          uniqueWindowRowCount: refs.ema.reduce((n, v) =>
+            n + (v.windowPins?.filter(p => p.featureRowId !== undefined).length ?? 0), 0),
+          junctionCount: refs.ema.reduce((n, v) => n + (v.connections?.junctions?.length ?? 0), 0),
+          bridgeCount: refs.ema.reduce((n, v) =>
+            n + v.bridges.length + (v.devices?.reduce((m, d) => m + d.bridges.length, 0) ?? 0), 0),
+          markerCount: refs.ema.reduce((n, v) => n + (v.markers?.length ?? 0), 0),
+          transferCount: refs.ema.reduce((n, v) => n + (v.transfers?.length ?? 0), 0),
+        }),
+        ...(refs.windowMacro && { windowMacroVariantCount: refs.windowMacro.count }),
         macroRowCount: hasMacro ? (plan?.rows.length ?? 0) : 0,
-        symbolCount: 0,
+        symbolCount: refs.symbolCount ?? 0,
         layoutCount: refs.layoutRefKey ? 1 : 0,
         pictureCount: refs.pictureRefKey ? 1 : 0,
         featureRowCount: featureRows.length,
+        ...(part.eplan_source && {
+          sourceTemplateCount: part.eplan_source.variant?.function_templates.length ||
+            part.eplan_source.part.function_templates.length,
+          mappedTemplateCount: part.features.some(f => f.feature_type === 'function-template')
+            ? featureRows.filter(row => !!row.featureDefinition).length : 0,
+          parsedTemplateCount: part.features.filter(f => f.feature_type === 'function-template').length,
+          sourcePreserved: this.opts.emitExtensionRemark && !!plan,
+        }),
         macroSymbols: hasMacro
           ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))]
           : [],
@@ -852,7 +1149,8 @@ export class AdsMapper {
    *
    * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
    */
-  private buildFeatures(part: Part): AdsMaterialFeatureItem[] {
+  private buildFeatures(part: Part, approximateRowIds?: number[]): AdsMaterialFeatureItem[] {
+    if (this.standalone) return []
     const templates = part.features.filter((f) => f.feature_type === 'function-template')
     const rows: AdsMaterialFeatureItem[] = []
     const text = [part.name, part.description, part.type_number, part.part_number]
@@ -876,10 +1174,12 @@ export class AdsMapper {
       return rows
     }
 
+    const points = templateTargets(part)
     templates.forEach((f, i) => {
-      const pins = f.pins?.length ? f.pins : this.pinsFromProperties(f)
+      const pins = (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap(pin => pin.split('¶')).filter(Boolean)
       const kind = f.properties?.kind || undefined
-      const inferred = inferFeature({
+      const point = points.get(f)
+      const inferred = point ? { ...point, via: 'eplan' } : inferFeature({
         text: `${text} ${f.name}`,
         poleCount: poleCountFromPins(pins),
         kind,
@@ -901,6 +1201,7 @@ export class AdsMapper {
         this.featureTargets.set(target.featureDefinition, target)
         this.registerFeature(target)
         if (inferred.approximate) {
+          approximateRowIds?.push(rows.length + 1)
           this.push(
             'warning',
             'FEATURE_APPROX',
@@ -913,8 +1214,9 @@ export class AdsMapper {
       const row: AdsMaterialFeatureItem = {
         id: rows.length + 1,
         linkPointIndex: pins.length ? pins.join(' ') : null,
-        linkPointDesc: this.descFromPins(part, pins),
-        isMainFunction: f.is_main === true || (i === 0 && !templates.some((x) => x.is_main)),
+        linkPointDesc: point?.description || this.descFromPins(part, pins),
+        // A pinless box template may have been omitted. Its first pin is not the box.
+        isMainFunction: !point?.connection && (f.is_main === true || (i === 0 && !templates.some((x) => x.is_main))),
       }
       if (target) {
         row.featureDefinition = target.featureDefinition

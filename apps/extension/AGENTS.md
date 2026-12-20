@@ -1,7 +1,11 @@
 # AGENTS.md — apps/extension（Chrome MV3 侧栏扩展 @edz/extension）
 
-「EDZ 转 ADS 助手」：侧栏本地转换 .edz → .ads + 一键导入 eleace 私库**弹窗**。零上传、零 LLM。
+「EDZ 转 ADS 助手」：侧栏本地转换 .edz / .ema → .ads + 一键导入 eleace 私库**弹窗**。零上传、零 LLM。
 架构全文（4 个 mermaid）：`docs/architecture-extension.md`。
+
+独立 .ema 跳过 EDZ 归档魔数快检，走 probe 和带预算的转换。保留占位物料提示与分项覆盖统计。
+
+侧栏的「PLC 原生地址与盒子」可选择本地项目地址表及保留原端点符号。用户点击「读取目标属性」后，设计页只读查询属性字典，侧栏仅保留匹配到的一项定义，可导出供离线版使用。无需更改桥命令或权限。
 
 ## 文件
 
@@ -14,7 +18,7 @@
 | `lib/bridge.ts` | M2 桥客户端（225 行）：**零配对**自动扫候选段 47632-47641，Origin 由浏览器强制带（chrome-extension://）；四态 disconnected/handshaking/connected/stale；**connect() 重入守卫**（connecting promise 合并，防并发扫描互踢）；kicked/onclose 只处理仍是当前 socket（防旧 socket 覆盖新状态）；指数退避 1s→30s + 心跳 25s/stale 60s |
 | `lib/capabilities.ts` | AICmd 能力探测（80 行）：executeScript MAIN world 探 `window.AICmd`/bundle/globals |
 | `lib/ea-import.ts` | 导入桥（257 行）：`findEleaceTab()` 逐标签问 `document.visibilityState` **visible 优先**；`importAdsToEleace()` executeScript world:'MAIN'；`takeConfirmObservation()` M4 取确认观察 |
-| `lib/ea-read.ts` | M4 只读（121 行）：`probeLogin()` / `readContext(key)`（READ_CONTEXT_KEYS 白名单，L1 免确认） |
+| `lib/ea-read.ts` | M4 只读与侧栏专用的 `readPlcDictionary()`：`probeLogin()` / `readContext(key)`（READ_CONTEXT_KEYS 白名单，L1 免确认） |
 | `public/wasm/` | **sync-wasm 同步产物勿手改**（`pnpm sync:wasm`，--check 验一致性） |
 | `.output/chrome-mv3/` | wxt build 产物（18MB，加载/打包对象，gitignored） |
 

@@ -166,3 +166,8 @@ summary { cursor: pointer; font-weight: 600; font-size: 12px; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .tiny { font-size: 11px; padding: 2px 8px; }
+
+.plc { margin-bottom: 8px; font-size: 12px; }
+.plc p { margin: 7px 0; color: var(--muted); }
+.plc input[type=file] { display: block; margin: 6px 0; max-width: 100%; }
+.plc button { font-size: 12px; padding: 5px 8px; margin: 3px 0; }

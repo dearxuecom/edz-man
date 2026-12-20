@@ -12,6 +12,8 @@
 | `package-extension.bat` | `pnpm package:ext` | 扩展分发 zip |
 | `sync-wasm.mjs` | `pnpm sync:wasm` | `crates/edz-worker/pkg` → `apps/extension/public/wasm`，sha256 逐文件比对；`--check` 只验不写（CI 退出码 1） |
 | `package-extension.mjs` | `pnpm package:ext` | wxt build → **bsdtar** 打 zip → `dist-release/edz-ads-extension-v<ver>-chrome.zip`；`--skip-build` 跳过构建 |
+| `build-plc-check.mjs` | `pnpm build:plc-check` | 以已构建的 WASM 解析独立测试图，打包专用核对扩展到 dist-release/eleace-plc-check |
+| `build-offline.mjs` | `pnpm build:offline` | 通过 build:web 生成 Vite 产物后将含 WASM 的脚本内联到 edz-offline.html。保留常规网页入口 |
 | `build-mapper-iife.mjs` | `pnpm build:mapper-iife` | mapper dist 真源 → `apps/cli/embed/mapper.iife.js` + sha256（QuickJS polyfill banner）；`--check` 只验同源 |
 | `build-skill-embed.mjs` | `pnpm build:skill-embed` | **skill 薄壳化**：`apps/skills/edz-eleace/**` 真源 → `apps/cli/embed/skills/*.md` + sha256 **和** 分发薄壳 `apps/skills/dist/edz-eleace/SKILL.md`；`--check` 只验同源 |
 | （两个 --check 串联） | `pnpm check:embed` | CI/构建前置：mapper + skill 内嵌是否都与真源同源（过期退出码 1） |
@@ -23,6 +25,14 @@
 
 | 脚本 | 用法（根目录） | 前置 |
 |---|---|---|
+| `plc-link-verify.mjs` | `node scripts/e2e/plc-link-verify.mjs` | 使用 fixtures/plc-link.ema 和模拟引脚及属性字典回归双盒子、源地址、原生属性、接线及拒绝路径，需已构建 WASM 和 mapper |
+| `plc-check-verify.mjs` | `node scripts/e2e/plc-check-verify.mjs` | 用模拟数据验证专用扩展的宏回读比对，不连接平台 |
+| `plc-verify.mjs` | `node scripts/e2e/plc-verify.mjs <file.ads> [more.ads ...]` | 含扩展备注的 PLC 窗口宏，逐点核对对象、位置、方向、编号、功能行、盒子基准点、原生地址及隐藏断点 |
+| `ema-polyline.mjs` | 由 `ema-verify.mjs` 调用 | 仅折线采样坐标留出 0.001 mm 浮点容差，端点等其他数据严格比较 |
+| `ema-verify.mjs` | `node scripts/e2e/ema-verify.mjs <file.ema> [file.ads]` | 直读独立 EMA，核对资产、编号、端点和可选 CLI 输出 |
+| `acs510-verify.mjs` | `node scripts/e2e/acs510-verify.mjs <ACS510.edz>` | 原始样本及最新 WASM、mapper 构建产物，核对端点、主视图、材料行、重复 PE、面板朝向、虚线和文字 |
+| `ads-routes-verify.mjs` | `node scripts/e2e/ads-routes-verify.mjs [--wire-models pins.json] <file.ads> [another.ads ...]` | 使用带扩展备注的新版 ADS。按段顺序检查路径连续性、转向规则、断点、材料行、双端宏的槽位与导线引用。有模型时逐端核对 ID、方向、列位置及 T 形通路 |
+| `ads-svg-verify.py` | `python3 scripts/e2e/ads-svg-verify.py <file.ads> [another.ads ...]` | Python 3 标准库。逐个解析宏、符号、布局和图片中的 SVG 片段，发现无效 XML 时退出码非零 |
 | `ads-e2e.mjs` | `node scripts/e2e/ads-e2e.mjs <intermediate.json> <out.ads>` | `pnpm build:mapper` |
 | `wasm-e2e.mjs` | `node scripts/e2e/wasm-e2e.mjs <file.edz> <out.ads>` | `pnpm build:wasm && pnpm build:mapper` |
 | `server-verify.mjs` | `node scripts/e2e/server-verify.mjs <file.edz> [前缀] [port=3000]` | `pnpm dev:server`；统计内联/去重/悬空引用/功能覆盖 |

@@ -191,3 +191,28 @@ describe('productShapesToSvgGroup：content.symbol 仍写 mm', () => {
     expect(productShapesToSvgGroup(shapes)).toContain('a&lt;b&amp;c')
   })
 })
+
+describe('EMA 面板方向', () => {
+  it('EMA 沿用解码器的 Y 轴，普通库符号继续翻转', () => {
+    const source = vendorSymbol()
+    const point = (key: string) => fitSymbol({ ...source, key }, 10, 20)!.prims[3]
+    expect(point('user:ema:example.ema:6:0')).toMatchObject({ pos: [1, 5] })
+    expect(point('user:other')).toMatchObject({ pos: [1, 15] })
+  })
+
+  it('产品文字以像素锚点旋转，SVG 以毫米锚点旋转，虚线间距同步换算', () => {
+    const shapes = prim2dToProductShapes([
+      { type: 'text', text: 'A\nB', pos: [10, 2], size: 2, angle: 90 },
+      { type: 'line', a: [0, 0], b: [10, 10], dashed: true, width: 0.1 },
+    ])
+    expect(shapes[0].transform).toMatchObject({ rotate: -90, originX: 50, originY: 10 })
+    expect(shapes[1].position).toEqual([62.5, 10])
+    const t = shapes[1].transform
+    expect(t.a * 62.5 + t.c * 10 + t.e).toBeCloseTo(62.5)
+    expect(t.b * 62.5 + t.d * 10 + t.f).toBeCloseTo(10)
+    const svg = productShapesToSvgGroup(shapes)
+    expect(svg).toContain('rotate(-90 12.5 2)')
+    expect(shapes[2].attrs!['stroke-dasharray']).toBe('1.5,1.5')
+    expect(svg).toContain('stroke-dasharray="0.3,0.3"')
+  })
+})

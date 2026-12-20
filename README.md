@@ -8,6 +8,26 @@
         WASM（浏览器）或 native（server/CLI）      浏览器安全，三端共用
 ```
 
+## Eleace PLC 导入自测
+
+在仓库根目录使用 Node.js 22+、pnpm 10、Rust 和 wasm-pack。首次构建运行以下命令。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build:wasm
+pnpm build:plc-check
+node scripts/e2e/plc-check-verify.mjs
+```
+
+最后一条命令使用模拟属性与引脚进行离线检查。实际导入请使用测试库。
+
+1. 在 Chrome 的 `chrome://extensions` 加载已解压的扩展目录 `dist-release/eleace-plc-check`。
+2. 登录 [Eleace 设计中心](https://www.eleace.cn/design/)，打开扩展并点「读取并生成」。扩展使用目标属性和引脚为测试图生成带独立编号的 ADS。
+3. 点击「打开弹窗」，核对测试编号和目标库，再手动确认入库。如有覆盖提示，请取消。
+4. 在同一标签页重新打开扩展，点「回读测试宏」。请核对两个多线盒子和一个单线盒子、X1.2 的 `%Q0.3`、X2.1 的 `%I4.0` 及两端之间的一条导线。编辑器中的显示与拖动效果需另行确认。
+
+详见[测试说明](scripts/eleace-plc-check/README.txt)。扩展仅在点击时访问当前设计页。入库操作会在所选库中保留测试物料和宏。
+
 ## 模块地图
 
 | 目录 | 模块 | 职责 |
@@ -26,7 +46,7 @@
 ```bash
 pnpm install            # 唯一锁文件 pnpm-lock.yaml（根）
 pnpm build              # 全链：wasm → mapper → sync-wasm → web → extension
-pnpm test               # cargo test + vitest（303 用例）
+pnpm test               # cargo test + vitest（382 用例）
 pnpm dev                # server(:3000) + web 并行
 pnpm package:ext        # 扩展分发 zip → dist-release/
 ```

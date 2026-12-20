@@ -1,0 +1,8 @@
+{
+ "manifest_version":3,
+ "version":"1.0.0",
+ "name":"EDOX · Eleace PLC 导入核对",
+ "description":"用一份专用 PLC 测试宏核对 Eleace 的属性与引脚、导入弹窗及入库后的连接。确认入库由操作者完成。",
+ "permissions":["activeTab","scripting","storage"],
+ "action":{"default_popup":"panel.html","default_title":"核对 PLC 测试宏"}
+}

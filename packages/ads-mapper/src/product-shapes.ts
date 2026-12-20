@@ -55,6 +55,7 @@
  * ⇒ 不同线宽分到不同 path，**不会被合并抹平**。
  */
 
+import { rotationAttribute, textLines } from './text-geometry.js'
 import { EA_FONT_MM_TO_PX, EA_MM_TO_PX } from './types/ads.js'
 import type { Prim2d, Prim2dStroke } from './types/intermediate.js'
 
@@ -106,7 +107,7 @@ export interface ProductShape {
   type: string
   hideType: number
   macroInfo: Record<string, unknown>
-  transform: typeof IDENTITY_TRANSFORM_PX
+  transform: Record<keyof typeof IDENTITY_TRANSFORM_PX, number>
   attrs?: Record<string, unknown>
   position?: [number, number]
   size?: [number, number]
@@ -177,6 +178,18 @@ function base(id: string, type: string, hideType = HIDE_SHOW): ProductShape {
     hideType,
     macroInfo: {},
     transform: { ...IDENTITY_TRANSFORM_PX },
+  }
+}
+
+// Keep the matrix and rotate field consistent for readers that use
+// either representation. The text anchor is the fixed centre, in px.
+function textTransform(rotate: number, [x, y]: [number, number]): ProductShape['transform'] {
+  if (!rotate) return { ...IDENTITY_TRANSFORM_PX }
+  const radians = rotate * Math.PI / 180
+  const c = Number(Math.cos(radians).toFixed(12)), s = Number(Math.sin(radians).toFixed(12))
+  return {
+    ...IDENTITY_TRANSFORM_PX, rotate, originX: x, originY: y,
+    a: c, b: s, c: -s, d: c, e: x - c * x + s * y, f: y - s * x - c * y,
   }
 }
 
@@ -256,32 +269,32 @@ export function prim2dToProductShapes(
         break
       }
       case 'text': {
-        const text = (p.text ?? '').trim()
-        if (!text) break
-        // 字号 mm → px 用平台的 ×7.5（VC = Fx*1.5），不是 ×5。
-        const fontPx = Number(((p.size || 2.5) * EA_FONT_MM_TO_PX).toFixed(6))
+        const size = p.size || 2.5
+        const fontPx = Number((size * EA_FONT_MM_TO_PX).toFixed(6))
         const color = p.color ? rgb(p.color) : '#000000'
-        out.push({
-          ...base(id, 'text', HIDE_LAYER),
-          text,
-          position: [px(p.pos[0]), px(p.pos[1])],
-          isDxfText: true,
-          autoWrap: false,
-          attrs: {
-            fontFamily: EA_TEXT_FONT_FAMILY,
-            fontSize: `${fontPx}px`,
-            lineHeight: '1',
-            color,
-            fontWeight: 'normal',
-            fontStyle: 'normal',
-            textDecoration: 'none',
-            textAlign: textAlignH(p.anchor),
-            anchor: 'flex-end',
-          },
-          wrapperAttrs: { ...TEXT_WRAPPER_ATTRS },
-          borderAttrs: { stroke: 'none', fill: 'none' },
-          dxfTextAlign: { h: textAlignH(p.anchor), v: 'flex-end' },
-        })
+        for (const line of textLines(id, p.text ?? '', p.pos, size, p.angle)) {
+          const position: [number, number] = [px(line.x), px(line.y)]
+          out.push({
+            ...base(line.id, 'text', HIDE_LAYER),
+            text: line.text, position, transform: textTransform(line.rotation, position),
+            isDxfText: true,
+            autoWrap: false,
+            attrs: {
+              fontFamily: EA_TEXT_FONT_FAMILY,
+              fontSize: `${fontPx}px`,
+              lineHeight: '1',
+              color,
+              fontWeight: 'normal',
+              fontStyle: 'normal',
+              textDecoration: 'none',
+              textAlign: textAlignH(p.anchor),
+              anchor: 'flex-end',
+            },
+            wrapperAttrs: { ...TEXT_WRAPPER_ATTRS },
+            borderAttrs: { stroke: 'none', fill: 'none' },
+            dxfTextAlign: { h: textAlignH(p.anchor), v: 'flex-end' },
+          })
+        }
         break
       }
     }
@@ -302,10 +315,12 @@ export function productShapesToSvgGroup(shapes: ProductShape[]): string {
   const parts: string[] = []
   for (const s of shapes) {
     const a = (s.attrs ?? {}) as Record<string, unknown>
+    const dash = String(a['stroke-dasharray'] ?? 'none')
+    const dashMm = dash === 'none' ? dash : dash.split(',').map(n => mm(Number(n))).join(',')
     const paint =
       ` stroke="${a.stroke ?? '#0000ff'}"` +
       ` stroke-width="${mm(Number(a['stroke-width'] ?? EA_MM_TO_PX * 0.25))}"` +
-      ` stroke-dasharray="${a['stroke-dasharray'] ?? 'none'}"` +
+      ` stroke-dasharray="${dashMm}"` +
       ` stroke-linecap="${a['stroke-linecap'] ?? 'round'}"` +
       ` fill="${a.fill ?? 'none'}"`
     switch (s.type) {
@@ -336,13 +351,14 @@ export function productShapesToSvgGroup(shapes: ProductShape[]): string {
       }
       case 'text': {
         const [x, y] = s.position ?? [0, 0]
+        const transform = rotationAttribute(s.transform.rotate, mm(x), mm(y))
         const ta = (s.attrs ?? {}) as Record<string, unknown>
         const fontPx = Number.parseFloat(String(ta.fontSize ?? '18.75px')) || 18.75
         const fontMm = Number((fontPx / EA_FONT_MM_TO_PX).toFixed(6))
         const h = String(ta.textAlign ?? 'left')
         const anchor = h === 'center' ? 'middle' : h === 'right' ? 'end' : 'start'
         parts.push(
-          `<text x="${mm(x)}" y="${mm(y)}" font-size="${fontMm}" text-anchor="${anchor}"` +
+          `<text x="${mm(x)}" y="${mm(y)}" font-size="${fontMm}" text-anchor="${anchor}"${transform}` +
             ` fill="${ta.color ?? '#000000'}">${escapeText(s.text ?? '')}</text>`,
         )
         break

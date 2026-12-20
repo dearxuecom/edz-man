@@ -222,7 +222,7 @@ impl<'a> AssetStore<'a> {
 
 /// FNV-1a 64：无依赖、跨平台确定，用于资产内容去重的一级键。
 /// 命中后仍做逐字节比对，哈希碰撞不会导致误合并。
-fn fnv1a64(bytes: &[u8]) -> u64 {
+pub(super) fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
         h ^= b as u64;
@@ -262,6 +262,9 @@ pub fn extract_bytes(bytes: &[u8], filename: &str, limits: &ResourceLimits) -> R
             limits.max_compressed_size
         );
     }
+    if filename.to_ascii_lowercase().ends_with(".ema") {
+        return crate::standalone::extract(bytes, filename, limits);
+    }
     if !openecraft_edz::is_edz(bytes) {
         anyhow::bail!("不是有效的 EDZ 文件（既非 7z 归档，也非含 manifest.xml + items/partxml 的 ZIP）");
     }
@@ -269,6 +272,13 @@ pub fn extract_bytes(bytes: &[u8], filename: &str, limits: &ResourceLimits) -> R
 
     let edz = read(bytes).map_err(|e| anyhow::anyhow!("EDZ 解析失败: {e}"))?;
     build(&edz, limits, &mut package)?;
+    drop(edz);
+    if limits.max_inline_asset_bytes > 1 {
+        if let Err(reason) = crate::source_xml::attach(bytes, &mut package.parts) {
+            package.diagnostic(DiagnosticSeverity::Warning, "SOURCE_XML_SKIPPED",
+                format!("无法保留原始部件属性和功能模板：{reason}"));
+        }
+    }
     Ok(package)
 }
 
@@ -276,7 +286,7 @@ pub fn extract_bytes(bytes: &[u8], filename: &str, limits: &ResourceLimits) -> R
 // 主映射
 // ---------------------------------------------------------------------------
 
-fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePackage) -> Result<()> {
+pub(super) fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePackage) -> Result<()> {
     if edz.parts.is_empty() {
         anyhow::bail!("EDZ 中没有部件");
     }
@@ -305,6 +315,7 @@ fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePackage) -> R
     let mut defs: BTreeMap<String, FeatureDefinition> = BTreeMap::new();
     let mut store = AssetStore::new(limits);
 
+    let mut ema_budget = 16 * 1024 * 1024;
     for src in &edz.parts {
         let id = part_id(&src.number);
         let brand = brand_of(src, &mut brands, pkg);
@@ -381,6 +392,15 @@ fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePackage) -> R
                 ));
             }
             part.variants.push(value);
+        }
+        if limits.max_inline_asset_bytes != 1 {
+            if let Some(files) = by_part.get(src.number.as_str()) {
+                if let Err(err) = crate::ema::attach(files, &mut part.variants, limits.max_asset_bytes, &mut ema_budget) {
+                    part.diagnostics.push(Diagnostic::new(
+                        DiagnosticSeverity::Warning, "EMA_FUNCTIONS", err,
+                    ));
+                }
+            }
         }
         if let Some(m2) = &src.model_2d {
             part.model_2d = serde_json::to_value(m2.as_ref()).ok();
@@ -770,6 +790,7 @@ fn map_part(
         symbol_asset_ids: Vec::new(),
         macro_asset_ids: Vec::new(),
         diagnostics: Vec::new(),
+        eplan_source: None,
         source_number: src.number.clone(),
         type_number: src.type_number.trim().to_string(),
         category_path: Vec::new(),

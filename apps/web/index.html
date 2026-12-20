@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EDZ to ADS 转换器</title>
+  <title>EDZ / EMA → ADS 转换器</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>">
   <style>
     * {
@@ -88,9 +88,20 @@
       font-size: 14px;
     }
 
-    input[type="file"] {
+    #fileInput {
       display: none;
     }
+
+    .wire-models {
+      margin: 0 0 20px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: #424c65;
+    }
+
+    .wire-models summary { cursor: pointer; font-weight: 600; }
+    .wire-models input { margin: 8px 0; max-width: 100%; }
+    .wire-models button { padding: 3px 10px; cursor: pointer; }
 
     .btn {
       background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -241,7 +252,7 @@
       flex-wrap: wrap;
     }
 
-    .mode-bar label {
+    .mode-bar label:not([hidden]) {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -429,11 +440,38 @@
       animation: spin 1s linear infinite;
       margin-right: 10px;
     }
+    #routeReview p { font-size: 13px; color: #44546a; margin: 5px 0; line-height: 1.6; }
+    #routeReview select { width: 100%; font: inherit; font-size: 14px; padding: 10px; margin: 6px 0; background: white; border: 1px solid #bdc8e7; border-radius: 6px; }
+    .route-panel { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; background: white; border: 1px solid #d5dfec; border-radius: 8px; align-items: center; padding: 12px; font-size: 13px; color: #243b56; line-height: 1.9; overflow-wrap: anywhere; }
+    .route-panel svg { width: 100%; height: 265px; background: radial-gradient(#d8e3e7 .6px, transparent .8px) 0 0 / 15px 15px; }
+    .route-panel strong { font-size: 16px; }
+    @media (min-width: 740px) { .result-stats { grid-template-columns: repeat(4, 1fr); } }
+    @media (max-width: 739px) { .route-panel { grid-template-columns: 1fr; } .container, .result { padding: 12px; min-width: 0; } body { padding: 6px; } }
+    .offline body { background: #eef3f5; color: #17364a; }
+    .offline .container { border-radius: 12px; border: 1px solid #d0dfe4; box-shadow: 0 8px 28px #163b4c0c; }
+    .offline h1 { color: #15364a; text-align: left; font-size: clamp(22px, 3vw, 28px); letter-spacing: .4px; }
+    .offline .subtitle { text-align: left; color: #496675; margin-bottom: 24px; }
+    .offline .mode-bar { margin: 10px 0; background: #f1f6f8; border-radius: 6px; }
+    .offline input { accent-color: #00776e; }
+    .offline .mode-status.ok, .offline .stat-value, .offline .result.success .result-title { color: #00695f; }
+    .offline .btn, .offline .progress-fill { background: #006e66; border-radius: 6px; }
+    .offline .btn:not(:disabled):hover { background: #00544d; box-shadow: 0 3px 8px #16524d22; }
+    .offline .btn:disabled { opacity: 1; background: #dae4e8; color: #476472; }
+    .offline .upload-area { margin-top: 24px; background: #f7fbfb; border: 2px dashed #81b8b6; border-radius: 8px; padding: 46px 16px; }
+    .offline .upload-area:hover, .offline .upload-area.dragover { background: #e7f7f4; border-color: #00776e; }
+    .offline .upload-text { color: #00695f; overflow-wrap: anywhere; }
+    .offline .stat-label, .offline .upload-hint { color: #516b77; }
+    .offline .upload-icon { color: #00776e; line-height: 1; }
+    .offline .result { background: #f4f8f9; }
+    .offline .result.success { border-color: #00776e; }
+    .offline .section-title { color: #17364a; border-color: #dce7ec; }
+    .offline #resourcesList, .offline #materialsList { overflow-x: auto; }
+    .offline .btn, .offline #summary { overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>🔧 EDZ to ADS 转换器</h1>
+    <h1>🔧 EDZ / EMA → ADS 转换器</h1>
     <p class="subtitle">OpenECraft 引擎 • 浏览器 WASM / 本地 Rust 服务双通道 • 产物 .ads（ea-part-ads 1.0）</p>
 
     <div class="mode-bar">
@@ -456,11 +494,26 @@
       </label>
     </div>
 
+    <details class="wire-models">
+      <summary>PLC 盒子、原生地址与自动接线</summary>
+      <p>先转换一次并下载 PLC 地址表，在 address 栏填入项目地址（如 %I0.0、%Q1.2、%IW64）。选择填好的表再转换。空白地址不参与分配。地址会按下方字典写入 PLC 属性。缺少字典时仅使用功能文本和扩展数据。</p>
+      <label>项目地址表 <input type="file" id="plcMap" accept=".json,application/json"></label>
+      <button type="button" id="clearPlcMap">清除地址表</button>
+      <p>选择扩展从 Eleace 导出的 PLC 地址属性 JSON，或目标平台的属性清单。不要把 EPLAN 属性编号当作目标属性码。</p>
+      <label>目标属性字典 <input type="file" id="plcAttributes" accept=".json,application/json"></label>
+      <button type="button" id="clearPlcAttributes">清除字典</button>
+      <p>为生成原生 PLC 盒子，必要时会将一个已有公共端或单线网络插口改为 DCP，坐标与代号保持不变。</p>
+      <label><input type="checkbox" id="keepPlcSymbols"> 保留原端点符号，缺少基准点的盒子仅输出轮廓</label>
+      <p>默认只保留候选路径。启用 2D 宏后，可选择目标平台 list-variant-content 的实测 JSON 数组（≤ 4 MiB）。支持直线、转角和 T 形分支。PLC 端点需提供 PLCCP（310）或 DCP（160）的对应变体。仅当整幅图的引脚、路径和节点通路均能核对时写入导线。请在目标平台核对。</p>
+      <label>本地引脚模型 <input type="file" id="wireModels" accept=".json,application/json"></label>
+      <button type="button" id="clearModels">清除模型</button>
+    </details>
+
     <div class="upload-area" id="uploadArea">
       <div class="upload-icon">📦</div>
-      <div class="upload-text">拖拽EDZ文件到此处或点击选择</div>
-      <div class="upload-hint">支持 .edz 格式 (7-Zip / ZIP)</div>
-      <input type="file" id="fileInput" accept=".edz,.zip">
+      <div class="upload-text">拖入 EDZ 或 EMA 文件，或点击选择</div>
+      <div class="upload-hint">支持 EDZ 部件库（7-Zip / ZIP）和独立 EMA 窗口宏</div>
+      <input type="file" id="fileInput" accept=".edz,.zip,.ema">
     </div>
 
     <button class="btn" id="convertBtn" disabled>
@@ -481,8 +534,9 @@
 
       <div class="section-title">转换摘要</div>
       <div id="summary"></div>
+      <div id="routeReview"></div>
 
-      <div class="section-title">待补数据（EDZ 源缺失，非转换缺陷）</div>
+      <div class="section-title">物料数据检查</div>
       <div id="gaps"></div>
 
       <div class="section-title">材料（部件）</div>
@@ -506,6 +560,7 @@
       <button class="btn btn-download" id="downloadJsonBtn" style="display: none; background: #607d8b;">
         下载 ADS JSON（调试用，未压缩）
       </button>
+      <button class="btn btn-download" id="downloadPlcBtn" style="display: none; background: #00695c;">下载 PLC 地址表 JSON</button>
       <button class="btn btn-download" id="downloadReportBtn" style="display: none; background: #795548;">
         下载转换报告 JSON（逐部件 facts / losses）
       </button>

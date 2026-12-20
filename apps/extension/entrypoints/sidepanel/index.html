@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>EDZ 转 ADS</title>
+    <title>EDZ / EMA 转 ADS</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <header>
-      <div class="title">EDZ → ADS</div>
+      <div class="title">EDZ / EMA → ADS</div>
       <div id="engine" class="engine">引擎加载中…</div>
     </header>
 
@@ -27,8 +27,8 @@
     </section>
 
     <section id="drop" class="drop">
-      <input id="file" type="file" accept=".edz,.ads" hidden />
-      <div class="drop-hint">拖入或点击选择 <b>.edz</b> 文件</div>
+      <input id="file" type="file" accept=".edz,.ema,.ads" hidden />
+      <div class="drop-hint">拖入或点击选择 <b>.edz</b> 或 <b>.ema</b> 文件</div>
       <div class="drop-sub">已有转好的 <b>.ads</b>？也可以直接拖进来导入</div>
       <div id="fileinfo" class="fileinfo" hidden></div>
     </section>
@@ -61,6 +61,18 @@
         </select>
       </label>
     </section>
+
+    <details class="plc">
+      <summary>PLC 原生地址与盒子</summary>
+      <p>在已登录的 Eleace 设计页读取 PLC 地址属性。只查询属性字典，文件和地址表留在本地。</p>
+      <button type="button" id="plc-read">读取目标属性</button>
+      <button type="button" id="plc-export" disabled>导出属性 JSON</button>
+      <p id="plc-status" role="status">未载入属性。地址仅保留在功能文本和扩展数据中。</p>
+      <label>项目地址表（可选）<input type="file" id="plc-map" accept=".json,application/json" /></label>
+      <button type="button" id="plc-clear">清除字典和地址表</button>
+      <p>必要时将本盒的一个公共端或单线网络插口改用 DCP，保留坐标、代号与信号。</p>
+      <label><input type="checkbox" id="keep-plc-symbols" /> 保留原端点符号，缺少基准点时仅导出盒子轮廓</label>
+    </details>
 
     <button id="convert" type="button" disabled>转换</button>
     <div id="progress" class="progress" hidden>

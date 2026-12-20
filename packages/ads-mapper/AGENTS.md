@@ -13,17 +13,29 @@ convertToAds(intermediate, options?): Uint8Array   // 严格版，校验失败�
 mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 ```
 
-`MapOptions` 关键项：`emitMacros`(false) / `emitExtensionRemark`(true) / `nameOverride`('off'|'name-wins') / `rootFolder`('EDZ 导入') / `macroSymbolPolicy`('shortest') / `macroPinPolicy`('override-verified')。
+`MapOptions` 关键项：`emitMacros`(EDZ 默认 false，独立 EMA 默认 true) / `emitExtensionRemark`(true) / `nameOverride`('off'|'name-wins') / `rootFolder`('EDZ 导入') / `macroSymbolPolicy`('shortest') / `macroPinPolicy`('override-verified')。
 
 ## 模块职责
 
 | 模块 | 职责 |
 |---|---|
 | `mapper.ts` | 主编排：材料/资源/属性白名单 + 诊断 + 无声明时按名合成功能行 |
-| `packager.ts` | zod 校验 + pako gzip 打包/解包（`import * as pako from 'pako'`，pnpm 正常解析） |
+| `packager.ts` | zod 校验 + SVG 重复属性检查 + pako gzip 打包/解包（`import * as pako from 'pako'`，pnpm 正常解析） |
 | `refkeys.ts` | refKey 生成（`::` 拼接、trim、空段丢弃；材料 `mat::{materialNo\|\|id}`；资源末段必须 Number() 可化） |
 | `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
-| `geometry.ts` | 2D 拟合（保长宽比，实际 bbox 定 offset；≤0.1mm 短线剔除） |
+| `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
+| `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
+| `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE |
+| `ema-plc.ts` | PLC 视图按文件及表示类型分组，核对插头条上下方向、对象及位置 |
+| `ema-plc-address.ts` | 合并同一物料完整端子代号的地址，保留通道和数据类型，冲突不分配 |
+| `ema-plc-attribute.ts` | 由目标属性表或 PLCCP 变体解析唯一的可写 PLC 地址码，拒绝属性冲突 |
+| `ema-plc-frame.ts` | 按 S89x5 和实测边界定位 PLCC A，缺少本盒 DCP 时可复用未接线的公共端或单线网络插口，保留来源 |
+| `ema-plc-box.ts` | 按实测方向、槽位及模板恢复 PLC 端点与网络排针，保留盒子轮廓与隐藏端点证据 |
+| `ema-graphics.ts` | 独立 EMA 文字、平面图形及中断标注，不生成电气端点 |
+| `ema-window.ts` | 生成独立窗口宏，按端点和方向关联主视图与图元，材料行不唯一时不分配行号 |
+| `ema-dual.ts` / `ema-components.ts` | 核对双端连接点、断点、网络端口和 IEC 库元件，生成独立窗口宏并保留源槽位 |
+| `ema-wires.ts` / `ema-wire-models.ts` | 核对本地 ADS 引脚模型、转角与 T 形通路。按段生成导线，共用段只写一次，默认关闭 |
+| `ema-connections.ts` | 从一致的 A186 补说明，核对跨视图总线端口，保留槽位、电位桥、候选段、路径和阻断记录，核对路径端点与材料行，不生成物理导线 |
 | `feature-map.ts` + `-data.ts` | 功能树匹配（56 kinds + 16 关键词类；**关键词表顺序即优先级**，具体词先于泛词；数据表脚本生成勿手改） |
 | `pin-codes.ts` | IEC 连接点语义（13/14=NO 21/22=NC A1/A2=线圈） |
 | `macro-map.ts` + `-data.ts` | 宏功能目标 203 / 符号引用 740（脚本生成勿手改）+ 极数细化 + 逐部件闸门 |
@@ -32,7 +44,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 | `symbol-rename.ts` / `symbol-number.ts` + `-data.ts` | SPECIAL 改名 / ADS 平台序号表（762 条）。**EDZ 四段 symbol 属性只留证不解析**（两套编号不同源） |
 | `name-override.ts` | 名称覆盖厂商模板（保守三条件：名称有 nNO/mNC + 类型错配 + 触点总数相等） |
 | `connection-fold.ts` / `product-shapes.ts` | 连接折叠 / 产品形状 |
-| `report.ts` | 逐部件 facts/losses/notes 审计 + 扩展备注 `otherAttributes.edzImport` |
+| `report.ts` | 分项覆盖率、逐部件 facts/losses/notes 审计 + 扩展备注 `otherAttributes.edzImport` |
 | `types/ads-schema.ts` | **★ ADS 权威 schema（zod）**，勿轻改；与 `docs/spec/ea-part-structure.types.ts` 对齐 |
 | `types/intermediate.ts` | Rust 出参契约（改它必须同步 `crates/edz-worker/src/intermediate.rs`） |
 
@@ -40,13 +52,13 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 ```bash
 pnpm --filter ads-mapper build   # tsc → dist/（apps 消费 dist，改源码必须 build）
-pnpm --filter ads-mapper test    # vitest run：303 用例 / 9 文件
+pnpm --filter ads-mapper test    # vitest run：382 用例 / 11 文件
 pnpm test:mapper                 # 根目录等价
 ```
 
 ## 硬约束
 
-1. **单位全程 mm**，不做 px 换算（平台导入器统一 ×5；字号 mm→px 系数 7.5）。
+1. **坐标单位**为 mm。仅 `product-shapes.ts` 写入产品格式时转换为 px（坐标与描边 ×5，字号 ×7.5）。生成 SVG 预览时还原为 mm，含虚线长度和旋转中心。
 2. **EA 精简图元白名单 14 种**；`shapes[]` 内不可混用精简/产品格式（判据 `typeof svg === 'string'`）。
 3. **功能行两条合成路径**：厂商明示 nNO+mNC → 造标准代号记 warning；无声明按名判类 → 只写 featureDefinition 不造代号（linkPointIndex: null）。近似匹配标 `FEATURE_APPROX`。
 4. **导入器硬约束**：eleace 全树精确匹配 featureDefinition，0 或 >1 命中均 throw；线上 200 个重名节点**不可入包**。

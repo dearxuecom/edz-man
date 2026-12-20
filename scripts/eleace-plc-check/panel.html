@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>EDOX · PLC 导入核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;width:442px;background:#f1f6f8;color:#152f42;font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif}
+header{background:#123048;color:white;padding:16px 20px}header b{font-size:18px}header span{float:right;letter-spacing:2px;font-size:12px;color:#9ee7d6;line-height:28px}
+main{padding:12px 17px}p{margin:5px 0;font-size:13px} section{margin:8px 0;padding:10px 13px;border:1px solid #d9e4ec;background:white;border-radius:9px}
+button{color:white;background:#006b62;border:none;padding:8px 12px;font:inherit;font-weight:600;border-radius:6px;cursor:pointer;margin:5px 3px 2px 0}
+button.alt{background:#e5f1f4;color:#14475b}button:disabled{opacity:.47;cursor:auto}button:hover:enabled{box-shadow:0 0 0 2px #a3c9ca}
+b{font-size:15px}code{color:#005e56;font-weight:bold}output{display:block;white-space:pre-wrap;border-left:4px solid #23897a;background:#dbf3ee;padding:9px 12px;font-size:13px;overflow-wrap:anywhere}output.bad{background:#fff1db;border-color:#b4671d}
+</style><header><span>EDOX</span><b>PLC 导入核对</b></header>
+<main>
+<p>仅在已登录的 www.eleace.cn 设计页使用。测试编号 <code id="key">待生成</code></p>
+<section><b>1　读取目标定义</b>
+<p>读取 PLC 地址属性与 PLCCP 引脚，生成一份独立测试包。测试地址为 %Q0.3 与 %I4.0。</p>
+<button id="make">读取并生成</button><button class="alt" id="save" disabled>下载 ADS</button></section>
+<section><b>2　查看导入弹窗</b>
+<p>手动确认后将新增测试物料及窗口宏。仅在测试库中操作，如显示覆盖已有数据请取消。</p>
+<button id="open" disabled>打开弹窗</button></section>
+<section><b>3　确认入库后重新打开此工具</b>
+<p>按本次测试编号查找专用窗口宏，检查原生属性、盒子成员与导线两端。请在同一标签页回读。</p>
+<button id="check" disabled>回读测试宏</button><button class="alt" id="report" disabled>下载核对结果</button></section>
+<output role="status" id="message">等待操作</output>
+<p>测试编号与核对结果保存在浏览器会话中，关闭浏览器后清除。不会自动入库。</p>
+</main><script src="panel.js"></script></html>

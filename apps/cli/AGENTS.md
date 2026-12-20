@@ -7,7 +7,7 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 
 | 文件 | 职责 |
 |---|---|
-| `src/main.rs` | 命令分发 + stdout JSON 契约（`{ok,data}` / `{ok:false,error:{code,message}}`）；退出码 0/1/2/3/4/5 |
+| `src/main.rs` | 命令分发、独立 .ema 自动启用窗口宏、转换时可选的本地 ADS 引脚模型、项目地址表和目标属性字典（各最多 4 MiB）和 stdout JSON 契约（`{ok,data}` / `{ok:false,error:{code,message}}`）；退出码 0/1/2/3/4/5 |
 | `src/embed.rs` | 内嵌 mapper（QuickJS）执行层：convert / validate / unpack。**大载荷分段序列化**（见下） |
 | `src/bridge.rs` | M2 桥：serve/status/send/put_payload。**零配对 Origin 校验**（见下） |
 | `src/doctor.rs` | D1-D13 全链体检；`--fix` 只修自有组件（拉起 serve / 装宿主技能薄壳），绝不碰浏览器/PATH/用户文件 |
@@ -25,7 +25,7 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 edz info                          # 版本/能力/protocol/mapper sha
 edz probe <file.edz>              # 元数据档：容器/部件数/预算判定（不内联资产）
 edz extract <file.edz> [-o out.json]  # 完整中间模型（native 档 2GB）
-edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark]
+edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
 edz validate <file.ads>           # ADS 结构校验（内嵌 zod 同源 schema）
 edz skills list|get <name> [--full] [--raw]   # 内嵌 agent 指令（core/commands/workflows）
 edz skills install [--dir D] [--force]        # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）

@@ -13,12 +13,16 @@
  */
 import {
   convertToAdsResult,
+  resolvePlcAttribute,
+  type PlcAttribute,
+  coverageLines,
   unpackAds,
   validateAds,
   type IntermediatePackage,
   type ConvertResult,
   type AdsPackage,
 } from 'ads-mapper';
+import { readPlcDictionary } from '../../lib/ea-read';
 import { findEleaceTab, importAdsToEleace } from '../../lib/ea-import';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -139,8 +143,8 @@ function pickFile(f: File | null) {
     void loadAds(f);
     return;
   }
-  if (!/\.edz$/i.test(f.name)) {
-    showError('请选择 .edz（EPLAN 部件库归档）或 .ads（已转好的包）');
+  if (!/\.(edz|ema)$/i.test(f.name)) {
+    showError('请选择 .edz（部件库）、.ema（窗口宏）或 .ads（已转好的包）');
     return;
   }
   selectedFile = f;
@@ -166,9 +170,55 @@ dropEl.addEventListener('drop', (e) => {
  * 转换主流程
  * ------------------------------------------------------------------ */
 
+const plcRead = $<HTMLButtonElement>('plc-read');
+const plcExport = $<HTMLButtonElement>('plc-export');
+const plcStatus = $('plc-status');
+const plcMap = $<HTMLInputElement>('plc-map');
+const keepPlcSymbols = $<HTMLInputElement>('keep-plc-symbols');
+let plcDefinition: PlcAttribute | undefined;
+const defaultPlcStatus = plcStatus.textContent;
+const clearPlc = $<HTMLButtonElement>('plc-clear');
+function invalidatePlcResult() {
+  resultEl.hidden = true;
+  last = null;
+}
+plcMap.addEventListener('change', invalidatePlcResult);
+keepPlcSymbols.addEventListener('change', invalidatePlcResult);
+clearPlc.addEventListener('click', () => {
+  invalidatePlcResult();
+  plcDefinition = undefined;
+  plcExport.disabled = true;
+  plcMap.value = '';
+  plcStatus.textContent = defaultPlcStatus;
+});
+plcRead.addEventListener('click', async () => {
+  invalidatePlcResult();
+  plcDefinition = undefined;
+  plcRead.disabled = plcExport.disabled = clearPlc.disabled = true;
+  plcStatus.textContent = '正在读取 Eleace 属性字典…';
+  try {
+    const tab = await findEleaceTab();
+    if (tab?.id == null) throw new Error('请先打开并登录 Eleace 设计页。');
+    const attr = resolvePlcAttribute(await readPlcDictionary(tab.id));
+    if (!attr) throw new Error('没有可用的 PLC 地址属性。');
+    plcDefinition = attr;
+    plcExport.disabled = false;
+    plcStatus.textContent = `已载入 ${attr.name}（属性码 ${attr.code}），本次侧栏会话有效。`;
+  } catch (error) {
+    plcStatus.textContent = String((error as Error).message ?? error);
+  } finally {
+    plcRead.disabled = clearPlc.disabled = false;
+  }
+});
+plcExport.addEventListener('click', () => {
+  if (plcDefinition) download(new Blob([JSON.stringify([plcDefinition], null, 2)], { type: 'application/json' }), 'eleace-plc-attribute.json');
+});
+
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   const file = selectedFile;
+  if (plcRead.disabled) return;
+  plcRead.disabled = clearPlc.disabled = plcMap.disabled = keepPlcSymbols.disabled = true;
   convertBtn.disabled = true;
   errorEl.hidden = true;
   resultEl.hidden = true;
@@ -179,9 +229,9 @@ convertBtn.addEventListener('click', async () => {
     await tick();
     const bytes = new Uint8Array(await file.arrayBuffer());
 
-    setProgress('校验 EDZ 格式…');
+    setProgress('校验文件格式…');
     await tick();
-    if (!m.validate_edz(bytes)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
+    if (!/\.ema$/i.test(file.name) && !m.validate_edz(bytes)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
 
     setProgress('探测归档体积（不内联资产）…');
     await tick();
@@ -209,13 +259,21 @@ convertBtn.addEventListener('click', async () => {
 
     setProgress(`提取 ${intermediate.parts?.length ?? 0} 个部件，映射 ADS…`);
     await tick();
+    const table = plcMap.files?.[0];
+    if ((table || plcDefinition) && !optMacros.checked) throw new Error('PLC 地址需要开启 2D 宏。');
+    if (table && table.size > 4 * 1024 * 1024) throw new Error('PLC 地址表超过 4 MiB。');
+    const plcAddresses = table ? JSON.parse(await table.text()) : undefined;
+    if (table && (!Array.isArray(plcAddresses) || !plcAddresses.length)) throw new Error('PLC 地址表须为非空 JSON 数组。');
     const result = convertToAdsResult(intermediate, {
+      plcAddresses,
+      plcAttributes: plcDefinition ? [plcDefinition] : undefined,
+      keepPlcSymbols: keepPlcSymbols.checked,
       emitMacros: optMacros.checked,
       emitExtensionRemark: optRemark.checked,
       nameOverride: optName.checked ? 'name-wins' : 'off',
     });
 
-    const baseName = file.name.replace(/\.edz$/i, '');
+    const baseName = file.name.replace(/\.(edz|ema)$/i, '');
     last = { result, intermediate, baseName };
     render(result, intermediate, ((performance.now() - t0) / 1000).toFixed(1));
     progressEl.hidden = true;
@@ -223,6 +281,7 @@ convertBtn.addEventListener('click', async () => {
     progressEl.hidden = true;
     showError(String((e as Error)?.message ?? e));
   } finally {
+    plcRead.disabled = clearPlc.disabled = plcMap.disabled = keepPlcSymbols.disabled = false;
     convertBtn.disabled = false;
   }
 });
@@ -242,7 +301,7 @@ function render(r: ConvertResult, inter: IntermediatePackage, secs: string) {
     : `ADS 校验失败：${r.validation.errors.length} errors（仍可下载诊断）`;
 
   const counts: Array<[string, number]> = [
-    ['材料', ads.materials?.length ?? 0],
+    [inter.metadata.source_format === 'eplan-ema' ? '占位物料' : '材料', ads.materials?.length ?? 0],
     ['宏', ads.resources?.macros?.length ?? 0],
     ['布局', ads.resources?.layouts?.length ?? 0],
     ['图片', ads.resources?.pictures?.length ?? 0],
@@ -254,7 +313,8 @@ function render(r: ConvertResult, inter: IntermediatePackage, secs: string) {
   const lossCount = r.report.parts.reduce((n, p) => n + (p.losses?.length ?? 0), 0);
   const noteCount = r.report.parts.reduce((n, p) => n + (p.notes?.length ?? 0), 0);
   summaryEl.innerHTML = [
-    `<div>部件 <b>${s.parts}</b>｜有宏 ${s.withMacro}｜无宏 ${s.withoutMacro}｜功能行 ${s.featureRows}</div>`,
+    `<div>部件 <b>${s.parts}</b>｜已绑定宏 ${s.withMacro}｜独立窗口宏 ${s.standaloneWindowMacros ?? 0}｜功能行 ${s.featureRows}</div>`,
+    ...coverageLines(s).map(line => `<div>${esc(line)}</div>`),
     `<div>损失 ${lossCount} 项｜备注 ${noteCount} 条｜诊断 ${r.diagnostics.length} 条</div>`,
     `<div>源文件 ${esc(inter.metadata?.source_file ?? '')}｜引擎 ${esc(inter.metadata?.engine ?? '')}</div>`,
   ].join('');
@@ -438,7 +498,7 @@ async function openImportModal(
 
 importBtn.addEventListener('click', () => {
   if (!last) {
-    setImportStatus('请先转换一个 .edz 文件', 'bad');
+    setImportStatus('请先转换一个 .edz 或 .ema 文件', 'bad');
     return;
   }
   if (!last.result.validation.valid) {

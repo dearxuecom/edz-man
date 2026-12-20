@@ -1,14 +1,17 @@
 # AGENTS.md — apps/web（网页版 @edz/web）
 
-Vite 单页 UI：上传 .edz → WASM / 本地服务双通道转换 → 结果渲染 → 下载 .ads / 报告 / 待补 CSV。
+Vite 单页 UI：选择 .edz 或 .ema → WASM / 本地服务双通道转换 → 结果渲染 → 下载 .ads / 报告 / 待补 CSV。
+
+EMA 由 XML 解析入口校验。`coverageLines` 展示各类分母，独立宏标记占位物料，跳过缺失物料清单。
 
 ## 文件
 
 | 文件 | 职责 |
 |---|---|
-| `index.html` | UI 骨架：`#fileInput` `#convertBtn` `#modeWasm` `#modeServer` `#serverStatus` `#result` `#validationBanner` `#summary` `#diagnostics` `#downloadBtn` `.gap-item` `.gap-csv` |
-| `src/main.ts` | 688 行全部逻辑：WASM init / server 探测（15s 轮询 :3000）/ probe 自动降级 / ads-mapper 调用 / 渲染 / 下载 |
-| `vite.config.ts` | vite-plugin-wasm + top-level-await；`assetsInlineLimit: 100000000` + `inlineDynamicImports` → **单文件 dist**（WASM 内嵌，可离线分发） |
+| `index.html` | UI 骨架：`#fileInput` `#wireModels` `#clearModels` `#plcMap` `#clearPlcMap` `#plcAttributes` `#clearPlcAttributes` `#keepPlcSymbols` `#downloadPlcBtn` `#convertBtn` `#modeWasm` `#modeServer` `#serverStatus` `#result` `#validationBanner` `#summary` `#diagnostics` `#downloadBtn` `.gap-item` `.gap-csv` |
+| `src/main.ts` | 主流程：WASM init / server 探测（15s 轮询 :3000）/ probe 自动降级 / ads-mapper 调用 / 渲染 / 下载 |
+| `src/routes.ts` | 从结果包的扩展备注绘制候选段、所选路径、共用线段、实验性导线的 ADS 引脚和阻断记录。关闭备注时可查看报告统计和缺失的模型 |
+| `vite.config.ts` | vite-plugin-wasm + top-level-await；`assetsInlineLimit: 100000000` + `inlineDynamicImports` → 单个 JS 文件内嵌 WASM。离线版还需将 JS 内嵌在 HTML 中 |
 
 ## 依赖
 
@@ -30,7 +33,8 @@ Vite 单页 UI：上传 .edz → WASM / 本地服务双通道转换 → 结果�
 
 ```bash
 pnpm dev:web     # :5173（根目录）
-pnpm build:web   # → dist/（单文件 ~24MB）
+pnpm build:web   # → dist/index.html 和 assets
+pnpm build:offline   # → dist/edz-offline.html。仅用 WASM，关闭服务探测和自动切换
 pnpm --filter @edz/web exec tsc --noEmit   # 类型检查
 ```
 

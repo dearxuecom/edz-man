@@ -5,6 +5,7 @@
 ## 这是什么
 
 把 EPLAN Data Portal 的 **EDZ 部件库**（.edz，ZIP/7z 容器）转换成 eleace.cn 可导入的 **ADS 包**（`ea-part-ads` 1.0，gzip JSON）。
+独立 .ema 窗口宏也可直接转换，使用占位编号，按不同数据类型统计覆盖率。详见开发指南 §5。
 转换全链本地：零上传、零 LLM、零遥测。
 
 ```
@@ -33,7 +34,8 @@
 pnpm install          # 唯一锁文件 pnpm-lock.yaml（根）；勿用 npm/yarn
 pnpm dev              # server(:3000) + web(:5173) 并行
 pnpm build            # 全链：wasm → mapper → sync-wasm → web → extension
-pnpm test             # cargo test + vitest（303 用例）
+pnpm test             # cargo test + vitest（382 用例）
+pnpm build:offline    # 已构建 WASM 和 mapper 后，生成 apps/web/dist/edz-offline.html
 pnpm package:ext      # 扩展分发 zip → dist-release/
 ```
 
@@ -43,7 +45,7 @@ Windows 双击等价物：`scripts\{dev,build-all,test-all,package-extension,bri
 CLI（agent 桥接核心，详见 `apps/cli/AGENTS.md`）：
 ```bash
 cargo build -p edz-cli            # → target/debug/edz.exe（release 加 --release）
-edz convert <file.edz> -o out.ads # 大文件照转（QuickJS 分段序列化，西门子 131MB 不 OOM）
+edz convert <file.edz|file.ema> -o out.ads # 大文件照转（QuickJS 分段序列化，西门子 131MB 不 OOM）
 edz bridge serve --daemon         # 零配对桥（47632-47641）后台守护无窗口；stop 停自家 serve
 edz doctor --json                 # D1-D13 全链体检
 edz skills get core               # 内嵌 agent 指令（与 exe 同版本，薄壳化）；install 装薄壳到宿主
@@ -102,7 +104,7 @@ packages/ads-mapper ──pnpm workspace:*──> apps/web + apps/extension
    实验后**立刻**还原并 `git status crates/vendor/` 确认零残留。
 7. **eleace 写操作**：扩展只开导入弹窗，**入库确认永远由用户人工点**。任何 agent 不得代点「确定」。
 8. **不动用户的浏览器进程**：CDP 自动化只关自己开的标签；禁止按映像名杀 chrome/node。**用户 Chrome 的 CDP 当前不可用**（Chrome 158 `/json/*` 全 404；ws 带 Origin→403、无 Origin→静默挂起，需用户重启加 `--remote-allow-origins=*`）。真机验证用 **playwright 独立 chromium**（`ms-playwright/chromium-1243`，headless 全新 profile / headed 持久 profile 复用登录态），别反复试用户 Chrome CDP。详见 `apps/extension/AGENTS.md`。
-9. **单位纪律**：mapper 全程 mm 输出（平台导入器统一 ×5）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
+9. **单位纪律**：EA 精简图元和预览使用 mm，布局的产品格式图元使用 px（见 `product-shapes.ts`）；EPLAN 与 ADS 表达类型编号 2/4 对调，必须过 `representation.ts` 换算。
 10. **zip 分发用 bsdtar**（`C:/Windows/System32/tar.exe -a -cf`），勿用 Compress-Archive（反斜杠路径 Chrome 不认）。
 11. **extension 的 vite 锁 ^8.4.2**：vite 5.x 下 wxt download 插件 filter 失效 → 构建报 `fetch failed`。勿降级。
 12. **孤儿依赖必挂 CI（2026-12-11 踩过）**：脚本里 `import` 的包**必须**在对应 `package.json` 的

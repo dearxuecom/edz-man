@@ -13,9 +13,12 @@
  * 产物除 exportedAt 时间戳外逐字段一致。
  */
 
+import { renderRoutes } from './routes';
 import init, { convert_edz, validate_edz, probe_edz, get_version } from '../../../crates/edz-worker/pkg/edz_worker.js';
 import {
   convertToAdsResult,
+  coverageLines,
+  resolvePlcAttribute,
   type IntermediatePackage,
   type ConvertResult,
   type AdsPackage,
@@ -56,6 +59,8 @@ const optNameOverride = $<HTMLInputElement>('optNameOverride');
 const optRemark = $<HTMLInputElement>('optRemark');
 const modeWasm = $<HTMLInputElement>('modeWasm');
 const modeServer = $<HTMLInputElement>('modeServer');
+const offline = !!document.querySelector('meta[name=edz-offline]');
+const routeReview = $<HTMLDivElement>('routeReview');
 const serverStatus = $<HTMLSpanElement>('serverStatus');
 
 const SERVER_BASE = 'http://127.0.0.1:3000';
@@ -192,8 +197,8 @@ async function extractViaWasm(file: File, bytes?: Uint8Array): Promise<Intermedi
   updateProgress(25, '读取文件…');
   const u8 = bytes ?? new Uint8Array(await file.arrayBuffer());
 
-  updateProgress(35, '校验 EDZ 格式…');
-  if (!validate_edz(u8)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
+  updateProgress(35, '校验文件格式…');
+  if (!/\.ema$/i.test(file.name) && !validate_edz(u8)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
 
   updateProgress(45, 'WASM 解包提取中（大文件请耐心等待）…');
   await tick();
@@ -222,6 +227,27 @@ async function extractViaServer(file: File): Promise<IntermediatePackage> {
  * 主流程
  * ------------------------------------------------------------------ */
 
+const plcAttributes = $<HTMLInputElement>('plcAttributes');
+$('clearPlcAttributes').addEventListener('click', () => { plcAttributes.value = ''; });
+const plcInput = $<HTMLInputElement>('plcMap');
+const downloadPlcBtn = $<HTMLButtonElement>('downloadPlcBtn');
+$('clearPlcMap').addEventListener('click', () => { plcInput.value = ''; });
+const modelInput = $<HTMLInputElement>('wireModels');
+$('clearModels').addEventListener('click', () => { modelInput.value = ''; });
+
+async function readRows(input: HTMLInputElement, title: string): Promise<unknown[] | undefined> {
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!optMacros.checked) throw new Error('使用' + title + '需要开启「产出 2D 宏」，或先清除对应文件。');
+  if (file.size > 4 * 1024 * 1024) throw new Error(title + '超过 4 MiB。');
+  const message = title + '须为非空 JSON 数组。';
+  let rows: unknown;
+  try { rows = JSON.parse(await file.text()); } catch { throw new Error(message); }
+  if (input === plcAttributes) return [resolvePlcAttribute(rows)];
+  if (!Array.isArray(rows) || !rows.length) throw new Error(message);
+  return rows;
+}
+
 convertBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
   const file = selectedFile;
@@ -231,6 +257,9 @@ convertBtn.addEventListener('click', async () => {
   const t0 = performance.now();
 
   try {
+    const wireModels = await readRows(modelInput, '引脚模型');
+    const attributes = await readRows(plcAttributes, '目标属性字典');
+    const plcAddresses = await readRows(plcInput, 'PLC 地址表');
     let useServer = modeServer.checked && serverAlive;
     let autoNote = '';
 
@@ -242,7 +271,7 @@ convertBtn.addEventListener('click', async () => {
       try {
         await ensureWasm();
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (!validate_edz(bytes)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
+        if (!/\.ema$/i.test(file.name) && !validate_edz(bytes)) throw new Error('无效的 EDZ 文件格式（非 ZIP / 7z EPLAN 数据包）');
         const probe = JSON.parse(probe_edz(bytes, file.name)) as EdzProbe;
         console.log('EDZ probe:', probe);
         if (!probe.wasmProfileOk) {
@@ -253,14 +282,14 @@ convertBtn.addEventListener('click', async () => {
           } else {
             throw new Error(
               `解包后 ${fmtBytes(probe.expandedBytes)}，超浏览器 WASM 预算 512 MB。` +
-              `请先运行 pnpm dev:server 启动本地服务，再选「本地服务」通道重试。`,
+              (offline ? '请用原生 edz convert 命令转换大文件。' : '请先运行 pnpm dev:server 启动本地服务，再选「本地服务」通道重试。'),
             );
           }
         }
       } catch (e) {
         // 探测失败不阻断：若是明确的体积/格式错误直接抛出，否则回落默认 WASM 路径
         const msg = e instanceof Error ? e.message : String(e);
-        if (msg.includes('超浏览器') || msg.includes('无效的 EDZ')) throw e;
+        if (/\.ema$/i.test(file.name) || msg.includes('超浏览器') || msg.includes('无效的 EDZ')) throw e;
         console.warn('probe 失败，回落直接 WASM 转换:', msg);
       }
     }
@@ -276,6 +305,10 @@ convertBtn.addEventListener('click', async () => {
     await tick();
     const mapOptions: MapOptions = {
       emitMacros: optMacros.checked,
+      wireModels,
+      plcAddresses,
+      plcAttributes: attributes,
+      keepPlcSymbols: $<HTMLInputElement>('keepPlcSymbols').checked,
       nameOverride: optNameOverride.checked ? 'name-wins' : 'off',
       emitExtensionRemark: optRemark.checked,
     };
@@ -307,6 +340,7 @@ function showError(message: string) {
   result.className = 'result error';
   resultTitle.textContent = '❌ 转换失败';
   validationBanner.style.display = 'none';
+  routeReview.replaceChildren();
   stats.innerHTML = '';
   summaryEl.innerHTML = '';
   gapsEl.innerHTML = '';
@@ -317,6 +351,7 @@ function showError(message: string) {
   downloadBtn.style.display = 'none';
   downloadJsonBtn.style.display = 'none';
   downloadReportBtn.style.display = 'none';
+  downloadPlcBtn.style.display = 'none';
   convertReportEl.innerHTML = '';
 }
 
@@ -342,7 +377,7 @@ function renderResult(r: ConvertResult, inter: IntermediatePackage, info: RunInf
 
   const res = ads.resources;
   const statItems: Array<[string | number, string]> = [
-    [ads.materials.length, '材料（部件）'],
+    [ads.materials.length, inter.metadata.source_format === 'eplan-ema' ? '占位物料' : '材料（部件）'],
     [res.brands.length, '品牌'],
     [res.pictures.length, '主图'],
     [res.layouts.length, '布局图'],
@@ -361,8 +396,9 @@ function renderResult(r: ConvertResult, inter: IntermediatePackage, info: RunInf
   renderTree(res.categoryTree, categoryTreeEl);
   renderDiagnostics(inter, diagnostics, validation);
   renderConvertReport(r.report);
+  renderRoutes(routeReview, r);
 
-  const baseName = (inter.metadata.source_file || 'output').replace(/\.(edz|zip)$/i, '');
+  const baseName = (inter.metadata.source_file || 'output').replace(/\.(edz|zip|ema)$/i, '');
   downloadBtn.style.display = 'block';
   downloadBtn.textContent = `下载 ${baseName}.ads（${fmtBytes(bytes.length)}，gzip）`;
   downloadBtn.onclick = () => downloadBlob(bytes, baseName + '.ads', 'application/gzip');
@@ -370,6 +406,23 @@ function renderResult(r: ConvertResult, inter: IntermediatePackage, info: RunInf
   downloadJsonBtn.style.display = 'block';
   downloadJsonBtn.onclick = () => downloadBlob(JSON.stringify(ads, null, 1), baseName + '.ads.json', 'application/json');
 
+  const terminals = new Map<string, Record<string, string>>();
+  for (const macro of res.macros) for (const variant of macro.variants) {
+    if (!variant.content?.includes('"plcPoints"')) continue;
+    for (const p of JSON.parse(variant.content).extra?.plcPoints ?? []) {
+      if (!p.terminal) continue;
+      const { materialNo, terminal, kind, channel, dataType, signal } = p;
+      const key = JSON.stringify([materialNo, terminal]);
+      const previous = terminals.get(key);
+      terminals.set(key, { materialNo, terminal, kind, channel: channel ?? previous?.channel,
+        dataType: dataType ?? previous?.dataType, signal: signal ?? previous?.signal,
+        address: p.source === 'project' ? p.address : '', sourceAddress: p.source === 'P20400' ? p.address : undefined });
+    }
+  }
+  downloadPlcBtn.style.display = terminals.size ? 'block' : 'none';
+  downloadPlcBtn.textContent = `下载 PLC 地址表 JSON（${terminals.size} 个端子）`;
+  downloadPlcBtn.onclick = () =>
+    downloadBlob(JSON.stringify([...terminals.values()], null, 2), baseName + '.plc.json', 'application/json');
   downloadReportBtn.style.display = 'block';
   downloadReportBtn.onclick = () =>
     downloadBlob(JSON.stringify(r.report, null, 1), baseName + '.report.json', 'application/json');
@@ -384,9 +437,11 @@ function renderConvertReport(rep: ConvertReport | undefined) {
   const s = rep.summary;
   const parts: string[] = [];
   parts.push(
-    `<div class="summary-line"><strong>部件 ${s.parts}</strong>｜有宏 ${s.withMacro}｜无宏 ${s.withoutMacro}｜功能行 ${s.featureRows}</div>`,
+    `<div class="summary-line"><strong>部件 ${s.parts}</strong>｜绑定宏 ${s.withMacro}｜独立窗口宏 ${s.standaloneWindowMacros ?? 0}｜功能行 ${s.featureRows}</div>`,
   );
 
+  parts.push(...coverageLines(s).map(line => `<div class="summary-line">${esc(line)}</div>`));
+  if (s.coverage) parts.push('<div class="summary-line">按部件及视图分别统计。— 表示无可用分母。图元绘制和属性留存不代表电气功能已还原。</div>');
   const issues = Object.entries(s.issuesByCode).sort((a, b) => b[1] - a[1]);
   if (issues.length) {
     parts.push('<div class="summary-line">问题汇总：' +
@@ -446,12 +501,16 @@ function renderSummary(ads: AdsPackage, inter: IntermediatePackage, info: RunInf
     `引擎：${md.engine ?? 'openecraft-edz'} · 通道：${info.useServer ? '本地 Rust 服务（native 档）' : '浏览器 WASM（wasm 档）'}${info.autoNote ?? ''}`,
     `解包体积：${fmtBytes(md.expanded_bytes ?? 0)} · 提取耗时 ${(info.tExtract / 1000).toFixed(2)}s · 总耗时 ${(info.tTotal / 1000).toFixed(2)}s`,
     `中间资产：${assetCount} 个（按内容去重后的唯一资产） · .ads 产物：${fmtBytes(adsSize)}（gzip）`,
-    `功能行覆盖：${withFeature}/${ads.materials.length} 个材料，共 ${featureRows} 行`,
+    md.source_format === 'eplan-ema' ? '独立 EMA 使用占位物料编号。文件不含原厂功能模板。' : `功能行覆盖：${withFeature}/${ads.materials.length} 个材料，共 ${featureRows} 行`,
     `导出时间：${ads.exportedAt}`,
   ];
   summaryEl.innerHTML = lines.map((l) => `<div class="summary-line">${esc(l)}</div>`).join('');
 
   // 待补数据清单：这些是 EDZ 源本身缺失，不是转换缺陷，需用户回厂商补
+  if (md.source_format === 'eplan-ema') {
+    gapsEl.textContent = '独立窗口宏没有部件库记录，请在使用前核对设备连接点。3D 预览图仅供参考。';
+    return;
+  }
   const gaps: Array<[string, string[]]> = [
     ['无功能行', noFeature],
     ['缺外形尺寸（宽或高）', noSize],
@@ -468,7 +527,7 @@ function renderSummary(ads: AdsPackage, inter: IntermediatePackage, info: RunInf
     })
     .join('');
   gapsEl.innerHTML = blocks || '<div class="summary-line">无待补数据项</div>';
-  const baseName = (md.source_file || 'output').replace(/\.(edz|zip)$/i, '');
+  const baseName = (md.source_file || 'output').replace(/\.(edz|zip|ema)$/i, '');
   gapsEl.querySelectorAll<HTMLButtonElement>('.gap-csv').forEach((btn, i) => {
     const label = btn.dataset.label ?? 'gap';
     const list = gaps.filter(([, l]) => l.length)[i][1];
@@ -681,8 +740,18 @@ function renderDiagnostics(inter: IntermediatePackage, mapDiags: MapDiagnostic[]
  * ------------------------------------------------------------------ */
 
 console.log('EDZ → ADS Converter UI（真链版）已加载');
-void probeServer();
-// 服务可能后启动：每 15s 重探一次，仅在页面可见时
-setInterval(() => {
-  if (document.visibilityState === 'visible') void probeServer();
-}, 15000);
+if (offline) {
+  document.documentElement.classList.add('offline');
+  document.querySelector('h1')!.textContent = 'EDZ / EMA → ADS 转换器';
+  uploadArea.querySelector('.upload-icon')!.innerHTML = '<svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 15h32v22H8zM15 7v12m9-12v12m9-12v12M15 33v12m9-12v12m9-12v12M13 26h6l3-5 4 10 3-5h6"/></svg>';
+  modeServer.disabled = true;
+  modeServer.closest('label')!.hidden = true;
+  serverStatus.textContent = '文件仅在本机处理';
+  serverStatus.className = 'mode-status ok';
+  document.querySelector('.subtitle')!.textContent = 'OpenECraft · 离线版 · 无需安装 EPLAN';
+} else {
+  void probeServer();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') void probeServer();
+  }, 15000);
+}

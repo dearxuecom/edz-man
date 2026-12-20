@@ -137,3 +137,17 @@ export async function readContext(
     return { ok: false, error: String((e as Error)?.message ?? e) };
   }
 }
+// Fixed, read-only target metadata request for the side panel only. No new
+// bridge command or generic endpoint. The EDZ and project table stay local.
+export async function readPlcDictionary(tabId: number): Promise<unknown> {
+  const [res] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    func: mainWorldRead,
+    args: ['/cad/api/attribute/list-attribute-info', '{}'],
+  });
+  const reply = res?.result;
+  if (!reply?.ok || !Array.isArray(reply.data)) throw new Error('无法读取属性字典，请检查 Eleace 设计页的登录状态。');
+  return reply.data.map(({ code, name, sourceObjectName, categoryName, readOnly, isReadOnly, readonly }) =>
+    ({ code, name, sourceObjectName, categoryName, readOnly, isReadOnly, readonly }));
+}

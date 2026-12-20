@@ -10,6 +10,11 @@ pub mod b64;
 pub mod extractor;
 pub mod intermediate;
 pub mod limits;
+mod source_xml;
+mod standalone;
+mod ema;
+mod ema_anchors;
+mod ema_topology;
 
 use intermediate::IntermediatePackage;
 use limits::ResourceLimits;
@@ -33,7 +38,7 @@ pub fn __wasm_start() {
 /// 转换 EDZ 文件为中间模型 JSON。
 ///
 /// * `edz_data` — EDZ 文件字节（7z 或含 manifest.xml 的 ZIP）
-/// * `filename` — 原始文件名（仅用于元数据）
+/// * `filename` — 原始文件名（.ema 启用独立窗口宏解析）
 #[wasm_bindgen]
 pub fn convert_edz(edz_data: &[u8], filename: &str) -> Result<String, JsValue> {
     #[cfg(target_arch = "wasm32")]

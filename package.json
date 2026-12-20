@@ -12,6 +12,8 @@
     "build": "pnpm build:wasm && pnpm build:mapper && pnpm sync:wasm && pnpm build:web && pnpm build:ext",
     "build:wasm": "cd crates/edz-worker && wasm-pack build --target web --out-dir pkg --release -- --no-default-features",
     "build:mapper": "pnpm --filter ads-mapper build",
+    "build:plc-check": "pnpm build:mapper && node scripts/build-plc-check.mjs",
+    "build:offline": "pnpm build:web && node scripts/build-offline.mjs",
     "build:web": "pnpm --filter @edz/web build",
     "build:ext": "pnpm --filter @edz/extension build",
     "sync:wasm": "node scripts/sync-wasm.mjs",

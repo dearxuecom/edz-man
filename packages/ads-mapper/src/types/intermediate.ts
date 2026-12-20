@@ -7,8 +7,8 @@
  *   （导入侧 `normalizeEaPartAttributes` 按 camelCase → 属性码映射）。
  * - 所有 id 确定性生成（`part::{number}` / `brand::{name}` / `cat::{path}` /
  *   `feat::{name}` / `asset::{part}::{file}`），同输入两次解析完全一致。
- * - `variants` / `model_2d` / `source_data` 为 OpenECraft 可移植表示的**原样透传**
- *   （serde externally-tagged 枚举），不做任何几何换算。
+ * - `variants` / `model_2d` / `source_data` 沿用 OpenECraft 可移植表示。
+ *   EMA 变体可包含经核对的库端点和对象来源。
  */
 
 export interface IntermediatePackage {
@@ -22,6 +22,7 @@ export interface IntermediatePackage {
 }
 
 export interface PackageMetadata {
+  /** eplan-edz archive or eplan-ema standalone window macro */
   source_format: string
   source_file: string
   extracted_at: string
@@ -68,7 +69,19 @@ export interface FeatureDefinition {
   needs_mapping: boolean
 }
 
+/** XML attributes in source order, including unmapped vendor keys. */
+export interface XmlScope {
+  attributes: [string, string][]
+  function_templates: [string, string][][]
+}
+
+export interface EplanSource {
+  part: XmlScope
+  variant?: XmlScope
+}
+
 export interface Part {
+  eplan_source?: EplanSource
   id: string
   part_number: string
   order_number?: string | null
@@ -176,8 +189,62 @@ export interface Diagnostic {
  * OpenECraft 可移植表示（透传，非 ADS）
  * ------------------------------------------------------------------ */
 
+/** Source O17 metadata, ordered as in the selected schematic EMA variant. */
+export interface EmaFunction {
+  object: string
+  definition: [string, string, string]
+  special: boolean
+  master: string
+  orientation: string
+  plug: string
+  designation: string
+  description: string
+  /** P11 values on PLC points. Preserve the source spelling, including channel zero. */
+  plc?: { address?: string; channel?: string; dataType?: string }
+  /** SPECIAL/1 border in local millimetres (Y down), with optional P144 letter. */
+  plc_frame?: { x: number; y: number; width: number; height: number; mark: string }
+  /** S61x183 and its S16x1062 rows, in source order. */
+  logic?: { attributes: [string, string][]; rows: [string, string][][] }
+}
+
+type EmaDirection = 'Up' | 'Right' | 'Down' | 'Left'
+type EmaEnd = { pin: number } | { junction: number }
+export interface EmaTopology {
+  /** In symbol.pins order. Object slots start at 1, array references at 0. */
+  ports: { object: string; slot: number; direction: EmaDirection }[]
+  junction_links: [EmaDirection, EmaDirection][][]
+  /** Transfer record, source pin, target pin. The transfer status still applies. */
+  transfer_pins: [number, number, number][]
+  /** Geometric candidates and the pairs excluded by indexed break markers. */
+  candidates: [EmaEnd, EmaEnd][]
+  blocked: [EmaEnd, EmaEnd, number[]][]
+  /** Local pin indices and an ordered walk through candidates, never wires. */
+  routes?: { from: number; to: number; segments: number[] }[]
+  /** Whole components withheld when a unique, complete walk cannot be established. */
+  untraced?: { reason: 'open' | 'cycle' | 'ambiguous' | 'limit'; segments: number[] }[]
+}
+
 /** `openecraft_core::symlib::ema::Variant` */
 export interface EplanVariant {
+  /** Measured library offsets in mm, Y up. Placed pins use local EMA Y down. */
+  library_anchors?: Array<{
+    name: string
+    slots: [number, number, number][]
+    applied?: boolean
+    source: {
+      object: string; record: string; master: string; placement: XY; plug: string
+      designations: string[]; descriptions: string[]; reason: string
+    }
+  }>
+  ema_functions?: EmaFunction[]
+  topology?: EmaTopology
+  connection_markers?: Array<{
+    object: string; kind: string; position: XY; properties: Record<string, string>; designations?: string[]
+  }>
+  transfers?: Array<{ object: string; slot: number; label: string; target: string; status: string }>
+  connections?: Record<string, unknown[]>
+  unresolved?: unknown[]
+  macro_source?: { attr?: string; path?: string }
   /**
    * EPLAN `MacroFuncType`（官方 API 属性 #23007 `MACROBOX_REPRESENTATION_TYPE`）：
    * **1 多线 / 2 单线 / 3 成对关联参考 / 4 总览 / 5 图形 / 6 安装板布局 /
@@ -191,11 +258,11 @@ export interface EplanVariant {
   description: string
   symbol: UserSymbol
   warnings?: string[]
-  devices?: unknown[]
+  devices?: Array<{ tag: string; position: XY; symbol: UserSymbol }>
   [key: string]: unknown
 }
 
-/** `openecraft_core::model::symlib::UserSymbol`（局部 mm，y 向上） */
+/** `openecraft_core::model::symlib::UserSymbol`（局部 mm，EMA 解码后 y 向下） */
 export interface UserSymbol {
   key: string
   name: string
@@ -210,10 +277,16 @@ export interface UserSymbol {
   /** serde externally-tagged：`{ Line: {...} }` / `{ Path: {...} }` … */
   prims: Prim[]
   pins: UserPin[]
+  bridges?: [number, number][]
   [key: string]: unknown
 }
 
 export interface UserPin {
+  source_object?: string
+  source_slot?: number
+  description?: string
+  /** Physical anchor without a manufacturer designation. Never auto-number. */
+  unnamed?: boolean
   pos: XY
   label: string
   internal?: boolean
@@ -279,6 +352,8 @@ export type Prim2d =
       text: string
       /** 字号 mm（厂商 `Text.size`，实测 2mm） */
       size: number
+      /** 原始逆时针角度（度），导出为 SVG 或产品图元时转换。 */
+      angle?: number
       /** 厂商水平锚点：`Center` / `Left` / `Right` */
       anchor?: string
     } & Prim2dStroke)

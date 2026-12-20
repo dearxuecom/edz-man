@@ -61,7 +61,7 @@ chrono = { version = "0.4", features = ["serde", "wasmbind"] }
 # 无 native-only crate，可编译到 wasm32-unknown-unknown。
 openecraft-edz = { path = "../vendor/openecraft/crates/openecraft-edz" }
 openecraft-parts = { path = "../vendor/openecraft/crates/openecraft-parts" }
-# 只用于取归档内原始 partxml（引擎不暴露原始 XML），核对变体级功能模板归属。
+# 读取原始 partxml，并对缺少库端点的 EMA 变体复用上游解码器。
 # 已在依赖树内（openecraft-edz → openecraft-core），不新增编译单元。
 openecraft-core = { path = "../vendor/openecraft/crates/openecraft-core" }
 # 直接声明 openecraft-i18n 只为开启两个 feature（feature 是全局合并的，

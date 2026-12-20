@@ -10,11 +10,13 @@
  */
 
 import { describe, it, expect } from 'vitest'
+import { SYMBOL_NUMBER_ENTRIES } from './symbol-number-data.js'
+import catalog from './system-catalog.json'
 import { AdsMapper, mapToAdsWithDiagnostics } from './mapper.js'
 import { validateAds, packAds, unpackAds } from './packager.js'
-import { assetBytes, toDataUrl } from './content.js'
+import { assetBytes, symbolVariant, toDataUrl } from './content.js'
 import { pinSemantics, declaredContacts, auxPinGroups } from './pin-codes.js'
-import { fitSymbol, prim2dBounds } from './geometry.js'
+import { fitSymbol, prim2dBounds, symbolToEaShapes } from './geometry.js'
 import { inferFeature, FN_KIND_TARGETS, KEYWORD_RULES } from './feature-map.js'
 import type { IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
 
@@ -533,5 +535,1195 @@ describe('打包往返', () => {
     const b = new AdsMapper().mapToAds(p)
     a.exportedAt = b.exportedAt
     expect(JSON.stringify(a)).toBe(JSON.stringify(b))
+  })
+})
+
+describe('EDZ 原始模板留存', () => {
+  const source: NonNullable<Part['eplan_source']> = {
+    part: { attributes: [['vendor', '原值']], function_templates: [[['pos', '1']]] },
+    variant: {
+      attributes: [['P_ARTICLE_VARIANT', '2']],
+      function_templates: [[['pos', '2']], [['connectionDesignation', 'FE'], ['custom', 'x']]],
+    },
+  }
+  const input = pkg({ parts: [part({ eplan_source: source, name: 'TEST', description: 'TEST',
+    part_number: 'TEST', features: [] })] })
+
+  it('保留无代号和未知模板，不据此虚构系统功能行', () => {
+    const mapper = new AdsMapper()
+    const ads = mapper.mapToAds(input)
+    const report = mapper.getReport()!
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.edzImport.eplanSource).toEqual(source)
+    expect(other.features).toHaveLength(0)
+    expect(report.parts[0].facts).toMatchObject({
+      sourceTemplateCount: 2, parsedTemplateCount: 0, featureRowCount: 0, sourcePreserved: true,
+    })
+    expect(validateAds(ads).valid).toBe(true)
+  })
+
+  it('关闭扩展备注时不写入原始属性，仍报告源数量', () => {
+    const mapper = new AdsMapper({ emitExtensionRemark: false })
+    const ads = mapper.mapToAds(input)
+    const report = mapper.getReport()!
+    expect(JSON.parse(ads.materials[0].otherAttributes!).edzImport).toBeUndefined()
+    expect(report.parts[0].facts).toMatchObject({ sourceTemplateCount: 2, sourcePreserved: false })
+  })
+})
+
+describe('EPLAN 单设备连接点', () => {
+  function drive(): Part {
+    const pins = ['U1', 'PE', 'PE', 'X1.10']
+    const variant = {
+      function_type: 1, variant_id: 0, description: '', symbol: symbol10x20(),
+      macro_source: { path: 'ACS550-01-012A-4.ema' },
+    }
+    return part({
+      name: '传动', type_number: 'ACS510-01-012A-4', description: '', part_number: 'A',
+      variants: [variant, { ...variant, function_type: 6 }],
+      features: pins.map((pin, index) => ({
+        feature_type: 'function-template', name: 'Generic function', properties: { kind: 'Generic' },
+        pins: [pin], index, is_main: index === 0,
+      })),
+      eplan_source: {
+        part: { attributes: [], function_templates: [[['connectionDesignation', 'unused']]] },
+        variant: {
+          attributes: [],
+          function_templates: [
+            [['functiondefcategory', '1303'], ['functiondefgroup', '1'], ['functiondefid', '1']],
+            ...pins.map((pin): [string, string][] => [
+              ['functiondefcategory', '1302'], ['functiondefgroup', '1'],
+              ['functiondefid', pin === 'PE' ? '2' : '1'], ['connectionDesignation', pin],
+            ]),
+          ],
+        },
+      },
+    })
+  }
+
+  it('按源顺序保留两条 PE，避免把首个连接点当主功能或用宏覆盖代号', () => {
+    const mapper = new AdsMapper({ emitMacros: true })
+    const ads = mapper.mapToAds(pkg({ parts: [drive()] }))
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.features.map((r: {linkPointIndex: string}) => r.linkPointIndex)).toEqual(['U1', 'PE', 'PE', 'X1.10'])
+    expect(other.features.map((r: {featureDefinition: string}) => r.featureDefinition))
+      .toEqual(['设备连接点，常规', 'PE 设备连接点', 'PE 设备连接点', '设备连接点，常规'])
+    for (const row of other.features) {
+      expect(row.isMainFunction).toBe(false)
+      expect(row.symbolName).toBeUndefined()
+      expect(row.featureId).toBeUndefined()
+    }
+    const leaves = [...catalog.withSymbol, ...catalog.nameOnly]
+    expect(ads.resources.features).toHaveLength(2)
+    for (const feature of ads.resources.features) {
+      expect(leaves.filter(x => x.name === feature.name)).toEqual([
+        expect.objectContaining({ path: feature.featurePath, leaf: true }),
+      ])
+    }
+    expect(other.edzImport.macroBlockers).toEqual(['MACRO_DEVICE_POINTS'])
+    expect(ads.resources.macros).toHaveLength(0)
+    expect(mapper.getReport()!.parts[0].facts).toMatchObject({
+      symbolCount: 1, layoutCount: 1, sourceTemplateCount: 5, parsedTemplateCount: 4, featureRowCount: 4,
+    })
+    expect(validateAds(ads).valid).toBe(true)
+  })
+
+  it('同一 EMA 的多个变体仅报告一次系列差异，不改厂商文件名', () => {
+    const mapper = new AdsMapper()
+    mapper.mapToAds(pkg({ parts: [drive()] }))
+    const notes = mapper.getReport()!.parts[0].notes.filter(n => n.code === 'MACRO_SERIES_MISMATCH')
+    expect(notes).toHaveLength(1)
+    expect(mapper.getDiagnostics().filter(d => d.code === 'MACRO_SERIES_MISMATCH')).toHaveLength(1)
+    expect(notes[0].detail?.macroPath).toBe('ACS550-01-012A-4.ema')
+  })
+
+  it('不将多连接点、未知编号、错位或不一致的 PE 当成单连接点', () => {
+    const p = drive()
+    const raw = p.eplan_source!.variant!.function_templates
+    raw[1][1][1] = '2'
+    raw[2][2][1] = '99'
+    raw[3][3][1] = 'X1.2'
+    raw[4][2][1] = '2'
+    const { pkg: ads, diagnostics } = mapToAdsWithDiagnostics(pkg({ parts: [p] }))
+    expect(JSON.parse(ads.materials[0].otherAttributes!).features).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'FEATURE_UNMAPPED')).toHaveLength(4)
+  })
+
+  it('父级模板的端子前缀与功能索引都要匹配，关闭备注仍映射', () => {
+    const p = drive()
+    p.eplan_source!.part = p.eplan_source!.variant!
+    delete p.eplan_source!.variant
+    const attrs = p.eplan_source!.part.function_templates[4]
+    attrs[3][1] = '10'
+    attrs.push(['terminalNr', 'X1'])
+    p.features[0].index = 6
+    const { pkg: ads } = mapToAdsWithDiagnostics(pkg({ parts: [p] }), { emitExtensionRemark: false })
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.edzImport).toBeUndefined()
+    expect(other.features.map((r: {linkPointIndex: string}) => r.linkPointIndex)).toEqual(['PE', 'PE', 'X1.10'])
+  })
+})
+
+describe('EPLAN 源模板与窗口宏', () => {
+  function fromTemplates(list: [string, string, string?][]): Part {
+    return part({
+      name: '驱动器', description: '', type_number: '', part_number: 'D',
+      features: list.map(([, pin], index) => ({
+        feature_type: 'function-template', name: 'Generic function', properties: { kind: 'Generic' },
+        pins: pin.trim().split(/\s+/), index, is_main: index === 0,
+      })),
+      eplan_source: {
+        part: {
+          attributes: [], function_templates: list.map(([tuple, pin, desc]) => {
+            const [cat, group, id] = tuple.split('/')
+            return [
+              ['functiondefcategory', cat], ['functiondefgroup', group], ['functiondefid', id],
+              ['connectionDesignation', pin], ['connectiondescription', desc ?? ''],
+            ]
+          }),
+        },
+      },
+    })
+  }
+
+  function convert(p: Part, emitMacros = true) {
+    const mapper = new AdsMapper({ emitMacros })
+    const ads = mapper.mapToAds(pkg({ parts: [p] }))
+    expect(validateAds(ads).errors).toEqual([])
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    return { ads, rows: other.features, ext: other.edzImport, facts: mapper.getReport()!.parts[0].facts }
+  }
+
+  it('PLC 输入输出、电源、总线、特殊触点使用全树唯一的叶子，保留信号并标注近似行', () => {
+    const p = fromTemplates([
+      ['300/1/1', '1'], ['300/1/2', '2', 'DI 2'], ['300/1/3', '3'], ['300/1/4', '4'],
+      ['300/1/5', '5'], ['300/1/6', '6'], ['300/2/4', '7', 'FE'], ['300/2/5', '8', 'L+'],
+      ['300/2/6', '9', 'M'], ['300/3/5', '10', '1L+'], ['300/3/6', '11', '2M'],
+      ['300/4/1', '12', 'RxD'], ['300/99/0', '13', 'GND'], ['201/1/6', '37\n38'],
+      ['202/1/6', '45\n46'], ['1302/1/3', 'N'],
+    ])
+    const { ads, rows, ext } = convert(p)
+    const leaves = [...catalog.withSymbol, ...catalog.nameOnly]
+    expect(ads.resources.features).toHaveLength(15)
+    for (const feature of ads.resources.features) {
+      expect(leaves.filter(x => x.name === feature.name)).toEqual([
+        expect.objectContaining({ path: feature.featurePath, leaf: true }),
+      ])
+    }
+    expect(rows[1]).toMatchObject({ linkPointDesc: 'DI 2', featureDefinition: 'PLC 连接点, 数字输入' })
+    expect(rows[6].featureDefinition).not.toContain('PE')
+    expect(rows[11].linkPointDesc).toBe('RxD')
+    expect(ext.approximateRowIds).toEqual([7, 12, 13, 14, 15])
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+  })
+
+  it('双连接点仅接受明确槽位或物理端子佐证，空槽和占位符不造号', () => {
+    const p = fromTemplates([
+      ['1302/2/1', '+\n+'], ['1302/2/2', 'PE\n'], ['1302/2/1', '13'], ['1302/2/1', '14'],
+      ['1302/2/1', 'L1\nL2'], ['1302/1/1', '.'], ['1302/2/1', '0V (1)\n', 'GND\n'],
+    ])
+    p.connection_points = [{ pin: '13', pos: [0, 0, 0], exit: 'up' }]
+    const { rows, ext } = convert(p)
+    expect(rows.map((r: {linkPointIndex: string}) => r.linkPointIndex)).toEqual(['+ +', 'PE', '13', '0V (1)'])
+    expect(rows[3].linkPointDesc).toBe('GND')
+    expect(ext.approximateRowIds).toEqual([1, 2, 3, 4])
+    expect(ext.eplanSource).toEqual(p.eplan_source)
+  })
+
+  it('段落标记分隔的接触器代号优先于部件名称中的线圈关键字', () => {
+    const p = fromTemplates([['//', 'A1¶A2'], ['//', '1¶2'], ['//', '13¶14']])
+    p.name = 'Contactor AC-3 DC coil'
+    const { rows, ads } = convert(p)
+    expect(rows.map((r: {featureDefinition: string}) => r.featureDefinition))
+      .toEqual(['线圈,常规', '常开触点,主触点', '常开触点,辅助触点'])
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+  })
+
+  function dualBox() {
+    const p = fromTemplates([['1302/2/1', '13\n'], ['1302/2/1', '14\n']])
+    const symbol = symbol10x20()
+    symbol.prims = [{ Poly: { closed: true, fill: false, pts: [
+      { x: -4, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 40 }, { x: -4, y: 40 },
+    ] } }]
+    const labels = ['13', '14']
+    for (const [i, label] of labels.entries()) {
+      const at = (mm: number) => ({ x: 4, y: i ? 40 - mm : mm })
+      symbol.pins.push({ label, pos: at(0) }, { label, pos: at(6) })
+      symbol.prims.push({ Circle: { c: at(4), r: 1, color: [255, 0, 255], fill: false } })
+      for (const [a, b] of [[3,0],[5,6]]) {
+        symbol.prims.push({ Path: { pts: [at(a), at(b)], closed: false, fill: false,
+          dashed: false, width: 0.25, color: [255, 0, 255] } })
+      }
+    }
+    p.variants = [{
+      function_type: 1, variant_id: 0, symbol, description: '', macro_source: { path: 'dual.ema' },
+      ema_functions: [...labels, ''].map((label, i) => ({
+        object: '17/' + i, special: true, plug: '', master: label ? '22' : '0',
+        orientation: i === 1 ? '2' : '0', description: '', designation: label && label + ';',
+        definition: label ? ['1302', '2', '1'] : ['1303', '1', '1'],
+      })),
+      topology: {
+        ports: symbol.pins.map((_, i) => ({
+          object: '17/' + (i >> 1), slot: i % 2 + 1, direction: i === 0 || i === 3 ? 'Up' : 'Down',
+        })),
+        transfer_pins: [], junction_links: [], candidates: [[{ pin: 3 }, { pin: 1 }]], blocked: [],
+        routes: [{ from: 1, to: 3, segments: [0] }],
+      },
+    }]
+    return p
+  }
+
+  const pinModel = (name: string, down = 91, up = 81) => ({ name, symbolId: 161, content: { pins: [
+    { id: down, direction: 'down', offset: [0, 5] }, { id: up, direction: 'up', offset: [0, -10] },
+  ] } })
+  const models = [pinModel('A'), { ...pinModel('C'), content: JSON.stringify(pinModel('C', 71, 61).content) }]
+
+  function dualResult(p = dualBox(), wireModels: unknown[] = []) {
+    const mapper = new AdsMapper({ emitMacros: true, wireModels })
+    const ads = unpackAds(packAds(mapper.mapToAds(pkg({ parts: [p] }))))
+    expect(validateAds(ads).errors).toEqual([])
+    const { features, edzImport } = JSON.parse(ads.materials[0].otherAttributes!)
+    const content = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    return { ads, content, features, view: edzImport.emaConnections[0], summary: mapper.getReport()!.summary }
+  }
+
+  it('双端 A/C 在轮廓坐标系内独立放置，内外端共用图元且路径仍独立计数', () => {
+    const { ads, content, summary, features, view } = dualResult()
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(features).toHaveLength(2)
+    expect(summary).toMatchObject({ dualPoints: 2, foldedPoints: 0, nativeWires: 0, windowPins: 4,
+      windowPinsWithUniqueRow: 4, routePinsWithUniqueRow: 2, candidateRoutes: 1 })
+    expect(view.windowPins.map((p: {graphId: string}) => p.graphId)).toEqual(['Ap0','Ap0','Ap2','Ap2'])
+    expect(view.windowOriginShift).toEqual([4,0])
+    expect(content.wires).toEqual([])
+    const symbols = content.graphs.filter((g: {type: string}) => g.type === 'symbol')
+    expect(symbols).toMatchObject([
+      { position: [8,4], symbolInfo: { symbolName: 'DCP2', variant: 'A' }, attributeRecord: { 3003: '13¶' } },
+      { position: [8,36], symbolInfo: { symbolName: 'DCP2', variant: 'C' } },
+    ])
+    expect(symbols[0].param).toBeUndefined()
+    expect(content.graphs).toHaveLength(5)
+    expect(convert(dualBox(), false).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('实测双端布局保留两侧不同代号和库插入位置，拒绝偏移冲突', () => {
+    const p = dualBox(), v = p.variants![0]
+    const top = v.ema_functions![0]
+    top.designation = '13;13i'
+    const [outer, inner] = v.symbol.pins
+    outer.pos.y = 1
+    inner.pos.y = 5
+    inner.label = '13i'
+    v.library_anchors = [{ name: 'DCP2', applied: true, slots: [[0,3,1],[0,-1,4]], source: {
+      record: 'O17', object: top.object, master: 'SPECIAL/22/0', placement: { x: 4, y: 4 },
+      designations: ['13','13i'], descriptions: ['',''], plug: '', reason: 'two-sided',
+    } }]
+    v.symbol.prims.splice(1, 3, { Line: { a: outer.pos, b: inner.pos, dashed: false } })
+    const { view, content } = dualResult(p, models)
+    expect(view.windowPins[0].featureRowId).toBeUndefined()
+    expect(content.graphs[1]).toMatchObject({ position: [8,4], attributeRecord: { 3003: '13¶13i' } })
+    expect(content.graphs[3].svg).toContain('>13i</text>')
+    v.library_anchors[0].slots[0][1] = 4
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  it.each([['1','201','S',396], ['2','202','O',419]] as const)(
+    '匿名 IEC 触点 %s 独立放置，两侧导线使用不同引脚且不跨触点短接', (master, category, name, symbolId) => {
+      const p = dualBox(), v = p.variants![0]
+      const object = '17/3', graph = v.topology!
+      v.ema_functions!.push({ master, special: false, object, designation: ';', description: ';', plug: '',
+        definition: [category,'1','2'], orientation: '0' })
+      v.library_anchors = [{ name, applied: true, slots: [[0,4,1],[0,-4,4]], source: {
+        record: 'O17', object, master: 'IEC_symbol/' + master + '/0', placement: { x: 4, y: 20 },
+        designations: ['',''], descriptions: ['',''], plug: '', reason: 'library',
+      } }]
+      for (const slot of [1,2]) {
+        v.symbol.pins.push({ source_object: object, source_slot: slot, label: '', unnamed: true, pos: { x: 4, y: slot === 1 ? 16 : 24 } })
+        graph.ports.push({ object, slot, direction: slot === 1 ? 'Up' : 'Down' })
+      }
+      graph.candidates = [[{ pin: 1 }, { pin: 4 }], [{ pin: 3 }, { pin: 5 }]]
+      graph.routes = [{ from: 1, to: 4, segments: [0] }, { from: 3, to: 5, segments: [1] }]
+      const { content } = dualResult(p, [...models, { ...pinModel('A', 51, 41), symbolId }])
+      expect(content.graphs.at(-1)).toMatchObject({ id: 'Ap4', position: [8,20],
+        symbolInfo: { symbolLibraryName: 'IEC_SYS_Symbol', symbolName: name } })
+      expect(content.graphs.at(-1).attributeRecord).toBeUndefined()
+      expect(content.wires).toMatchObject([
+        { fromSymbol: 'Ap0', fromPin: 91, toSymbol: 'Ap4', toPin: 41 },
+        { fromSymbol: 'Ap2', fromPin: 61, toSymbol: 'Ap4', toPin: 51 },
+      ])
+      expect(dualResult(p, models).content.wires).toEqual([])
+      v.library_anchors[0].name = 'unknown'
+      expect(convert(p).ads.resources.macros).toHaveLength(0)
+    },
+  )
+
+  it('同轴内侧断点唯一且无连线时折叠，保留另一槽及断点来源', () => {
+    const p = dualBox(), v = p.variants![0]
+    v.connection_markers = [{ object: '42/5', kind: 'autoconnect break point', position: { x: 4, y: 8 }, properties: {} }]
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+    v.topology!.candidates = []
+    v.topology!.routes = []
+    v.topology!.blocked = [[{ pin: 1 }, { pin: 3 }, [0]]]
+    const { view, summary, content } = dualResult(p, models)
+    expect(view.foldedPins).toEqual([{ graphId: 'Ap0', pin: 1, marker: '42/5' }])
+    expect(summary).toMatchObject({ foldedPoints: 1, dualPoints: 1, nativeWires: 0, windowPins: 3 })
+    expect(content.graphs[1]).toMatchObject({ position: [8,0], symbolInfo: { symbolName: 'DCP' } })
+    v.connection_markers[0].position.x += 1
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('任一对象、槽位、代号、几何或方向不匹配时整幅回退', () => {
+    const mutations: ((v: NonNullable<Part['variants']>[number]) => void)[] = [
+      v => { v.ema_functions![0].master = '236' }, v => { v.ema_functions![0].designation = '.;.' },
+      v => { v.topology!.ports[1].slot = 1 }, v => { v.topology!.ports[3].direction = 'Down' },
+      v => { v.symbol.prims.pop() }, v => { v.symbol.prims.push(v.symbol.prims[1]) },
+      v => { v.ema_functions![1].object = '17/0' }, v => { v.unresolved = [{}] },
+    ]
+    for (const change of mutations) {
+      const p = dualBox()
+      change(p.variants![0])
+      const { ads, ext } = convert(p)
+      expect(ads.resources.macros).toHaveLength(0)
+      expect(ext.emaConnections[0].pins).toHaveLength(4)
+      expect(ext.emaConnections[0].windowPins).toBeUndefined()
+    }
+  })
+
+  it('用方向和目标变体实测 ID 对接直线路径，保留候选路径索引', () => {
+    const { content, view, summary } = dualResult(dualBox(), models)
+    expect(content.wires).toEqual([{ id: 'Aw0', fromSymbol: 'Ap0', fromPin: 91, toSymbol: 'Ap2', toPin: 61 }])
+    expect(summary.nativeWires).toBe(1)
+    expect(view.nativeWires).toEqual([{ route: 0, wireId: 'Aw0' }])
+    expect(view.windowPins.map((p: {adsPinId?: number}) => p.adsPinId)).toEqual([undefined,91,undefined,61])
+  })
+
+  it('拒绝缺失、重复、非法或方向不明的引脚，保留宏且不泄露原模型', () => {
+    const bad = pinModel('A')
+    bad.content.pins[0].offset[0] = 1
+    const invalid = [[], [models[0]], [...models, models[0]], [bad, models[1]],
+      [pinModel('A', 0), models[1]], [pinModel('A', 81), models[1]],
+      [{ ...pinModel('A'), content: 'invalid' }, models[1]], [{ ...pinModel('A'), symbolId: 22 }, models[1]]]
+    for (const rows of invalid) {
+      const { content, view, summary } = dualResult(dualBox(), rows)
+      expect(content.wires).toEqual([])
+      expect(view.windowPins.some((p: {adsPinId?: number}) => p.adsPinId != null)).toBe(false)
+      expect(summary.dualPoints).toBe(2)
+    }
+  })
+
+  it('存在其他未确认的段或候选段与路径冲突时不产生部分导线', () => {
+    const p = dualBox(), g = p.variants![0].topology!
+    g.untraced = [{ reason: 'open', segments: [0] }]
+    expect(dualResult(p, models).content.wires).toEqual([])
+    g.untraced = []
+    g.candidates[0][0] = { pin: 2 }
+    expect(dualResult(p, models).content.wires).toEqual([])
+  })
+
+  it('ADS 校验拒绝导线悬空、反向重复、自连和非法引脚', () => {
+    const { ads, content } = dualResult(dualBox(), models)
+    const wire = content.wires[0]
+    for (const extra of [{ fromSymbol: 'At0' }, { fromPin: -1 }, { fromPin: 1.5 }, { id: wire.id },
+      { toSymbol: wire.fromSymbol, toPin: wire.fromPin },
+      { toSymbol: wire.fromSymbol, toPin: wire.fromPin, fromSymbol: wire.toSymbol, fromPin: wire.toPin }]) {
+      content.wires = [wire, { ...wire, id: 'Aw1', ...extra }]
+      ads.resources.macros[0].variants[0].content = JSON.stringify(content)
+      expect(validateAds(ads).errors.some(s => s.includes('wires[1]'))).toBe(true)
+    }
+  })
+
+  it('双端和辅助触点的 ADS 库、目标 ID 和变体在系统目录中存在', () => {
+    for (const [id, symbolName, symbolLibraryName, variants] of [
+      [161, 'DCP2', 'SPECIAL', ['A', 'C']], [160, 'DCP', 'SPECIAL', ['A', 'C']],
+      [396, 'S', 'IEC_SYS_Symbol', ['A']], [419, 'O', 'IEC_SYS_Symbol', ['A']],
+    ] as const) {
+      const symbol = SYMBOL_NUMBER_ENTRIES.find(s => s.symbolId === id)
+      expect(symbol).toMatchObject({ symbolName, symbolLibraryName })
+      expect(symbol?.variants).toEqual(expect.arrayContaining([...variants]))
+    }
+  })
+
+  function drive(): Part {
+    const p = fromTemplates([['1302/1/1', 'X1.1'], ['1302/1/2', 'PE'], ['1302/1/2', 'PE']])
+    const symbol = symbol10x20()
+    symbol.prims = [{ Poly: { closed: true, fill: false, pts: [
+      { x: 0, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 0 }, { x: 0, y: 0 },
+    ] } }]
+    const labels = ['X1.1', 'PE', 'PE']
+    symbol.pins = labels.map((label, i) => {
+      const x = 4 + i * 6, y = i === 2 ? 20 : 0, d = y ? -1 : 1
+      symbol.prims.push(
+        { Circle: { c: { x, y: y + d * 4 }, r: 1, color: [255, 0, 255], fill: false } },
+        { Path: { pts: [{ x, y: y + d * 3 }, { x, y }], closed: false, fill: false,
+          dashed: false, width: 0.25, color: [255, 0, 255] } },
+      )
+      return { label, pos: { x, y } }
+    })
+    p.variants = [{
+      function_type: 1, variant_id: 0, description: '', symbol, macro_source: { path: 'D.ema' },
+      ema_functions: [...labels, ''].map((designation, i) => ({
+        object: '17/' + i, special: true, plug: '', master: designation ? '17' : '0',
+        orientation: i === 2 ? '2' : '0', description: i === 0 ? 'DI 1' : '',
+        designation, definition: [designation ? '1302' : '1303', '1', designation === 'PE' ? '2' : '1'],
+      })),
+    }]
+    return p
+  }
+
+  function standalone(p: Part) {
+    p.features = []
+    p.eplan_source = undefined
+    p.name = '1NO + 1NC'
+    p.source_data = { version: '2.7', pxfVersion: '1.23', SourceProject: '/private/project' }
+    const source = pkg({ parts: [p] })
+    source.metadata.source_format = 'eplan-ema'
+    source.metadata.source_file = 'test.EMA'
+    return source
+  }
+
+  it('独立 EMA 按实测位置生成端点，名称不补功能行，选项不污染下一次转换', () => {
+    const input = standalone(drive())
+    const mapper = new AdsMapper({ nameOverride: 'name-wins' })
+    const ads = mapper.mapToAds(input)
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.features).toEqual([])
+    expect(other.edzImport.standaloneEma).toEqual({
+      macroName: '1NO + 1NC', syntheticPartNumber: true, version: '2.7', pxfVersion: '1.23',
+    })
+    expect(JSON.stringify(ads)).not.toContain('/private/project')
+    expect(ads.resources.macros).toHaveLength(1)
+    expect(other.edzImport.emaConnections[0].windowPins.every((p: {matchingRowCount: number}) =>
+      p.matchingRowCount === 0)).toBe(true)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      decodedPins: 3, windowPins: 3, schematicViews: 1, windowViews: 1, sourceTemplates: 0, mappedTemplates: 0,
+    })
+    expect(mapper.mapToAds(pkg({ parts: [drive()] })).resources.macros).toHaveLength(0)
+    expect(new AdsMapper({ emitMacros: false }).mapToAds(input).resources.macros).toHaveLength(0)
+    input.parts[0].variants![0].symbol.prims.pop()
+    expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
+  })
+
+  it('独立 EMA 面板用原始毫米坐标，图形边界不写入物料尺寸', () => {
+    const input = standalone(drive())
+    input.parts[0].attributes = []
+    input.parts[0].variants = [{
+      function_type: 6, variant_id: 0, description: '', symbol: symbol10x20(), macro_source: { path: 'test.ema' },
+    }]
+    const ads = new AdsMapper().mapToAds(input)
+    expect(validateAds(ads).errors).toEqual([])
+    expect(ads.resources.macros).toHaveLength(0)
+    expect(JSON.parse(ads.resources.layouts[0].variants[0].content!).offset).toEqual([-5, -10])
+    expect(JSON.parse(ads.materials[0].otherAttributes!).attributes.width).toBeUndefined()
+  })
+
+  it('独立文字和中断标注按表达类型保留，文字转义，不制造电气端点', () => {
+    const input = standalone(drive())
+    input.parts[0].variants = [1, 2, 4].map(function_type => ({
+      function_type, variant_id: 0, description: '', macro_source: { path: 'test.ema' },
+      symbol: { ...symbol10x20(), pins: [], prims: [] },
+      connections: { interruptions: [{ label: '<S&1>', pos: { x: 1, y: 0 } }] },
+    }))
+    const mapper = new AdsMapper()
+    const ads = mapper.mapToAds(input)
+    expect(validateAds(ads).errors).toEqual([])
+    const variants = ads.resources.macros[0].variants
+    expect(variants.map(v => v.representationType)).toEqual(['Multi-line', 'Single-line', 'Overview'])
+    const g = JSON.parse(variants[0].content!).graphs
+    expect(g).toHaveLength(1)
+    expect(g[0].svg).toContain('&lt;S&amp;1&gt;')
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ graphicOnlyViews: 3, windowPins: 0 })
+    input.parts[0].variants![0].unresolved = [{}]
+    expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
+  })
+
+  it('原始属性留存、模板、图元和独立窗口端点分开统计', () => {
+    const p = drive()
+    p.eplan_source!.part.attributes = [['custom','ä']]
+    p.eplan_source!.part.function_templates.push([['functiondefcategory','1303']])
+    const mapper = new AdsMapper({ emitExtensionRemark: false })
+    mapper.mapToAds(pkg({ parts: [p] }))
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      sourceAttributes: 1, preservedAttributes: 0, sourceTemplates: 4, parsedTemplates: 3,
+      mappedTemplates: 3, multilinePrimitives: 7, renderedPrimitives: 7, decodedPins: 3, windowPins: 0,
+    })
+  })
+
+  it('PLC 插头条仅接受同向、同排的实测端点，翻转后不补针号', () => {
+    const input = standalone(drive())
+    const p = input.parts[0]
+    const v = p.variants![0]
+    v.symbol.key = 'user:ema:test.ema:1:0'
+    v.symbol.prims = []
+    const ids = ['17/1','17/2']
+    v.symbol.pins = ids.map((source_object, i) => ({
+      source_object, source_slot: 1, pos: { x: i * 8, y: 0 }, label: '', unnamed: true,
+    }))
+    v.topology = { ports: ids.map(object => ({ object, direction: 'Up', slot: 1 })),
+      candidates: [], blocked: [], junction_links: [], transfer_pins: [] }
+    v.ema_functions = ids.map((object, i) => ({
+      object, master: i ? '351' : '352', definition: ['300','1','1'], description: 'DI', designation: '',
+      plug: '', special: false, orientation: '0',
+    }))
+    v.library_anchors = ids.map((object, i) => ({
+      source: { object, record: 'O17', master: i ? 'IEC_symbol/351/0' : 'IEC_symbol/352/0', plug: '',
+        placement: { x: i * 8, y: 0 }, descriptions: ['DI'], designations: [''], reason: 'missing master' },
+      slots: [[0,0,1]], name: i ? 'PLC_CBOX_CON' : 'PLC_CBOX_LEFT', applied: true,
+    }))
+    const b = structuredClone(v)
+    b.variant_id = 1
+    b.topology!.ports[0].direction = 'Down'
+    p.variants!.push(b)
+    const mapper = new AdsMapper()
+    const ads = mapper.mapToAds(input)
+    expect(ads.resources.macros[0].variants).toHaveLength(1)
+    const graphs = JSON.parse(ads.resources.macros[0].variants[0].content!).graphs
+    expect(graphs).toHaveLength(2)
+    for (const [i, g] of graphs.entries()) {
+      expect(g.position).toEqual([i * 8, 0])
+      expect(g.attributeRecord).toEqual({ 3004: 'DI' })
+      expect(SYMBOL_NUMBER_ENTRIES.some(s => s.symbolLibraryName === g.symbolInfo.symbolLibraryName &&
+        s.symbolName === g.symbolInfo.symbolName && s.variants.includes(g.symbolInfo.variantName))).toBe(true)
+    }
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ decodedPins: 4, windowPins: 2, windowViews: 1 })
+    for (let i = 0; i < ids.length; i++) {
+      const r = b.ema_functions![i]
+      r.orientation = i ? '2' : '6'
+      b.topology!.ports[i].direction = 'Down'
+      const anchor = b.library_anchors![i]
+      anchor.source.master = ['IEC_symbol', r.master, r.orientation].join('/')
+      anchor.slots = [[0, 0, 4]]
+    }
+    const down = mapper.mapToAds(input).resources.macros[0].variants[1]
+    for (const g of JSON.parse(down.content!).graphs) {
+      expect(g.symbolInfo.variantName).toBe('C')
+      expect(g.attributeRecord).toEqual({ 3004: 'DI' })
+    }
+    // A rejected primary must not promote a later drawing to A.
+    v.library_anchors[0].source.placement.x++
+    expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
+  })
+
+  it('DCPM 分列代号必须完整匹配，GND 与 PE 定义冲突时保留位置且不绑定材料行', () => {
+    const p = fromTemplates([['1302/1/1', 'X1.A1'], ['1302/1/1', 'X1.GND'], ['1302/1/1', 'X2.A2']])
+    const v = drive().variants![0]
+    p.variants = [v]
+    v.symbol.prims = v.symbol.prims.slice(0, 1)
+    v.library_anchors = v.symbol.pins.map((pin, i) => {
+      const r = v.ema_functions![i]
+      r.master = '391'
+      r.definition[2] = i === 1 ? '2' : '1'
+      r.designation = pin.label = i === 2 ? 'X2' : 'X1'
+      r.description = pin.description = ['A1', 'GND', 'A2'][i]
+      pin.source_object = r.object
+      pin.source_slot = 1
+      const dy = r.orientation === '0' ? 4 : -4
+      return { name: 'DCPM', applied: true, slots: [[0, dy, dy > 0 ? 1 : 4]], source: {
+        ...r, record: 'O17', master: 'SPECIAL/391/' + r.orientation, reason: 'missing master',
+        placement: { x: pin.pos.x, y: pin.pos.y + dy }, designations: [pin.label], descriptions: [r.description],
+      } }
+    })
+    const { ads, ext, facts } = convert(p)
+    const { graphs } = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    const gnd = graphs.find((g: {id: string}) => g.id === 'Ap1')
+    expect(gnd.attributeRecord).toEqual({ 3003: 'X1.GND' })
+    expect(gnd.fields.featureDefinition).toBeUndefined()
+    expect(facts).toMatchObject({ windowPinCount: 3, uniqueWindowRowCount: 2 })
+    expect(ext.emaConnections[0].windowPins[1]).toMatchObject({ definitionConflict: true, matchingRowCount: 0 })
+    expect(ext.emaConnections[0].pins[1].label).toBe('X1')
+    v.ema_functions![2].description = v.symbol.pins[2].description = 'BAD'
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  function plcFixture() {
+    const p = fromTemplates([['300/1/2', 'X1.1', 'DI']])
+    const v = drive().variants![0]
+    p.variants = [v]
+    v.symbol.key = 'user:ema:D.ema:1:0'
+    v.symbol.prims.length = 3
+    v.symbol.pins.length = 1
+    v.topology = { ports: [{ object: '17/2', direction: 'Up', slot: 1 }],
+      candidates: [], blocked: [], junction_links: [], transfer_pins: [] }
+    v.ema_functions = [
+      { object: '17/1', master: '1', definition: ['301','1','1'], description: '', designation: '',
+        plug: '', special: true, orientation: '0' },
+      { object: '17/2', master: '13', definition: ['300','1','2'], description: 'DI', designation: '1',
+        plug: 'X1', special: true, orientation: '0' },
+    ]
+    return p
+  }
+
+  it('PLC 保留源通道零，按物料及完整端子代号导入项目地址，禁用备注也不丢地址', () => {
+    const p = plcFixture()
+    p.variants![0].ema_functions![1].plc = { channel: '0', dataType: 'BOOL' }
+    const { ads, ext } = convert(p)
+    expect(ext.emaConnections[0].windowPins[0].plc).toEqual({ kind: 'DI', channel: '0', dataType: 'BOOL' })
+    const content = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    expect(content.graphs.find((g: {id: string}) => g.id === 'Ap0').attributeRecord[4000]).toBeUndefined()
+    const project = new AdsMapper({ plcAddresses: [
+      { materialNo: 'D', terminal: 'X1.1', address: '%I4.2' },
+      { materialNo: 'OTHER', terminal: 'X1.1', address: '%I5.1' },
+    ], emitExtensionRemark: false })
+    const doc = project.mapToAds(pkg({ parts: [p] }))
+    const mapped = JSON.parse(doc.resources.macros[0].variants[0].content!)
+    expect(JSON.parse(doc.materials[0].otherAttributes!).edzImport).toBeUndefined()
+    expect(mapped.extra.plcPoints[0]).toMatchObject({ source: 'project', address: '%I4.2', channel: '0', kind: 'DI' })
+    expect(mapped.graphs.find((g: {id: string}) => g.id === 'Ap0').attributeRecord)
+      .toMatchObject({ 3003: '1', 3004: 'DI', 4000: '%I4.2' })
+    expect(project.getReport()!.summary.coverage).toMatchObject({ plcAddresses: 1, plcChannels: 1 })
+    expect(project.getDiagnostics().some(d => d.code === 'PLC_MAP_UNUSED')).toBe(true)
+    expect(p.variants![0].ema_functions![1].plc.address).toBeUndefined()
+  })
+
+  it('仅将目标字典 code 写入 PLC 图元，不覆盖针号、信号或功能文本，可独立重验', () => {
+    const p = plcFixture()
+    const plcAttributes = [{ name: 'PLC 地址', sourceObjectName: '设备', code: '91001', id: 777, defaultValue: 'PRIVATE' }]
+    const mapper = new AdsMapper({ plcAttributes, emitExtensionRemark: false,
+      plcAddresses: [{ materialNo: 'D', terminal: 'X1.1', address: '%I12.5' }] })
+    const ads = mapper.mapToAds(pkg({ parts: [p] }))
+    const variant = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(variant.content!)
+    const g = c.graphs.find((g: {id: string}) => g.id === 'Ap0')
+    expect(g.attributeRecord).toEqual({ 3003: '1', 3004: 'DI', 3301: 'X1', 3316: 'X1', 91001: '%I12.5' })
+    expect(c.extra.plcPoints[0]).toMatchObject({ address: '%I12.5', nativeCode: 91001, source: 'project' })
+    expect(JSON.stringify(ads)).not.toContain('PRIVATE')
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ plcNativeAddresses: 1, plcAddresses: 1 })
+    expect(validateAds(ads).errors).toEqual([])
+    delete g.attributeRecord[91001]
+    variant.content = JSON.stringify(c)
+    expect(validateAds(ads).errors.join()).toContain('原生地址')
+  })
+
+  it('源地址写入实测 PLCCP 变体的原生属性，跨表示类型使用同一属性码', () => {
+    const p = plcFixture(), v = p.variants![0]
+    const other = structuredClone(v)
+    other.function_type = 4
+    p.variants!.push(other)
+    v.ema_functions![1].plc = { address: 'I0.0', channel: '0' }
+    const attr = { attributeTextGroups: [{ texts: [{ name: 'PLC address', code: 91002 }] }] }
+    const mapper = new AdsMapper({ emitMacros: true,
+      wireModels: [{ symbolId: 310, name: 'A', content: JSON.stringify(attr) }] })
+    const ads = mapper.mapToAds(pkg({ parts: [p] }))
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ plcNativeAddresses: 2 })
+    for (const variant of ads.resources.macros[0].variants) {
+      const c = JSON.parse(variant.content!)
+      expect(c.extra.plcPoints[0].source).toBe('P20400')
+      expect(c.graphs.find((g: {type: string}) => g.type === 'symbol').attributeRecord[91002]).toBe('I0.0')
+    }
+  })
+
+  it('PLC 盒子只复用已核对的公共端，保留原材料行和来源并可选择原符号模式', () => {
+    const p = fromTemplates([['300/2/6', 'X1.1', 'M']])
+    const v = plcFixture().variants![0]
+    p.variants = [v]
+    v.ema_functions![0].plc_frame = { x: 0, y: 0, width: 20, height: 20, mark: 'K' }
+    const obj = v.ema_functions![1]
+    obj.definition = ['300','2','6']
+    obj.description = 'M'
+    const { ads, ext, rows, facts } = convert(p)
+    expect(facts).toMatchObject({ plcNativeBoxCount: 1, plcAdaptedBaseCount: 1, plcPinCount: 1, plcMappedRowCount: 1 })
+    const variant = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(variant.content!)
+    expect(c.graphs).toHaveLength(2)
+    const [box, member] = c.graphs
+    expect(member).toMatchObject({ boxGraph: box.id, position: [4,0], symbolInfo: { symbolName: 'DCP', variantName: 'A' },
+      attributeRecord: { 3003: '1', 3004: 'M', 3301: 'X1' } })
+    expect(ext.emaConnections[0].windowPins[0].featureRowId).toBe(rows[0].id)
+    expect(c.extra.plcBasePoints[0]).toMatchObject({ role: 'common', originalSymbol: 'PLCCP',
+      originalDefinition: rows[0].featureDefinition, graphId: member.id, object: '17/2' })
+    const original = new AdsMapper({ emitMacros: true, keepPlcSymbols: true }).mapToAds(pkg({ parts: [p] }))
+    expect(JSON.parse(original.resources.macros[0].variants[0].content!).graphs[0].type).toBe('polygon')
+    expect(JSON.parse(original.materials[0].otherAttributes!).features).toEqual(rows)
+    c.extra.plcBasePoints[0].boxGraph = 'OTHER'
+    variant.content = JSON.stringify(c)
+    expect(validateAds(ads).errors.join()).toContain('PLC 基准点')
+    obj.plc = { channel: '0' }
+    expect(convert(p).facts.plcNativeBoxCount).toBe(0)
+    delete obj.plc
+    v.topology!.candidates = [[{ pin: 0 }, { pin: 0 }]]
+    expect(convert(p).facts.plcNativeBoxCount).toBe(0)
+    v.topology!.candidates = []
+    obj.definition = ['300','1','2']
+    expect(convert(p).facts.plcNativeBoxCount).toBe(0)
+  })
+
+  it('PLC 仅跨一致视图同步源地址，拒绝通道冲突、I/O 方向冲突和项目覆盖', () => {
+    const p = plcFixture()
+    const v = p.variants![0], copy = structuredClone(v)
+    copy.function_type = 4
+    p.variants!.push(copy)
+    const r = v.ema_functions![1]
+    r.plc = { address: '%I1.1', channel: '0' }
+    const match = convert(p)
+    for (const view of match.ext.emaConnections)
+      expect(view.windowPins[0].plc).toMatchObject({ address: '%I1.1', source: 'P20400' })
+    copy.ema_functions![1].plc = { channel: '1' }
+    const conflict = convert(p)
+    expect(conflict.facts.plcAddressConflictCount).toBe(2)
+    expect(conflict.ext.emaConnections[0].objects[1].plc.address).toBe('%I1.1')
+    for (const view of conflict.ext.emaConnections) expect(view.windowPins[0].plc.address).toBeUndefined()
+    p.variants!.pop()
+    for (const address of ['%I1.0', '%Q1.1', '%IW12']) {
+      if (address !== '%I1.0') r.plc = { channel: '0' }
+      const mapper = new AdsMapper({ plcAddresses: [{ materialNo: 'D', terminal: 'X1.1', address }] })
+      mapper.mapToAds(pkg({ parts: [p] }))
+      expect(mapper.getReport()!.summary.coverage).toMatchObject({ plcAddresses: 0, plcAddressConflicts: 1 })
+    }
+  })
+
+  it('PLC 项目地址表拒绝重复代号、等价地址、非法位及缺少物料号', () => {
+    const entry = { materialNo: 'D', terminal: 'X1.1', address: '%I1.0' }
+    for (const bad of [[entry, entry], [entry, { ...entry, terminal: 'X1.2', address: 'EX1.0' }],
+      [{ ...entry, address: 'I1.8' }], [{ ...entry, materialNo: '' }]]) {
+      const mapper = new AdsMapper({ plcAddresses: bad })
+      expect(() => mapper.mapToAds(pkg({ parts: [plcFixture()] }))).toThrow(/PLC 地址表/)
+    }
+  })
+
+  function plcNative() {
+    const p = plcFixture(), v = p.variants![0]
+    v.ema_functions![0].plc_frame = { x: 0, y: 0, width: 20, height: 20, mark: 'K' }
+    const object = '17/3'
+    v.ema_functions!.push({ object, special: true, master: '17', orientation: '2', plug: 'X2',
+      definition: ['1302','1','1'], designation: '3', description: 'M' })
+    v.symbol.prims.push(...drive().variants![0].symbol.prims.slice(-2))
+    v.symbol.pins.push({ pos: { x: 16, y: 20 }, label: 'X2.3' })
+    v.topology!.ports.push({ slot: 1, direction: 'Down', object })
+    return p
+  }
+
+  it('PLCC A 精确替换源边框，保留本盒的 DCP 基准点和父图元 ID', () => {
+    const { ads, ext, facts } = convert(plcNative())
+    expect(facts).toMatchObject({ plcNativeBoxCount: 1, plcBoxCount: 1 })
+    const variant = ads.resources.macros[0].variants[0]
+    const content = JSON.parse(variant.content!)
+    const [box, input, anchor] = content.graphs
+    expect(box).toMatchObject({ position: [0,0], width: 20, height: 20, fields: { bpDirection: 'In/Out', markLetter: 'K' },
+      symbolInfo: { symbolName: 'PLCC', variantName: 'A' } })
+    expect([input.boxGraph, anchor.boxGraph]).toEqual([box.id, box.id])
+    expect(anchor.attributeRecord[3003]).toBe('3')
+    expect(ext.emaConnections[0].plcFrames[0].members).toEqual([input.id, anchor.id])
+    anchor.boxGraph = 'foreign'
+    variant.content = JSON.stringify(content)
+    expect(validateAds(ads).errors.join()).toContain('基准点')
+    anchor.boxGraph = box.id
+    box.width = 10
+    variant.content = JSON.stringify(content)
+    expect(validateAds(ads).errors.join()).toContain('范围之外')
+  })
+
+  it('没有本盒 DCP、尺寸不一致或同一边界重复出现时保留轮廓', () => {
+    for (const mode of ['no-anchor','size','duplicate']) {
+      const p = mode === 'no-anchor' ? plcFixture() : plcNative(), v = p.variants![0]
+      v.ema_functions![0].plc_frame = { x: 0, y: 0, width: mode === 'size' ? 21 : 20, height: 20, mark: 'K' }
+      if (mode === 'duplicate') v.symbol.prims.push(v.symbol.prims[0])
+      const { ads, facts } = convert(p)
+      expect(facts.plcNativeBoxCount).toBe(0)
+      const { graphs } = JSON.parse(ads.resources.macros[0].variants[0].content!)
+      expect(graphs[0].type).toBe('polygon')
+      expect(graphs.some((g: {boxGraph?: string}) => g.boxGraph)).toBe(false)
+    }
+  })
+
+  it('PLC 多线与总览的 A 视图分别保留方向、插头、针号、信号与唯一行', () => {
+    const p = plcFixture(), v = p.variants![0]
+    for (const [i, direction] of (['Left', 'Right'] as const).entries()) {
+      const b = structuredClone(v)
+      b.function_type = 4
+      b.variant_id = i
+      b.ema_functions![1].orientation = i ? '3' : '7'
+      b.topology!.ports[0].direction = direction
+      const at = (mm: number) => ({ x: i ? 20 - mm : mm, y: 10 })
+      b.symbol.pins[0].pos = at(0)
+      b.symbol.prims.splice(1, 2,
+        { Circle: { c: at(4), r: 1, color: [255, 0, 255], fill: false } },
+        { Path: { pts: [at(3), at(0)], closed: false, fill: false, dashed: false,
+          width: 0.25, color: [255, 0, 255] } })
+      p.variants!.push(b)
+    }
+    const { ads, ext, rows, facts } = convert(p)
+    expect(facts).toMatchObject({ plcViewCount: 3, plcPinCount: 3, plcMappedRowCount: 3 })
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    const variants = ads.resources.macros[0].variants
+    expect(variants.map(v => [v.representationType, v.name])).toEqual([
+      ['Multi-line', 'A'], ['Overview', 'A'], ['Overview', 'B'],
+    ])
+    for (const [i, variant] of variants.entries()) {
+      const { graphs, wires } = JSON.parse(variant.content!)
+      const link = ext.emaConnections[i].windowPins[0]
+      expect(link.featureRowId).toBe(rows[0].id)
+      const g = graphs.find((g: {id: string}) => g.id === link.graphId)
+      expect(g.symbolInfo).toMatchObject({ symbolName: 'PLCCP', variantName: ['A','B','D'][i], representationType: i ? 2 : 1 })
+      expect(g.attributeRecord).toEqual({ 3003: '1', 3004: 'DI', 3301: 'X1', 3316: 'X1' })
+      expect(g.param).toEqual({ plugLocation: 'X1', plugLocationAuto: 'X1' })
+      expect(g.fields.featureDefinition).toBe(rows[0].featureDefinition)
+      expect(wires).toEqual([])
+    }
+    expect(convert(p, false).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('PLC 定义、描述或行唯一性冲突时只保留端点，不猜测功能行', () => {
+    for (const kind of ['definition', 'description', 'duplicate', 'standalone']) {
+      const p = plcFixture(), r = p.variants![0].ema_functions![1]
+      if (kind === 'definition') r.definition[2] = '3'
+      if (kind === 'description') r.description = 'DI-OTHER'
+      if (kind === 'duplicate') {
+        const t = fromTemplates([['300/1/2','X1.1','DI'], ['300/1/2','X1.1','DI']])
+        p.eplan_source = t.eplan_source
+        p.features = t.features
+      }
+      const input = kind === 'standalone' ? standalone(p) : pkg({ parts: [p] })
+      const ads = new AdsMapper({ emitMacros: true }).mapToAds(input)
+      const view = JSON.parse(ads.materials[0].otherAttributes!).edzImport.emaConnections[0]
+      expect(view.windowPins[0].featureRowId).toBeUndefined()
+      const g = JSON.parse(ads.resources.macros[0].variants[0].content!).graphs.find((g: {type: string}) => g.type === 'symbol')
+      expect(g.fields.featureDefinition).toBeUndefined()
+      expect(g.attributeRecord[3004]).toBe(r.description)
+    }
+  })
+
+  it('PLC 拒绝错向、重复几何、来源及视图键冲突或未解析的图', () => {
+    for (const kind of ['direction', 'geometry', 'source', 'key', 'unknown', 'slot']) {
+      const p = plcFixture(), v = p.variants![0]
+      if (kind === 'direction') v.topology!.ports[0].direction = 'Left'
+      if (kind === 'geometry') v.symbol.prims.push(v.symbol.prims[1])
+      if (kind === 'unknown') v.ema_functions![1].master = '999'
+      if (kind === 'slot') v.topology!.ports[0].slot = 2
+      if (kind === 'source' || kind === 'key') {
+        const b = structuredClone(v)
+        if (kind === 'source') { b.macro_source!.path = 'other.ema'; b.variant_id = 1 }
+        p.variants!.push(b)
+      }
+      expect(convert(p).ads.resources.macros, kind).toHaveLength(0)
+    }
+  })
+
+  it('PLC 仅按逐槽实测的网络排针生成独立端点，拒绝重用同一个位置', () => {
+    const p = plcFixture(), v = p.variants![0]
+    v.symbol.prims.length = 1
+    const r = v.ema_functions![1], labels = ['1','3','5','7','9']
+    Object.assign(r, { master: '260', orientation: '6', definition: ['300','4','1'],
+      designation: labels.join(';'), description: 'B;A' })
+    v.symbol.pins = labels.map((label, i) => ({
+      label: 'X1.' + label, pos: { x: i * 4, y: 20 }, source_object: r.object,
+      source_slot: i + 1, description: ['B', 'A'][i] ?? '',
+    }))
+    v.topology!.ports = labels.map((_, i) => ({ object: r.object, slot: i + 1, direction: 'Down' }))
+    v.library_anchors = [{ name: 'NWB5CPPO', applied: true, slots: labels.map((_, i) => [4 * i, -4, 4]),
+      source: { object: r.object, record: 'O17', master: 'SPECIAL/260/6', plug: 'X1',
+        placement: { x: 0, y: 16 }, descriptions: ['B','A'], designations: labels, reason: 'missing master' } }]
+    const { ads, facts } = convert(p)
+    expect(facts).toMatchObject({ plcNetworkPinCount: 5, plcMappedRowCount: 0 })
+    const { graphs } = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    expect(graphs.filter((g: {type: string}) => g.type === 'symbol').map(
+      (g: {attributeRecord: Record<string,string>}) => g.attributeRecord[3003])).toEqual(labels)
+    v.library_anchors[0].slots[1][0] = 0
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('PLC 隐藏点只保留来源及两侧断点，缺失断点时拒绝导出该视图', () => {
+    const p = plcFixture(), v = p.variants![0], object = '17/3'
+    const pos = { x: 14, y: 20 }
+    v.ema_functions!.push({ object, special: true, master: '38', orientation: '2', plug: 'XMMC',
+      definition: ['1302','1','1'], designation: '.', description: 'MMC-CARD' })
+    v.symbol.pins.push({ pos, label: '', unnamed: true, source_object: object, source_slot: 1 })
+    v.topology!.ports.push({ slot: 1, direction: 'Down', object })
+    v.library_anchors = [{ name: 'DCPNG', applied: true, slots: [[0, 0, 4]], source: {
+      object, master: 'SPECIAL/38/2', plug: 'XMMC', placement: pos, record: 'O17', reason: 'missing master',
+      designations: ['.'], descriptions: ['MMC-CARD'],
+    } }]
+    v.connection_markers = [16,24].map((y, i) => ({
+      object: '42/' + i, kind: 'autoconnect break point', position: { x: pos.x, y }, properties: {},
+    }))
+    const input = standalone(p), mapper = new AdsMapper()
+    const ads = mapper.mapToAds(input)
+    const view = JSON.parse(ads.materials[0].otherAttributes!).edzImport.emaConnections[0]
+    expect(view.hiddenPlcPin).toBe(1)
+    expect(view.windowPins).toHaveLength(1)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ plcHiddenPins: 1, plcPins: 1, decodedPins: 2 })
+    const graphs = JSON.parse(ads.resources.macros[0].variants[0].content!).graphs
+    expect(graphs.flatMap((g: {symbolInfo?: {symbolName: string}}) =>
+      g.symbolInfo ? [g.symbolInfo.symbolName] : [])).toEqual(['PLCCP', 'ACBP', 'ACBP'])
+    v.connection_markers.pop()
+    expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
+  })
+
+  it('独立窗口宏按源坐标放置，两个 PE 各自保留，不覆盖系统 pins', () => {
+    const { ads, rows, ext, facts } = convert(drive())
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(facts).toMatchObject({ macro: false, windowMacroVariantCount: 1, emaDescriptionCount: 1 })
+    const macro = ads.resources.macros[0]
+    expect(ext.windowMacroRefKey).toBe(macro.refKey)
+    expect(macro.category).toBe('WINDOW_MACRO')
+    const content = JSON.parse(macro.variants[0].content!)
+    const points = content.graphs.filter((g: {type: string}) => g.type === 'symbol')
+    expect(points).toHaveLength(3)
+    expect(points[0]).toMatchObject({ position: [4, 0], symbolInfo: { symbolName: 'DCP', variant: 'A' },
+      attributeRecord: { 3003: 'X1.1', 3004: 'DI 1' } })
+    expect(points[2]).toMatchObject({ position: [16, 20], symbolInfo: { variant: 'C' } })
+    expect(points[0].param).toBeUndefined()
+    expect(rows[0].linkPointDesc).toBe('DI 1')
+    expect(convert(drive(), false).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('实测 DCPM 按槽位和方向生成独立窗口，材料另外保留继电器触点', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.symbol.prims = v.symbol.prims.slice(0, 1)
+    v.library_anchors = v.symbol.pins.map((pin, i) => {
+      const r = v.ema_functions![i]
+      r.master = '391'
+      pin.source_object = r.object
+      pin.source_slot = 1
+      const dy = r.orientation === '0' ? 4 : -4
+      return { name: 'DCPM', applied: true, slots: [[0, dy, dy > 0 ? 1 : 4]], source: {
+        ...r, record: 'O17', master: 'SPECIAL/391/' + r.orientation, reason: 'missing master',
+        placement: { x: pin.pos.x, y: pin.pos.y + dy }, designations: [pin.label], descriptions: [r.description],
+      } }
+    })
+    const other = fromTemplates([['201/1/2', '13\n14']])
+    p.features.push({ ...other.features[0], index: 3, is_main: false })
+    p.eplan_source!.part.function_templates.push(other.eplan_source!.part.function_templates[0])
+    const { ads, rows, ext, facts } = convert(p)
+    expect(facts).toMatchObject({ recoveredReferenceCount: 3, emaDescriptionCount: 1 })
+    expect(rows).toHaveLength(4)
+    expect(rows[0].linkPointDesc).toBe('DI 1')
+    expect(ext.emaConnections[0].libraryAnchors).toEqual(v.library_anchors)
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    const { graphs } = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    expect(graphs.filter((g: {type: string}) => g.type === 'symbol')).toHaveLength(3)
+    v.library_anchors[2].source.placement.y += 1
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+    expect(convert(p).facts.emaDescriptionCount).toBe(0)
+  })
+
+  it('无代号的库端点只进连接记录，不生成编号', () => {
+    const p = drive()
+    const v = p.variants![0]
+    Object.assign(v.symbol.pins[0], { label: '', unnamed: true, source_object: '17/0', source_slot: 1 })
+    expect(symbolToEaShapes(v.symbol)!.pins.map(pin => pin.label)).toEqual(['PE', 'PE'])
+    const { ads, ext } = convert(p)
+    expect(ext.emaConnections[0].pins[0]).toMatchObject({ label: '', unnamed: true, object: '17/0', slot: 1 })
+    expect(ads.resources.macros).toHaveLength(0)
+  })
+
+  it('按同一 EMA 的多线端口顺序和模板对应单线及总览，冲突时不关联', () => {
+    const p = fromTemplates([['300/4/1', 'X1.1'], ['300/4/1', 'X1.3']])
+    p.variants = [1, 2, 4].map((type, i) => {
+      const master = ['SPECIAL/260/6', 'SPECIAL/236/2', 'SPECIAL/13/7'][i]
+      const object = '17/' + i
+      const source = { object, record: 'O17', master, placement: { x: 0, y: 0 }, plug: i ? 'X1' : '',
+        designations: ['1', '3'], descriptions: ['B', 'A'], reason: 'missing master' }
+      return {
+        function_type: type, variant_id: 0, description: '', symbol: symbol10x20(), macro_source: { path: 'X.ema' },
+        ema_functions: [{ object, master: master.split('/')[1], designation: '1;3', description: '',
+          orientation: '', special: true, definition: ['300', '4', '1'], plug: source.plug }],
+        library_anchors: [{ name: 'bus', source, applied: !i, slots: i ? [[0, 0, 1]] : [[0, -4, 4], [4, -4, 4]] }],
+        unresolved: i ? [source] : [],
+      }
+    })
+    const { facts, ext } = convert(p)
+    expect(facts).toMatchObject({ groupedPortCount: 2, unresolvedReferenceCount: 2 })
+    expect(ext.emaConnections[1].groupedPorts[0]).toMatchObject({ multilineObject: '17/0', terminals: ['X1.1', 'X1.3'] })
+    const group = p.eplan_source!.part.function_templates[0][1]
+    group[1] = '1'
+    expect(convert(p).facts.groupedPortCount).toBe(0)
+    group[1] = '4'
+    p.variants[1].library_anchors![0].source.designations.reverse()
+    p.variants[2].macro_source!.path = 'other.ema'
+    expect(convert(p).facts.groupedPortCount).toBe(0)
+  })
+
+  it('窗口宏跨视图按对象方向识别重复 PE，材料中两个 PE 不按出现顺序强行配对', () => {
+    const p = drive()
+    const b = structuredClone(p.variants![0])
+    b.variant_id = 1
+    b.symbol.pins.reverse()
+    const records = b.ema_functions!
+    b.ema_functions = [records[2], records[1], records[0], records[3]]
+    p.variants!.push(b)
+    const { ext, facts } = convert(p)
+    const [a, second] = ext.emaConnections
+    expect(facts).toMatchObject({ windowPinCount: 6, uniqueWindowRowCount: 2 })
+    expect(a.windowPins[0]).toEqual({ graphId: 'Ap0', pin: 0, primaryPin: 0, featureRowId: 1, matchingRowCount: 1 })
+    expect(second.windowPins).toEqual([
+      { graphId: 'Bp0', pin: 0, primaryPin: 2, matchingRowCount: 2 },
+      { graphId: 'Bp1', pin: 1, primaryPin: 1, matchingRowCount: 2 },
+      { graphId: 'Bp2', pin: 2, primaryPin: 0, featureRowId: 1, matchingRowCount: 1 },
+    ])
+    records[0].description = 'conflicting signal'
+    expect(convert(p).ext.emaConnections[1].windowPins[2].primaryPin).toBeUndefined()
+    expect(convert(p, false).ext.emaConnections[0].windowPins).toBeUndefined()
+  })
+
+  it('端子逻辑和候选连接仅留作核对，状态和阻断点索引原样保留', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.ema_functions![0].logic = { attributes: [['A1061', '1']], rows: [[['A161', '1'], ['A163', '2']]] }
+    v.topology = {
+      ports: v.symbol.pins.map((_, i) => ({ object: '17/' + i, slot: 1, direction: i === 2 ? 'Down' : 'Up' })),
+      candidates: [[{ pin: 0 }, { junction: 0 }]], blocked: [[{ pin: 1 }, { pin: 2 }, [0]]],
+      junction_links: [[['Down', 'Right']]], transfer_pins: [],
+    }
+    v.connections = { junctions: [{ kind: 'Corner', pos: { x: 4, y: -8 } }] }
+    v.connection_markers = [{ kind: 'autoconnect break point', object: '42/1', position: { x: 10, y: -8 }, properties: {} }]
+    const { ads, ext, facts } = convert(p)
+    expect(facts).toMatchObject({ logicRowCount: 1, candidateSegmentCount: 1, blockedSegmentCount: 1 })
+    expect(ext.emaConnections[0]).toMatchObject({
+      topology: { candidates: v.topology.candidates, blocked: v.topology.blocked, junctionLinks: v.topology.junction_links },
+      objects: v.ema_functions, bridges: [],
+    })
+    expect(ext.emaConnections[0].pins[2]).toMatchObject({ direction: 'Down', slot: 1, object: '17/2' })
+    expect(JSON.parse(ads.resources.macros[0].variants[0].content!).wires).toEqual([])
+    const result = new AdsMapper({ emitExtensionRemark: false, emitMacros: true }).mapToAds(pkg({ parts: [p] }))
+    expect(JSON.parse(result.materials[0].otherAttributes!).edzImport).toBeUndefined()
+  })
+
+  it('沿转向点追踪的路径保留候选段顺序，重复 PE 不分配功能行', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.topology = {
+      ports: v.symbol.pins.map((_, i) => ({ object: '17/' + i, slot: 1, direction: i === 2 ? 'Down' : 'Up' })),
+      candidates: [[{ junction: 0 }, { pin: 0 }], [{ junction: 1 }, { pin: 1 }], [{ junction: 0 }, { junction: 1 }]],
+      junction_links: [[['Down', 'Right']], [['Down', 'Left']]], transfer_pins: [], blocked: [],
+      routes: [{ from: 0, to: 1, segments: [0, 2, 1] }],
+    }
+    v.connections = { junctions: [{ pos: { x: 4, y: -8 } }, { pos: { x: 10, y: -8 } }] }
+    const { ext, facts, ads } = convert(p)
+    const [view] = ext.emaConnections
+    expect(view.topology.routes).toEqual(v.topology.routes)
+    expect(view.pins.map((t: { featureRowId?: number }) => t.featureRowId)).toEqual([1, undefined, undefined])
+    expect(facts).toMatchObject({ candidateRouteCount: 1, routePinRowCount: 1, untracedSegmentCount: 0 })
+    expect(JSON.parse(ads.resources.macros[0].variants[0].content!).wires).toEqual([])
+    expect(convert(p, false).ext.emaConnections[0].topology.routes).toEqual(v.topology.routes)
+    v.topology.routes = undefined
+    v.topology.candidates.pop()
+    v.topology.untraced = [{ reason: 'open', segments: [0] }, { reason: 'open', segments: [1] }]
+    const partial = convert(p)
+    expect(partial.facts).toMatchObject({ candidateRouteCount: 0, routePinRowCount: 0, untracedSegmentCount: 2 })
+    expect(partial.ext.emaConnections[0].topology.untraced).toEqual(v.topology.untraced)
+  })
+
+  it('双端子的内部槽位可追溯到含空格代号，定义、槽位名称或模板冲突时不关联', () => {
+    const p = fromTemplates([['1302/2/1', 'OUT 1 (1)\n'], ['1302/2/1', 'L1\nL1']])
+    const symbol = symbol10x20()
+    symbol.pins = ['OUT 1 (1)', 'OUT 1 (1)', 'L1', 'L1'].map((label, i) =>
+      ({ label, pos: { x: 4, y: [0, 6, 20, 14][i] } }))
+    p.variants = [{
+      function_type: 1, variant_id: 0, description: '', symbol, macro_source: { path: 'out.ema' },
+      ema_functions: ['OUT 1 (1);', 'L1;L1'].map((designation, i) => ({
+        designation, object: '17/' + i, definition: ['1302', '2', '1'], special: true, master: '22',
+        description: '', plug: '', orientation: i === 0 ? '0' : '2',
+      })),
+      topology: {
+        ports: symbol.pins.map((_, i) =>
+          ({ object: '17/' + Math.floor(i / 2), slot: 1 + i % 2, direction: i === 0 || i === 3 ? 'Up' : 'Down' })),
+        candidates: [[{ pin: 1 }, { pin: 3 }]], routes: [{ from: 1, to: 3, segments: [0] }],
+        junction_links: [], transfer_pins: [], blocked: [],
+      },
+    }]
+    const { ext, facts } = convert(p)
+    expect(facts.routePinRowCount).toBe(2)
+    expect(ext.emaConnections[0].pins.map((t: { featureRowId?: number }) => t.featureRowId))
+      .toEqual([undefined, 1, undefined, 2])
+    p.variants[0].ema_functions![1].designation = 'L1;L2'
+    expect(convert(p).facts.routePinRowCount).toBe(1)
+    p.variants[0].ema_functions![0].definition[2] = '2'
+    expect(convert(p).facts.routePinRowCount).toBe(0)
+  })
+
+  it('窗口宏拆分多行标注，保留旋转、锚点和终端图元 ID', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.symbol.prims.push({ Text: { pos: { x: 5, y: 7 }, text: 'A & B\r\n\n<C>', size: 2, anchor: 'Right', angle: 90 } })
+    const { ads, ext } = convert(p)
+    const graphs = JSON.parse(ads.resources.macros[0].variants[0].content!).graphs
+    expect(graphs[1]).toMatchObject({ id: 'Ag2', type: 'text' })
+    expect(graphs[1].svg).toContain('text-anchor="end" transform="rotate(-90 5 7)"')
+    expect(graphs[1].svg).toContain('>A &amp; B</text>')
+    expect(graphs[2].id).toBe('Ag2_line3')
+    expect(graphs[2].svg).toContain('transform="rotate(-90 10 7)"')
+    expect(graphs[2].svg).toContain('&lt;C&gt;')
+    expect(ext.emaConnections[0].windowPins[0].graphId).toBe('Ap0')
+    // An extra line cannot mask a skipped source primitive.
+    v.symbol.prims.push({ Field: { pos: { x: 0, y: 0 }, anchor: 'Left', size: 1, kind: 'Label' } })
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('虚线只写一次属性，原理图预览的文字旋转中心与编辑坐标一致', () => {
+    const v = drive().variants![0]
+    v.symbol.prims.push(
+      { Line: { a: { x: 1, y: 1 }, b: { x: 3, y: 3 }, dashed: true } },
+      { Path: { pts: [{ x: 0, y: 2 }, { x: 2, y: 4 }], width: 0.13, dashed: true, closed: false, fill: false } },
+      { Text: { pos: { x: 2, y: 8 }, text: 'X1', anchor: 'Center', size: 1.3, angle: -90 } },
+    )
+    const { variant } = symbolVariant(v, 'A', '1', 'x')!
+    const shapes = JSON.parse(variant.shapes!).shapes.filter((s: { type: string }) => s.type !== 'pin')
+    const content = JSON.parse(variant.content!)
+    expect(shapes.at(-1).svg).toContain('x="104" y="78"')
+    expect(shapes.at(-1).svg).toContain('transform="rotate(90 104 78)"')
+    expect(content.symbol).toBe('<g group-type="graph">' + shapes.map((s: { svg: string }) => s.svg).join('') + '</g>')
+    for (const shape of shapes.slice(-3, -1)) {
+      expect(shape.svg.match(/stroke-dasharray=/g)).toHaveLength(1)
+      expect(shape.svg).toContain('stroke-dasharray="1,1"')
+    }
+  })
+
+  it('ADS 校验识别三个位置的重复 SVG 属性，忽略引号、注释和不同元素间的同名属性', () => {
+    const { ads } = convert(drive())
+    const macro = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(macro.content!)
+    const symbol = ads.resources.symbols[0].variants[0]
+    const preview = JSON.parse(symbol.content!)
+    const shapes = JSON.parse(symbol.shapes!)
+    preview.symbol = `<g><!-- <line x="1" x="2"/> --><text x="1" title='x="a" x="b"'>x="3"</text><text x="2">ok</text></g>`
+    symbol.content = JSON.stringify(preview)
+    expect(validateAds(ads).errors).toEqual([])
+    const bad = `<line stroke-dasharray="none" x1="4" stroke-dasharray = '1,1'/>`
+    preview.symbol = `<g>${bad}</g>`
+    symbol.content = JSON.stringify(preview)
+    c.graphs[0].svg = bad
+    macro.content = JSON.stringify(c)
+    shapes.shapes[0].svg = bad
+    symbol.shapes = JSON.stringify(shapes)
+    const errors = validateAds(ads).errors
+    expect(errors.filter(e => e.includes('重复属性 stroke-dasharray'))).toHaveLength(3)
+  })
+
+  it('源代号、接点图形或方向不匹配时放弃整个窗口宏', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.ema_functions![1].designation = 'X1.1'
+    expect(convert(p).facts.emaDescriptionCount).toBe(0)
+    v.ema_functions![1].designation = 'PE'
+    v.ema_functions![1].orientation = '2'
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+    v.ema_functions![1].orientation = '0'
+    v.symbol.prims.pop()
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('变体冲突时不补说明，模板已有说明优先', () => {
+    const p = drive()
+    const other = structuredClone(p.variants![0])
+    other.variant_id = 2
+    other.ema_functions![0].description = 'AI'
+    p.variants!.push(other)
+    expect(convert(p).rows[0].linkPointDesc).toBe('')
+    p.variants!.pop()
+    p.eplan_source!.part.function_templates[0][4][1] = 'from part'
+    expect(convert(p).rows[0].linkPointDesc).toBe('from part')
+  })
+
+  it('电位桥接按索引保留同名端点，拒绝越界和自环，断点不生成导线', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.symbol.bridges = [[1, 2], [0, 3], [0, 0]]
+    v.devices = [{ tag: 'K1', position: { x: 8, y: 12 }, symbol: { ...v.symbol, bridges: [[0, 2]] } }]
+    v.connection_markers = [{ kind: 'autoconnect break point', object: '42/1', position: { x: 0, y: -8 }, properties: {} }]
+    v.transfers = [{ object: '17/1', slot: 1, label: 'PE', target: '2', status: 'native bridge' }]
+    const { ads, ext, facts } = convert(p)
+    expect(facts).toMatchObject({ markerCount: 1, transferCount: 1, bridgeCount: 2 })
+    expect(ext.emaConnections[0]).toMatchObject({ bridges: [[1, 2]], invalidBridgeCount: 2, transfers: v.transfers })
+    expect(JSON.parse(ads.resources.macros[0].variants[0].content!).wires).toEqual([])
   })
 })

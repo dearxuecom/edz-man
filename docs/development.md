@@ -108,6 +108,12 @@ pnpm dev:server       REM 终端 1：native 服务（首次编译久）
 pnpm dev:web          REM 终端 2：Vite
 ```
 
+### 离线单文件版
+
+已构建 WASM 和 mapper 后运行 `pnpm build:offline`，直接用现代浏览器打开 `apps/web/dist/edz-offline.html`。该文件内嵌转换脚本、映射表和 WASM，关闭本地服务探测，内容安全策略只允许读取嵌入的数据。浏览器档解包上限 512 MB，超出时使用原生 CLI。常规 `dist/index.html` 仍依赖 `dist/assets`，支持服务通道。
+
+保留「扩展备注」选项即可在结果中选择路径，核对两端的源对象、槽位、材料功能行及经过的候选段。绿色高亮所选路径，红色虚线表示断点阻止的段。未保存扩展备注时只显示统计。图示仅绘制连接段，不能用于计算布线下料长度。
+
 ### 通道怎么选
 
 | 通道           | 适用                      | 限制                                                                          |
@@ -166,12 +172,279 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 
 看 `validate === valid=true errors=0 warnings=0` + `roundTrip=true` 即通过。
 
+### 功能模板留存检查
+
+对同一文件运行 `edz extract input.edz -o .scratch/input.json` 和 `edz convert input.edz -o .scratch/output.ads`。
+完整提取时，`parts[].eplan_source` 按 `part` 和可选的 `variant` 分开记录 XML 属性和直接子元素 `functiontemplate` 的属性。
+每组属性为有序的名称和值对。默认可在 ADS 材料的 `otherAttributes` JSON 字符串中读取 `edzImport.eplanSource`。
+这会携带厂商自定义字段，分享前可用 `--no-remark` 关闭全部扩展备注。元数据探测不收集这些字段。
+
+转换报告的 `parts[].facts` 可分别核对以下计数。
+
+- `sourceTemplateCount` 统计变体声明的模板。变体没有模板时按父部件统计，共用父模板可能被多个变体计入。
+- `parsedTemplateCount` 统计 OpenECraft 输出的功能模板。
+- `featureRowCount` 统计映射后的 ADS 行，可能含推断或合成的行。
+- `sourcePreserved` 表示源属性是否已写入备注。备注不产生可用功能行，以上数量不能直接换算为语义覆盖率。
+
+源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
+单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
+
+### 连接点、信号与独立窗口宏
+
+`packages/ads-mapper/src/device-points.ts` 按 OpenECraft 的顺序跳过无代号模板，核对索引、代号及端子前缀，再按 XML 中的 `functiondefcategory/functiondefgroup/functiondefid` 匹配。未命中的常规模板仍按原有规则推断。明确的点号占位、设备连接点代号冲突不会用部件名称猜测。
+
+- `1302/1/1` 对应「设备连接点，常规」。`1302/1/2` 和 `1302/1/3` 分别核对 PE 和 N。同名 PE 不合并。
+- `1302/2` 双端子要求同名双槽、空尾槽或物理端子佐证。保留实际给出的代号，按唯一名称的常规、PE 或 N 功能近似写入。不同代号的两端不自动合并。
+- `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M 同时核对说明，FE 不推断为 PE。总线、未细分 PLC 功能和特殊触点的近似行会报告 `FEATURE_APPROX`，并记录在 `edzImport.approximateRowIds`。特殊触点仅保留常开或常闭语义，不猜延时方式。
+- `crates/edz-worker/src/ema.rs` 针对同一部件的唯一同名 EMA 和视图类型与变体编号读取多线、单线和总览中的 O17 对象。元数据档、单文件超限或变体重复时跳过。每包附加的 O17 记录、库引用和拓扑元数据共用 16 MiB 预算。
+- `ema-connections.ts` 仅在 A 变体端子及功能定义逐项匹配、代号唯一且其他变体说明无冲突时，使用 A186 补空的 `linkPointDesc`。材料原始说明优先。默认将对象、端点、断点、传递状态和未解析引用写入 `edzImport.emaConnections`。电位桥的两个索引从 0 起算，指向所属符号自己的 `pins` 数组。电位关系、虚线和断点不生成物理导线。
+- 开启 `--macros` 时，`ema-window.ts` 检查同一 EMA 内单盒子、单端设备连接点、端子位置和方向。SPECIAL/17 还需检查成对的圆环与短线，A 变体必须覆盖所有功能行。纯 SPECIAL/391 需核对源对象、槽位和上下 4 mm 的偏移，A 变体必须覆盖全部设备连接点，其他继电器触点保留在材料中。后续变体允许为子集。用原始轮廓、文字和 SPECIAL/DCP 的 A 或 C 变体生成独立 `WINDOW_MACRO`，保留 3003 和 3004，不覆盖系统 pins。任一视图校验失败时整组放弃。EMA 多线局部坐标已由 OpenECraft 转为 y 向下。
+- 独立宏的键见 `edzImport.windowMacroRefKey`，汇总见 `summary.standaloneWindowMacros`。材料不写 `macroRefKey`，避免导入器重建并覆盖功能行。原报告的 `withMacro`、`facts.macro` 仍指绑定材料的宏。
+
+ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控制盘无模板。817 条模板中，798 条写入功能行，19 条无代号的盒子只保留原值。19 个原始宏文件均引用 ACS550，须核对 `MACRO_SERIES_MISMATCH` 提示。19 个独立窗口宏各含 3 个多线变体，另有 19 个布局资源。共核对 1,596 个端点、608 条材料信号和 75 个自动连接断点。ACS510-01-03A3-4 的 C 变体只有 1 个断点。
+
+### EMA 库引用的定位与核对
+
+`crates/edz-worker/src/ema_anchors.rs` 只处理首次解码后仍在 `unresolved` 中的引用。按库名、符号号和变体号精确匹配已测槽位，复用 OpenECraft 解码器处理插入位置、父变换和电位传递。既有端子必须按原顺序保留，每对原有电位桥必须能映射到新的索引。遇到混合设备、槽数不符或无法核对的对象，回退到原结果。SPECIAL/66/0 仅处理无旋转、对象唯一且层级明确的 T 形节点。SPECIAL/22 用端点间的直线表达双端子。转换不依赖 EPLAN 运行时或外部库文件，未重建库符号原图。
+
+默认 ADS 扩展 `edzImport.emaConnections` 内的 `libraryAnchors` 保留原引用、首次失败原因和库槽位。库坐标为 mm、Y 向上，局部放置坐标 Y 向下。`applied` 表示端点或节点已定位。端点的 `object` 和从 1 开始的 `slot` 指向原对象与槽位。`unnamed` 端点只记录位置，不生成带编号的 ADS 引脚。单线和总览中多个代号共用一个图形锚点时，`groupedPorts` 仅在同文件内的多线端口、代号顺序、说明、插头和唯一的 300/4/1 功能模板均吻合时关联。此类记录仍计入 `unresolvedReferences`。可从报告读取 `summary.recoveredReferences`、`summary.unresolvedReferences`、`summary.unnamedAnchors` 和每部件 `facts.groupedPortCount`。
+
+**库数据依据**来自[公开工程的固定版本](https://github.com/wacenhong-art/eplan-pickling-machine/tree/18ca46ddf3785fb63116667b9e5bdff53b079e9c/新建文件夹/五台电机控制线路.edb)。此版本的 Symbol 记录长 901 字节，Variant 记录长 635 字节。按父记录标识与变体号定位，读取原始或 zlib 解压后的 S48x823，按 A861 排序，提取 A862 偏移和 A863 方向位（上 1、右 2、下 4、左 8）。仅核对了表中两个库的 29 种布局，其他版本须重新核对。下表给出 Git blob 标识。
+
+| 库目录 | Symbol.eod | Variant.eod |
+|---|---|---|
+| SPECIAL.sdb | `fb053932d29369fb8a12fad52b1cecebdf518e92` | `92287a58d509363d588c899751a0e1164d8da59f` |
+| IEC_symbol.sdb | `2521eebd20c65fdf07cd309162661f0b5d6167db` | `bc653dd6e16ace411ccc95c38004751122d8e1c6` |
+
+**公开样本回归**使用 9 个 EDZ 和 4 个以最小 EDZ 封装的独立 EMA，开启 `--name-wins --macros`。13 个包均通过 WASM 转换、ADS 结构校验和解包回读。
+
+| 核对项 | 结果 |
+|---|---|
+| 首次未解析的 210 条引用 | 203 条定位，包括 136 个有代号对象、49 个无代号对象、14 个拐角和 4 个 T 形节点。合计 163 个有代号端点和 70 个无代号端点 |
+| 7 条未确定几何关系 | 6 条关联到 X29、X30、X31 的多线端子组，另 1 条为点号占位符 |
+| 独立窗口宏 | 共 22 个。18 个单端窗口宏有 107 个端点，4 个含双端设备的窗口宏有 113 个可见端点。750 330 模板不匹配，跳过独立窗口宏 |
+| 端子逻辑与传递 | 209 条 S16x1062 记录逐属性核对。86 条传递记录全部定位，56 条组成 28 对电位桥，其他 30 条保留原状态 |
+| 几何候选 | 51 段待核，另 2 段被断点阻止。按所有端点对独立复算，结果与逐轴扫描相符 |
+| 部件模板 | 351 条已解析模板生成 347 行，含 76 行近似，4 条仅有点号占位。补充 99 条信号说明 |
+
+以上样本也用于建立布局表。引用定位率和功能行写入率只衡量相应对象数量，不能外推为所有 EDZ 的数据转换率。未验证 eleace 在线导入、放置或接线。
+
+### EMA 的端子与连接关系
+
+`crates/edz-worker/src/ema_topology.rs` 按源对象 ID 和槽位核对原始插入位置、已解码端点和引出方向。内置 SPECIAL 接点使用 OpenECraft 的接点长度和朝向，已补齐的库端点使用对应 A863 方向。只有可以核对所有端点的视图才写入中间模型的 `variants[].topology`。存在未解析对象、多设备拆分、不支持的变换、未识别标记或中断点时跳过方向分析。保留既有解析结果和来源记录。
+
+完整转换默认将以下字段写入材料的 `otherAttributes.edzImport.emaConnections[]`。所有索引都在本视图内从 0 开始，原始对象内的 `slot` 从 1 开始。使用 `--no-remark` 可以省略扩展记录。
+
+| 字段 | 含义 |
+|---|---|
+| `objects[].logic` | 有 S16x1062 子行时记录 S61x183 属性及各行属性。A161 为源槽位，A163 可能含多个目标 |
+| `pins[]` | `object`、`slot` 和 `direction` 标识原对象、槽位和局部引出方向。坐标单位 mm，Y 向下 |
+| `topology.transferPins` | 三元组依次索引 `transfers`、源 `pins`、目标 `pins`。仅定位同对象、无引号的数字槽位。仍以原传递状态为准，只有 `bridges` 表示已确认电位桥 |
+| `topology.junctionLinks` | 按 `connections.junctions` 顺序列出 OpenECraft 的 `Junction::links()` 方向对 |
+| `topology.candidates` | 两端各为 `{pin: i}` 或 `{junction: i}`，分别指向端点或转向节点。顺序按坐标递增，与电流方向无关 |
+| `topology.blocked` | 前两项同上，第三项为阻断该段的 `markers` 索引数组，包含与端点重合的断点 |
+| `topology.routes` | 每条记录的 `from` 和 `to` 是端点索引，`segments` 是按行进顺序排列的 `candidates` 索引。同一段可供多个分支共用 |
+| `topology.untraced` | 未能组成路径的连通分量，含 `segments` 和原因 `reason`。路径和未成路径的数组为空时省略 |
+| `pins[].featureRowId` | 参与路径的端点在对象、模板、代号和最终功能行均可唯一匹配时记录。双端子的功能近似仍按 `approximateRowIds` 标识 |
+| `windowPins` | 独立窗口宏的 `graphId` 对应本变体符号图元，双端符号的两个槽位共用一个 `graphId`，`pin` 对应当前端点。能唯一核对时，`primaryPin` 指向同文件多线 A 变体端点，`featureRowId` 指向最终材料功能行的 `id`，`matchingRowCount` 为匹配行数 |
+
+**几何筛选**按两轴分别排序，按 0.0001 mm 取整，仅保留同轴相向的相邻端点或节点。跳过重合端点、同一对象两端及距离不在 (0.01, 400] mm 内的组合。候选段默认仅供复核，始终与电位桥分开。报告汇总中 `candidateSegments` 和 `blockedSegments` 分开计数，`addressedTransfers` 只统计找到源和目标槽位的记录。
+
+**ACS510 回归**共 1,596 个窗口宏端点都可追溯到主视图，其中 1,520 个能唯一匹配材料行。另 76 个为 A 与 B 变体上下两个 PE 的重复出现。方向可以区分两个图元，无法唯一确定材料行，故保留两个端点并省略 `featureRowId`。本样本没有内部候选段。CLI 和 WASM 的材料、窗口宏与端点一致，部分面板布局图元坐标有低于 0.001 mm 的浮点差异。
+
+### 自动连接的端点路径
+
+`ema_topology/routes.rs` 只遍历未被阻止的候选连接段。每个转向节点必须接齐全部方向，经过该节点时仅可走 OpenECraft `Junction::links()` 指定的一对方向。两个分支之间不自动直连。路径在端点停止，不穿过电位桥、触点或传递记录。索引较小的端点排在前面，顺序不表示电流方向。
+
+逐个连通分量检查，缺少支路记为 `open`，几何环记为 `cycle`。转向产生额外配对、配对不足或绕回原对象时记为 `ambiguous`。每个分量最多访问其段数 8 倍的有向线段，超出记为 `limit`。失败时放弃该分量所有配对，保留原段，其他分量照常处理。报告中的 `candidateRoutes`、`untracedSegments`、`routePinsWithUniqueRow` 分别统计候选路径、未成路径的段及关联到功能行的路径端点。重复经过同一端点只计一次。
+
+用下列命令从带扩展备注的 ADS 回读检查。脚本核对段的连续性、端点方向、转向对、断点和功能行代号。没有可核对的记录时各项计数为零。
+
+```bash
+node scripts/e2e/ads-routes-verify.mjs path/to/file.ads
+```
+
+公开样本中只有以下 4 个含候选段。共 51 段组成 33 条端点间路径，覆盖 22 对节点转向，另 2 段被断点阻止。21 个端点唯一匹配到双端子近似功能行。默认不写入 ADS 的 `wires`，随仓库提供的目录缺少 DCP2 的实测系统引脚 ID。
+
+| 部件或独立 EMA | 候选段 | 路径 | 关联功能行的端点 | 阻断段 |
+|---|---:|---:|---:|---:|
+| 6EP13225BA10 | 3 | 1 | 0 | 2 |
+| 3SK1211-1BW20 | 15 | 15 | 10 | 0 |
+| 6EP3436-8SB00-2AY0 | 30 | 14 | 11 | 0 |
+| Suplanus.Sepla 的 Demodata/WindowMacro.ema | 3 | 3 | 0 | 0 |
+
+### 双端设备与实验性导线
+
+`ema-dual.ts` 识别同一 EMA 唯一的多线 A 变体。它要求单个盒子、完整拓扑、唯一对象及一致的端点顺序。原始环和短线必须配套。按库偏移重建的双端连接点和无代号触点须与 O17、库名、方向和插入点一致。轮廓图元和符号一起平移，`windowOriginShift` 记录从源坐标到窗口坐标的平移量，单位为 mm。`3003` 用 `¶` 分隔两个原始槽位，保留尾部空值。未覆盖系统 `param.pins`。不完整的视图保留源信息并跳过窗口宏。
+
+沿内端方向检查距插入点 20 mm 内的同轴自动连接断点。只有断点唯一、第二槽没有候选连接且没有独立代号时才允许将 DCP2 折叠为 DCP。`foldedPins` 记录原内端索引、断点对象与保留的图元 ID。报告分别统计 `dualPoints`、`foldedPoints`、`nativeWires`。
+
+| 来源 | 生成的系统符号 | 可见端点 | 唯一匹配功能行的端点 | 模拟引脚模型下的导线 |
+|---|---|---:|---:|---:|
+| 6EP13225BA10 | 2 个 DCP2，4 个折叠后的 DCP | 8 | 4 | 3 |
+| 3SK1211-1BW20 | 10 个 DCP2，2 个 DCP，8 个常开 S，2 个常闭 O | 42 | 22 | 15 |
+| 6EP3436-8SB00-2AY0 | 12 个 DCP2，2 个 DCP，6 个 IEC 元件，2 个网络端口，5 个独立断点 | 45 | 24 | 30 |
+| WindowMacro.ema（用最小 EDZ 封装） | 6 个内外代号不同的 DCP2，6 个 DCP | 18 | 0 | 3 |
+
+`ema-components.ts` 逐个核对 O17 记录、功能定义、库槽位、插入点和已定位的引脚。6EP3436 的 47 个端点中，2 个按断点折叠，45 个保留。两个没有端子号且不参与内部连接的 NWBCP 端口采用同功能定义的 SPECIAL/NWB1CPPOJIC 近似表示并报告 `EMA_NETWORK_APPROX`。带占位点号的 XSM 必须在 XML 中存在唯一的对应模板。保留插头文字和原始记录，不生成点号材料行或 ADS 端子代号。另有 5 个断点各对应一个未接线的 IEC 引脚，按源位置放置 ACBP 并记录 `isolatedBreaks`。
+
+#### 本地模型与接线核对
+
+网页的“实验性导线”和 CLI 均读取本地模型。CLI 自动开启宏。输入为最多 4 MiB 的非空 JSON 数组，取自目标平台 `list-variant-content` 的数据行。仅用 `symbolId`、变体名 `name` 及 `content.pins`，`content` 可以是 JSON 字符串或对象。`id` 为同一变体中唯一的正整数，`direction` 为 `up/down/left/right`，`offset` 为有限数值对。模型不随 ADS 一起保存。请使用目标版本的实测值，不要用 EPLAN 的对象编号、槽位或数组下标代替 ADS 引脚 ID。
+
+| 目标符号 | 系统 symbolId | 核对条件 |
+|---|---|---|
+| DCP2、S、O、F1 | 161、396、419、367 | DCP2 的 A 或 C，其他为 A。竖直上下两脚的横向偏移均为零 |
+| W3、VTHY3、G32 | 459、92586、1209 | A 变体。全部引脚的方向、列排序、同列和同行关系必须与源槽位相符 |
+| CO | 140 | 以两臂方向唯一确定 A 至 D 中的一个变体，若提供传递关系也要一致 |
+| TLRU、TOUR | 141、212 | 同时检查三臂方向、偏移和传递方向对。`transfer` 为目标引脚 ID 列表，允许数字或数字字符串。缺失、额外或不明确的通路均不接线 |
+
+```bash
+edz convert input.edz --wire-models pins.json -o output.ads
+edz validate output.ads
+node scripts/e2e/ads-routes-verify.mjs --wire-models pins.json output.ads
+```
+
+`ema-wires.ts` 通过位置关联 O42 转向节点，并核对源符号、槽位、路径连续性、每个节点的方向对和断点。仅在整幅视图均可核对时写入导线和转向图元。已隔离的端点不影响其他路径。缺少模型或验证失败时保留独立设备宏和原候选路径，省略整幅接线。按部件查看 `facts.wireIssues` 或网页中的“查看接线条件和缺少的引脚模型”。
+
+- `windowPins[].adsPinId` 保存已接线的目标引脚。`nativeJunctions` 记录源节点索引、O42 对象、目标图元及各臂引脚。
+- `nativeWires[]` 中每条导线只有一项，`wireId` 指向宏内导线。纯直线视图的 `route` 对应唯一的候选路径。含转向的视图另存 `segment` 和所有使用该段的 `routes`，`route` 仅标识首条路径。路径中线段的先后顺序以 `topology.routes[].segments` 为准。
+- `summary.sharedSegments` 统计被多条路径使用的唯一候选段。`nativeJunctions` 和 `nativeWires` 仅统计实际写入的图元和导线。启用扩展备注才能使用独立回读脚本。携带模型核对时，未写入任何导线也会报错。
+
+模拟模型下，4 个样本的 33 条路径对应 51 段导线、14 个转角和 4 个 T 形节点。4 段共用线各写一次。独立回读核对了 102 个端点。上述数据验证转换逻辑，目标平台的真实模型、导入及接线效果仍需实测。默认导线数量为零。
+
+### EMA 图形与 SVG 核验
+
+OpenECraft 已将 `user:ema:` 的 Y 轴转换为向下。面板等比拟合时保留该方向，普通库符号仍需翻转 Y 轴。符号预览直接使用已经居中的图元。EA 精简图元与 SVG 预览使用 mm。布局的产品格式图元保存为 px，生成预览时将虚线长度和旋转中心一起换回 mm。
+
+`text-geometry.ts` 将逆时针角度换算为 SVG 顺时针角度。首行保持原锚点，后续行沿旋转后的行进方向排列。行距按字号的 1.25 倍估算，空行保留间距。窗口宏检查按成功渲染的源图元计数，拆出的额外文字行不会掩盖未支持的图元。
+
+`validateAds` 在无 DOM 环境检查重复的 SVG 属性。离线脚本另用 Python 3 标准库按 XML 解析每个片段。统计包含组合预览和单个图元，两者可能引用同一图形。脚本只核验 XML 结构，不检查平台显示效果。
+
+```bash
+python3 scripts/e2e/ads-svg-verify.py /path/to/file.ads
+```
+
+ACS510 的 1,482 个窗口宏虚线图元均只写入一次 `stroke-dasharray`。修复前有 3,002 个片段无法解析，修复后 13,511 个片段全部通过。下方 ACS510 脚本还核对了 19 个面板的朝向、38 处旋转文字和 114 个新增文字行。连同前述 13 个公开样本，v7 的 14 个包中有 10 个包含待检 SVG，共 44,130 个片段通过解析。
+
+复测前运行 `pnpm build:wasm` 和 `pnpm build:mapper`。下列脚本需要用户的原始样本，缺少文件时直接报错。
+
+```bash
+node scripts/e2e/acs510-verify.mjs /path/to/ACS510_电气CAD论坛.edz
+```
+
+### 独立 EMA 转换与覆盖率
+
+网页、离线单文件和扩展侧栏可选择 `.ema`。CLI 的 `probe`、`extract`、`convert` 和 `import` 共用同一解析入口。用下面的命令在本地检查原始文件和 ADS，验证不连接目标平台。
+
+```bash
+edz probe example.ema
+edz extract example.ema -o .scratch/example.json
+edz convert example.ema -o .scratch/example.ads
+edz validate .scratch/example.ads
+node scripts/e2e/ema-verify.mjs example.ema .scratch/example.ads
+```
+
+- 解析器按文件名后缀选择入口。独立输入必须是 `EplanPxfRoot` 下的 `WindowMacro`，支持 UTF-8 和带 BOM 的 UTF-16。仍用 `validate_edz` 快检归档，EMA 由 `probe_edz` 和转换入口校验 XML。独立文件不需要构造 manifest 或虚拟部件 XML。
+- `standalone.rs` 使用 OpenECraft 解析宏。原始 EMA 按资产预算进入中间 JSON，完整解析复用 O17、库定位和候选连接逻辑。`metadata.source_format` 为 `eplan-ema`。ADS 要求物料与分组，因此使用 `独立窗口宏` 分组、Unknown 品牌和 `EMA-` 加原始字节的 FNV-1a 64 位十六进制值。相同内容改名后编号稳定。它只用于占位，不能作为厂家料号或防碰撞证明。`edzImport.standaloneEma` 标明来源，保留名称与版本，排除源工程路径。
+- 独立文件默认启用独立窗口宏，可通过 `emitMacros: false` 关闭。文件没有物料模板，不能按名称补功能行。单端 DCP 仍需核对完整图形、方向和位置。双端 DCP2 保留内外槽位。无电气器件的文字、线条和中断点标签可生成纯图形窗口宏，`EMA_GRAPHIC_ONLY` 提醒没有电气端点。ft6 面板采用原始毫米坐标，图形包围盒不写入物料尺寸。ft10 的内嵌 PNG 可作为预览，ADS 不生成可编辑 3D。
+- `ema-window.ts` 处理 DCPM 的分列代号。只有源代号与说明拼接后逐一匹配完整物料端点集合才使用。Pilz 750 330 共 20 个，其中 `X3.GND` 的宏定义为 PE，物料定义为常规连接点。`EMA_POINT_CONFLICT` 保留两处证据，不写接地定义或行号。其他不一致不放宽匹配。
+- 验证脚本先核对改名、原始资产、来源标记、生成变体和端点，再可选对照同一输入的 CLI 结果。native 与 WASM 在圆弧采样时存在浮点差异。`ema-polyline.mjs` 仅对宏、符号和面板中的折线采样坐标使用 0.001 mm 容差，严格比较端点位置、点数、样式和其他字段。
+
+#### 统计口径与 v8 样本
+
+`report.summary.coverage` 保留各个分子和分母。原始属性按部件及当前变体计数，属性留存指扩展备注保存了原值。模板计数优先使用变体，未提供时取父部件。功能行只计有模板来源且写入功能定义的行。多线图元只计符号输出，成功绘制一个多行文本只计一次。视图及端点按部件与变体计数，同一文件的多个引用会分别计入。端点分母只覆盖已解码原理图的 `symbol.pins`，未解码内容无法纳入。端点写入不证明导线已连接。
+
+10 个真实 EDZ（ACS510 与 9 个公开 EDZ）共 51 个部件。固定样本开启 2D 宏、名称覆盖和扩展备注。4 个独立公开 EMA 和 4 个回归用封装包另测，不计入下列结果。
+
+| 项目 | 完成 / 分母 | 占比 |
+|---|---:|---:|
+| 原始属性留存 | 3,495 / 3,495 | 100% |
+| 功能模板解析 | 1,149 / 1,202 | 95.6% |
+| 写入功能行，含 76 行近似映射 | 1,145 / 1,202 | 95.3% |
+| 扣除已标注近似行 | 1,069 / 1,202 | 88.9% |
+| 多线符号图元绘制 | 23,177 / 23,244 | 99.7% |
+| 原理图视图转为独立窗口宏 | 86 / 114 | 75.4% |
+| 已解码端点放入窗口宏 | 1,831 / 2,015 | 90.9% |
+| 窗口端点唯一关联物料行 | 1,696 / 1,831 | 92.6% |
+
+ACS510 提供 1,596 个端点，约占端点分母的 79%。10 个包共检查 44,801 个 SVG 片段，30 条候选路径保留供核对，默认无原生导线。独立 EMA 样本中，1 个输出 18 个端点，2 个保留文字与中断点标注，1 个保留 3D 预览。以上均为本地文件核验，未验证目标平台导入结果，各项占比不能合成全格式还原率。
+
+#### PLC 符号映射与 v9 回归（历史基线）
+
+```bat
+edz convert plc.edz --macros --name-wins -o .scratch/plc.ads
+edz validate .scratch/plc.ads
+node scripts/e2e/plc-verify.mjs .scratch/plc.ads
+```
+
+校验脚本需要构建后的 mapper 与默认扩展备注。浏览器启用 2D 宏，独立 EMA 默认启用。处理全程无需 EPLAN 运行时。
+
+- `ema-plc.ts` 只合并同一文件的视图。用表示类型和变体编号区分多线 A、单线 A 和总览 A。每种表示必须有通过校验的 A，其他变体不改名。拓扑有连接或图形、槽位无法核对时跳过。IEC_symbol 352/0 和 351/0 分别对应 PLC_CBOX_LEFT 与 PLC_CBOX_CON 的 A，352/6 和 351/2 对应 C。匿名端点保留插头和信号，不补针号。
+- `ema-plc-box.ts` 保留封闭轮廓和静态标注。目标端的 PLCC 盒子需要额外基准点，因此不生成原生盒子或设备标识绑定。SPECIAL/13 按外端方向及 4 mm 圆心、3 mm 短线校验。上、左、下、右分别输出 PLCCP 的 A、B、C、D。端子 3003、说明 3004 和插头 3301、3316 分开写入。仅在完整代号、定义、说明与唯一功能行相符时记录行号。
+- SPECIAL/236 单槽和 260、264、265 的 5、9、10 个实测槽位近似使用 NWB1CPPOJIC。仅当其他表示的有序端子、说明、模板均能唯一核对时补全省略的插头前缀。多个名称共用一个图符时保留来源和跨图对应，不复制端点。SPECIAL/17 的点号占位不填针号。SPECIAL/38/2 的点号保留匿名位置，只有两侧各 4 mm 的断点均能核对才写入 ACBP。
+- 备注 `edzImport.emaConnections` 记录 `plcKind`、`plcOriginShift`、`windowPins` 和可选的 `hiddenPlcPin`。按源位置加平移量核对窗口坐标。报告分列可见、唯一匹配功能行、近似网络和隐藏端点。窗口宏与物料分开保存，不生成 PLC 导线。
+
+| 物料 | 输出视图 / 源视图 | v8 可见端点 | v9 可见 / 已解码 | 匹配行次数 | 网络近似 |
+|---|---:|---:|---:|---:|---:|
+| 6ES7217-1AG40-0XB0 | 16 / 17 | 13 | 91 / 91 | 64 | 2 |
+| 6SL3244-0BB12-1FA0 | 4 / 4 | 0 | 72 / 73 | 64 | 6 |
+| 6ES7241-1CA50-0XB0 | 1 / 5 | 0 | 5 / 5 | 5 | 5 |
+| 6ES7241-1EA50-0XB0 | 2 / 7 | 0 | 19 / 19 | 19 | 19 |
+
+共 187 个可见端点，另有 1 个隐藏 XMMC。跨视图的 152 次匹配对应 106 条不同物料功能行。跳过 5 个仅含盒子的视图和 5 个共用插入点的成组接口视图。相同来源的 4 个独立 EMA 输出相同数量的可见端点，没有物料行。
+
+同一批 10 个 EDZ 的窗口视图增至 102 / 114，已解码端点写入 2,005 / 2,016，唯一关联 1,848 / 2,005。新增的隐藏槽位使端点分母增加 1。功能行仍为 1,145 / 1,202，含 76 行近似映射。共校验 46,156 个 SVG 片段。上述计数来自本地文件校验，未覆盖目标平台实际导入和电气行为。
+
+#### 原生 PLC 盒子、地址表与自动接线（v10 历史基线）
+
+```bat
+edz convert plc.edz --macros -o .scratch/plc.ads
+edz convert plc.edz --plc-map addresses.json --wire-models pins.json -o .scratch/project.ads
+edz validate .scratch/project.ads
+node scripts/e2e/plc-verify.mjs .scratch/project.ads
+node scripts/e2e/plc-link-verify.mjs
+```
+
+**原生盒子**　`ema_topology.rs` 用 S40x1201、ReferencePoint 和 S89x5 的 A1651/A1652 保存本地毫米边界。仅接受 R7 对应源 O17、边界与唯一已解码矩形一致、端点归属无歧义的盒子。每个盒子必须有本盒的 DCP 基准点。符合条件时以 SPECIAL/PLCC A 替换该矩形，保留左上角、宽高、原有标识字母和 In/Out 方向，成员的 `boxGraph` 指向盒子图元。其余矩形按原图输出，PLCCP 独自不能充当 DCP。未生成额外基准端子。扩展备注的 `plcFrames` 提供来源、图元、成员及原生状态。
+
+**项目地址表**　打开网页的 2D 宏选项，转换后下载 PLC 地址表 JSON，填写 `address`，选择该文件再转换。命令行可用 `--plc-map`，映射器可传 `plcAddresses`。地址表及引脚模型各限 4 MiB，CLI 为任一选项自动开启宏。简化示例如下，地址仅供测试。
+
+```json
+[
+  {"materialNo":"6ES7217-1AG40-0XB0","terminal":"X10.7","address":"%I0.0"},
+  {"materialNo":"6ES7217-1AG40-0XB0","terminal":"X10.8","address":"%I0.1"}
+]
+```
+
+- 按物料号及完整端子代号匹配，不跨物料或按排列顺序分配。允许 I/Q、E/A 和可选 % 前缀，位号范围为 0 到 7。数字量用位地址，模拟量用 B/W/D 地址。通用 IO 由项目指定方向。空白地址不分配，格式错误、表内同一物料的重复端子或重复地址会报错。未使用的行报告 `PLC_MAP_UNUSED`。此表面向物料宏，不区分项目中同一物料的多个实例。
+- P20400 为源地址，P20405 为数据类型，P20407 为通道号。相同端子的不同视图须在方向、通道、数据类型和地址上一致。源与项目不一致时保留源记录并报告冲突，暂停该端子地址写入。其他端点仍保留。地址和来源写入窗口宏 `content.extra.plcPoints`，同时使用图元属性 4000 显示为功能文本。未验证目标平台专用 PLC 地址字段或地址报表联动。3003 针号与 3004 信号保留。关闭扩展备注仍可读取宏地址。
+- 自动接线只处理多线图中的已编号 PLCCP（系统 ID 310）和 DCP（160）。目标 A、B、C、D 变体的实测模型需提供一个引脚，方向须与源槽位一致，偏移 [0,0]，ID 为正整数。路径及转向节点沿用 `planWires` 全图校验。无模型、占位端子、方向错误或路径不完整均不写入该图导线。跨图同名、相同地址与电位传递均不建立导线。使用实测引脚时可运行 `node scripts/e2e/ads-routes-verify.mjs --wire-models pins.json .scratch/project.ads` 核对实际导线和引脚。
+
+**实测范围**　3 个 PLC 样本共 23 个窗口视图，187 个可见端点。12 个盒子中仅 SINAMICS 多线 A 有合格基准点，原生盒子绑定 37 个可见端点。64 个端点位置带通道号。S7-1200 和 SINAMICS 分别导出 36、20 个可填写地址的端子。样本没有绝对项目地址或 PLC 候选接线路径。两条项目示例地址仅用于回填测试。独立测试夹具 `scripts/e2e/fixtures/plc-link.ema` 含两个原生盒子、两个源地址和一条候选路径，使用模拟模型生成一条导线，八种负例均未接线。未在目标平台执行入库或电气核验。
+
+#### PLC 原生地址与缺少 DCP 的盒子（v11）
+
+**目标属性**　在已登录的 Eleace 设计页打开扩展侧栏，展开「PLC 原生地址与盒子」，点击「读取目标属性」。侧栏只请求一次 `/cad/api/attribute/list-attribute-info`，请求体为 `{}`。本地保留唯一匹配的可写属性定义。选择项目地址表后可直接转换，也可点击「导出属性 JSON」供网页的「目标属性字典」或 CLI 使用。网页需启用 2D 宏。没有源地址时，可先下载项目地址表，按工程实际值填写。
+
+```bat
+edz convert plc.edz --plc-attributes eleace-plc-attribute.json --plc-map addresses.json -o .scratch/project.ads
+edz validate .scratch/project.ads
+node scripts/e2e/plc-verify.mjs .scratch/project.ads
+edz convert plc.edz --macros --keep-plc-symbols -o .scratch/original.ads
+```
+
+- `plcAttributes` 接受字典数组、成功响应的 `data` 数组或 PLCCP 变体数组。也会检查 `wireModels` 的 PLCCP（310，A–D）文本绑定。按设备或功能的明确属性名匹配 `code`，排除只读项、起始地址和已知的其他属性。显式字典无匹配、码值冲突或多个可选码时停止转换。CLI 与网页的字典文件上限各为 4 MiB。
+- 按 v10 规则合并 P20400 与项目表，将地址写入端点的 `attributeRecord[code]`，并在 `content.extra.plcPoints` 记录 `nativeCode` 和来源。未指定字典且无匹配的模型绑定时保留功能文本 4000 和扩展数据，并提示缺少目标定义。没有地址时保持空白。报告按视图端点统计 `plcNativeAddresses` 和 `plcAddresses`。同一物理端子出现在多个视图时会计入多次。
+- 每个满足 v10 几何条件的盒子优先使用已有 DCP。缺少时可改用一个本盒的 M 或 GND 公共端，其次是单线图中有插头代号的未编号网络插口。带 PLC 地址、通道、数据类型、候选或阻断路径的端点均排除。保留坐标、方向、代号、说明和物料功能行。该点的图元类型改成通用 DCP，原符号专用行为可能改变。原符号、对象、槽位与可用的原功能定义保存在 `content.extra.plcBasePoints`，转换报告给出 `EMA_PLC_BASE`。选择「保留原端点符号」、传入 `keepPlcSymbols: true` 或使用 `--keep-plc-symbols` 可保留原符号及缺少基准点的盒子轮廓。
+- 三个真实样本共导出 23/33 个视图。可逐点核对的 12 个盒子全都写入 PLCC，其中 1 个沿用原 DCP，8 个复用公共端，3 个复用单线网络插口。187 个可见端点中有 152 个能唯一匹配功能行。另有 1 个隐藏端点。三个源包无项目绝对地址，交付样本保留空白。另用临时模拟字典和 56 个测试地址核对 76 次属性写入，其中 S7-1200 有 36 处，SINAMICS 有 40 处。`scripts/e2e/plc-link-verify.mjs` 以模拟字典和引脚核对 2 个源地址及 1 条导线。实际属性码、导入及专用符号行为仍需在目标平台确认。
+
 ## 6. 测试
 
 ```bat
 pnpm test            REM = test:rust + test:mapper
-pnpm test:rust       REM cargo test（引擎 3 + 集成 8）
-pnpm test:mapper     REM vitest run（303 用例 / 9 文件，含 0.7.0 新增 85 + #36 + #45 边界 17）
+pnpm test:rust       REM cargo test（引擎 16 + 集成 8 + XML 留存 2）
+pnpm test:mapper     REM vitest run（382 用例 / 11 文件，含 0.7.0 新增 85 + #36 + #45 边界 17）
 pnpm --filter @edz/web exec tsc --noEmit   REM web 类型检查
 ```
 
@@ -208,6 +481,7 @@ pnpm build:wasm      REM wasm-pack --release --no-default-features（关 server 
 pnpm build:mapper    REM tsc → packages/ads-mapper/dist（apps 通过 workspace 引用 dist）
 pnpm sync:wasm       REM pkg → apps/extension/public/wasm（sha256 校验；--check 只验不写）
 pnpm build:web       REM vite build → apps/web/dist
+pnpm build:offline   REM build:web 后内嵌 JS → apps/web/dist/edz-offline.html
 pnpm build:ext       REM wxt build → apps/extension/.output/chrome-mv3
 pnpm build           REM 全链串联：wasm → mapper → sync → web → ext
 ```
@@ -227,7 +501,7 @@ pnpm build           REM 全链串联：wasm → mapper → sync → web → ext
 7. **资产去重是硬约束**：`by_content` 键为 `(len, fnv1a64)`，**命中后仍逐字节比对**才复用 id（防哈希碰撞误合并）；复用方在 `metadata.sharedBy` 追加归属。部件引用必须回填 `register` 返回的 **effective id**，否则产生悬空引用（集成测试有断言）。
 8. **3D 走子预算**：`register(..., is3d=true)` 先过 `max_inline_mesh_bytes` 再过总预算。`.ema` 文件名含 `3d`（不区分大小写）→ `Macro3d`，否则 `Macro2d`；判错会套错单文件上限。
 9. **跳过原因三态**：`Skip::{TooLarge, TotalBudget, MeshBudget}`，文案必须说清是哪一种 + 具体阈值 + 该调哪个参数。禁止写「A 或 B」式二义文案。
-10. **功能映射优先级**：FnKind 直表（非 Generic）→ 连接点代号语义 → 名称关键词 → 放弃。关键词表**顺序即优先级**，具体词（分励/欠电压/汇流排/手柄锁定）必须先于泛词（断路器/端子），否则被抢走。
+10. **功能映射优先级**：已核对的源模板规则 → FnKind 直表（非 Generic）→ 连接点代号语义 → 名称关键词 → 放弃。关键词表**顺序即优先级**，具体词（分励/欠电压/汇流排/手柄锁定）必须先于泛词（断路器/端子），否则被抢走。
 11. **功能行两条合成路径**：①厂商明示 `nNO+mNC` → 造标准代号，记 warning；②无声明但名称可判类别 → **只写 featureDefinition，不造代号**（`linkPointIndex: null`，EDZ 无该数据）。近似匹配标 `FEATURE_APPROX`。
 12. **导入器硬约束**：eleace 侧 `qHe` 全树精确匹配 featureDefinition，0 命中或 >1 命中均 throw。线上 1419 节点中 200 个重名 → **重名名不可入包**，选 kind 时必须避开。
 13. **诊断不 throw**：映射校验失败仍返回 bytes + validation，由 UI 决定是否放行下载（导入器会再校验）。
@@ -338,7 +612,7 @@ SPECIAL 库尤其危险，同号语义逐项冲突（左 EPLAN / 右 ADS）：
 
 补齐这条链的三方案（尚无权威数据源）：
 - **A 治本**：EPLAN 项目导出 PXF `O20` 的 `A242` 号 / `A241` 名 → 建权威映射。**需用户提供导出**。
-- **B 绕道**：`functiondefcategory/group/id` 三元组 → ADS 功能定义 → 符号。缺表（`feature-map-data.ts` 只有 `KEYWORD_TARGETS`/`KIND_TARGETS`）。
+- **B 绕道**：`functiondefcategory/group/id` 三元组 → ADS 功能定义 → 符号。目前仅按 §5 的规则识别单设备连接点，不推定对应的系统符号。
 - **C 保守（现状）**：功能定义 + 极数推断，原值留证。
 
 **★ 表达类型三套编号，EPLAN 与 ADS 的 2/4 恰好对调**（两个官方来源交叉确证：
@@ -471,7 +745,7 @@ bundle 里 `mHe` 那张把 2 标成「单线」的表是 UI 显示映射，写�
 | 去重/预算/跳过原因 | `crates/edz-worker/src/extractor.rs` 的 `AssetStore` / `Skip`；阈值在 `limits.rs` |
 | ADS 字段映射/refKey/功能行 | `packages/ads-mapper/src/mapper.ts`、`refkeys.ts` |
 | 无声明时按名合成功能行 | `mapper.ts` 的 `synthesizeByKeyword` |
-| 2D 几何拟合 | `packages/ads-mapper/src/geometry.ts`、`content.ts` |
+| 2D 几何拟合 | `packages/ads-mapper/src/geometry.ts`、`text-geometry.ts`、`content.ts`、`product-shapes.ts` |
 | 功能树匹配规则 | `packages/ads-mapper/src/feature-map.ts` + `feature-map-data.ts`（脚本生成，勿手改） |
 | 关键词优先级/新类别 | 生成脚本的 `KW` 表（**顺序即优先级**）→ 重跑 emit |
 | IEC 引脚语义 | `packages/ads-mapper/src/pin-codes.ts` |
