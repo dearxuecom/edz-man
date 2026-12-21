@@ -1481,6 +1481,109 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
   })
 
+  it('规格和品牌系列不依赖扩展备注或宏，保留原始单位且不泄露无关备注', () => {
+    const p = drive()
+    p.eplan_source!.note_fields = [
+      ['产品系列', 'D'], ['输入电压', '380...480 volts'], ['额定容量', '5.5 kW, 7.5 hp'],
+      ['输出电流', '11.9 amps'], ['相位', '3'], ['防护等级', 'IP21'], ['联系人', 'private'],
+    ]
+    const second = { ...p, id: 'p2', part_number: 'D2' }
+    const third = { ...drive(), id: 'p3', part_number: 'D3' }
+    const mapper = new AdsMapper({ emitMacros: false, emitExtensionRemark: false })
+    const ads = unpackAds(packAds(mapper.mapToAds(pkg({ parts: [p, second, third] }))))
+    expect(validateAds(ads).errors).toEqual([])
+    expect(ads.resources.brands[0].series).toEqual([{ name: 'D', refKey: 'series::brand::Siemens::D' }])
+    expect(ads.materials[0]).toMatchObject({
+      seriesName: 'D', seriesRefKey: 'series::brand::Siemens::D',
+      specification: '输入电压: 380...480 volts · 额定容量: 5.5 kW, 7.5 hp · 输出电流: 11.9 amps · 相位: 3 · 防护等级: IP21',
+    })
+    expect(JSON.parse(ads.materials[0].otherAttributes!).edzImport).toBeUndefined()
+    expect(ads.materials[2].seriesRefKey).toBeUndefined()
+    expect(ads.materials[2].specification).toBeUndefined()
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      seriesFromNotes: 2, specificationValues: 10, noteFields: 14, nativeDeviceBoxes: 0,
+    })
+  })
+
+  it('声明的系列按品牌去重，冲突时不猜，未声明时保留已有系列匹配', () => {
+    const p = drive()
+    const input = pkg({ parts: [p], series: [{ id: 's1', name: 'D', brand_id: 'b1' }] })
+    const mapper = new AdsMapper()
+    p.eplan_source!.note_fields = [['Series', 'D'], ['Output current', '8 A']]
+    expect(mapper.mapToAds(input).resources.brands[0].series).toHaveLength(1)
+    p.eplan_source!.note_fields.push(['产品系列', 'Other'])
+    const conflict = mapper.mapToAds(input).materials[0]
+    expect(conflict.seriesRefKey).toBeUndefined()
+    expect(conflict.specification).toBe('Output current: 8 A')
+    p.eplan_source!.note_fields = []
+    expect(mapper.mapToAds(input).materials[0].seriesName).toBe('D')
+  })
+
+  function framedDrive() {
+    const p = drive()
+    p.eplan_source!.part.function_templates.unshift([
+      ['functiondefcategory', '1303'], ['functiondefgroup', '1'], ['functiondefid', '1'],
+    ])
+    p.eplan_source!.device_boxes = [{ template_index: 0, position: '1', definition: ['1303', '1', '1'] }]
+    p.variants![0].ema_functions![3].device_frame = { x: 0, y: 0, width: 20, height: 20, mark: 'U' }
+    return p
+  }
+
+  it('在原边框位置写入 SPECIAL/DC 并绑定 DCP，不写重名功能行或额外端子', () => {
+    const p = framedDrive()
+    const v = p.variants![0]
+    v.symbol.prims.push({ Line: { a: { x: -5, y: 0 }, b: { x: 0, y: 0 }, dashed: false } })
+    p.variants!.push({ ...v, variant_id: 1 })
+    const mapper = new AdsMapper({ emitMacros: true, emitExtensionRemark: false })
+    const ads = unpackAds(packAds(mapper.mapToAds(pkg({ parts: [p] }))))
+    expect(validateAds(ads).errors).toEqual([])
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(JSON.parse(ads.materials[0].otherAttributes!).features).toHaveLength(3)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      nativeDeviceBoxes: 1, nativeDeviceBoxViews: 2, mappedTemplates: 3, windowPins: 6,
+    })
+    for (const v of ads.resources.macros[0].variants) {
+      const { graphs } = JSON.parse(v.content!)
+      const box = graphs[0]
+      expect(box).toMatchObject({ type: 'symbol', position: [5, 0], width: 20, height: 20,
+        symbolInfo: { symbolLibraryName: 'SPECIAL', symbolName: 'DC', variantName: 'A' },
+        fields: { mainFunction: true, markLetter: 'U' } })
+      expect(SYMBOL_NUMBER_ENTRIES.some(s => s.symbolLibraryName === box.symbolInfo.symbolLibraryName &&
+        s.symbolName === box.symbolInfo.symbolName && s.variants.includes(box.symbolInfo.variantName))).toBe(true)
+      expect(box.fields.featureDefinition).toBeUndefined()
+      expect(graphs.filter((g: { boxGraph?: string }) => g.boxGraph === box.id)).toHaveLength(3)
+    }
+  })
+
+  it('缺少唯一模板或几何不匹配时保留原轮廓和连接点', () => {
+    for (const cause of ['ambiguous', 'width', 'duplicate']) {
+      const p = framedDrive(), v = p.variants![0]
+      if (cause === 'ambiguous') p.eplan_source!.device_boxes!.push(p.eplan_source!.device_boxes![0])
+      if (cause === 'width') v.ema_functions![3].device_frame!.width++
+      if (cause === 'duplicate') v.symbol.prims.push(v.symbol.prims[0])
+      const { ads, facts } = convert(p)
+      const { graphs } = JSON.parse(ads.resources.macros[0].variants[0].content!)
+      expect(facts.nativeDeviceBoxCount).toBe(0)
+      expect(graphs[0].type).toBe('polygon')
+      expect(graphs.some((g: {boxGraph?: string}) => g.boxGraph)).toBe(false)
+      expect(facts.windowPinCount).toBe(3)
+    }
+    expect(convert(framedDrive(), false).facts.nativeDeviceBoxCount).toBe(0)
+  })
+
+  it('校验器拒绝损坏的设备盒尺寸、基准点和跨视图引用', () => {
+    const { ads } = convert(framedDrive())
+    const variant = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(variant.content!)
+    c.graphs[0].width = 0
+    for (const g of c.graphs) if (g.boxGraph) g.boxGraph = 'foreign'
+    variant.content = JSON.stringify(c)
+    const errors = validateAds(ads).errors.join()
+    expect(errors).toContain('宽高')
+    expect(errors).toContain('DCP/PCP')
+    expect(errors).toContain('boxGraph')
+  })
+
   it('独立窗口宏按源坐标放置，两个 PE 各自保留，不覆盖系统 pins', () => {
     const { ads, rows, ext, facts } = convert(drive())
     expect(ads.materials[0].macroRefKey).toBeUndefined()

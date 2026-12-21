@@ -1,6 +1,6 @@
 import type { AdsMacroGraphJson, AdsMacroVariant, AdsMaterialFeatureItem } from './types/ads.js'
 import type { EmaFunction, EplanVariant, Part, Prim, XY } from './types/intermediate.js'
-import { escapeXml, symbolToEaShapes } from './geometry.js'
+import { escapeXml, matchesBoxBorder, symbolToEaShapes, type SymbolGeometry } from './geometry.js'
 import { devicePointName, isDevicePoint } from './device-points.js'
 
 /** One SPECIAL box and its single-ended contacts. Keep document order,
@@ -135,7 +135,40 @@ export function windowPinLinks(part: Part, rows: AdsMaterialFeatureItem[]) {
   }
 }
 
-function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalone: boolean): AdsMacroVariant | null {
+// The DC symbol resolves the device box without a name-only "黑盒" feature
+// (ambiguous in the ADS catalog). Never replace an annotation rectangle.
+function replaceDeviceBorder(v: EplanVariant, prims: Prim[], geo: SymbolGeometry,
+  graphs: AdsMacroGraphJson[], prefix: string): boolean {
+  const box = v.ema_functions?.find(o => o.master === '0')
+  const f = box?.device_frame
+  if (!f || box.orientation !== '0' || !v.symbol.key?.startsWith('user:ema:') ||
+      ![f.x, f.y, f.width, f.height].every(Number.isFinite) || f.width < 1 || f.height < 1) return false
+  const borders = prims.flatMap((p, i) => matchesBoxBorder(p, f) ? [i] : [])
+  if (borders.length !== 1) return false
+  const id = prefix + 'g' + (borders[0] + 1)
+  const index = graphs.findIndex(g => g.id === id && g.type === 'polygon')
+  if (index < 0) return false
+  const x = f.x + geo.originShift[0], y = f.y + geo.originShift[1]
+  const contacts = graphs.filter(g => g.symbolInfo?.symbolName === 'DCP')
+  if (!contacts.length || !contacts.every(g => {
+    const [px, py] = g.position!.map(Number)
+    const edge = g.symbolInfo!.variantName === 'A' ? y : y + f.height
+    return px >= x - 0.001 && px <= x + f.width + 0.001 && Math.abs(py - edge) <= 0.001
+  })) return false
+  const symbolInfo = { symbolLibraryName: 'SPECIAL', symbolName: 'DC', variant: 'A',
+    variantName: 'A', representationType: 1 as const }
+  graphs[index] = {
+    id, type: 'symbol', position: [x, y], width: f.width, height: f.height, rotation: 0,
+    symbolInfo,
+    fields: { mainFunction: true, bpDirection: 'In/Out',
+      ...(/^[A-Z]{1,8}$/.test(f.mark) && { markLetter: f.mark }) },
+  }
+  for (const g of contacts) g.boxGraph = id
+  return true
+}
+
+function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalone: boolean,
+  deviceBox: boolean): { variant: AdsMacroVariant; nativeBox: boolean } | null {
   const records = devicePins(v)
   if (!records) return null
   rows = matchingRows(records, rows)
@@ -188,24 +221,33 @@ function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalo
       svg: `<text x="${x}" y="${y + (top ? -1 : 2.5)}" font-size="1.6" text-anchor="middle" fill="#000000">${escapeXml(label)}</text>`,
     } as AdsMacroGraphJson)
   }
-  const content = { graphs: [...geo.shapes, ...graphs], wires: [], linkInfos: [], defs: [] }
-  return { name, type: name, representationType: 'Multi-line', content: JSON.stringify(content) }
+  const all = [...geo.shapes, ...graphs] as AdsMacroGraphJson[]
+  const nativeBox = deviceBox && replaceDeviceBorder(v, prims, geo, all, name)
+  const content = JSON.stringify({ graphs: all, wires: [], linkInfos: [], defs: [] })
+  return { variant: { name, type: name, representationType: 'Multi-line', content }, nativeBox }
 }
 
 /** Keep a full A variant and verified partial views from the same source.
  * No material linkage: Kk replaces every feature when it sees macroRefKey. */
-export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], standalone = false): AdsMacroVariant[] | null {
+export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], standalone = false) {
   const variants = (part.variants ?? []).filter(v => v.function_type === 1).sort((a, b) => a.variant_id - b.variant_id)
   const path = variants[0]?.macro_source?.path
   if (!path?.toLowerCase().endsWith('.ema') || variants[0].variant_id !== 0 ||
       rows.length !== part.features.filter(f => f.feature_type === 'function-template').length ||
       new Set(variants.map(v => v.variant_id)).size !== variants.length) return null
-  const result = []
+  const boxes = part.eplan_source?.device_boxes
+  const deviceBox = !standalone && boxes?.length === 1 && boxes[0].definition.join('/') === '1303/1/1'
+  const result: AdsMacroVariant[] = []
+  const mapped = { primary: false, views: 0 }
   for (const v of variants) {
     if (v.macro_source?.path !== path) return null
-    const variant = windowVariant(v, rows, standalone)
-    if (!variant) return null
-    result.push(variant)
+    const entry = windowVariant(v, rows, standalone, deviceBox)
+    if (!entry) return null
+    if (entry.nativeBox) {
+      if (v.variant_id === 0) mapped.primary = true
+      mapped.views++
+    }
+    result.push(entry.variant)
   }
-  return result
+  return { variants: result, deviceBox: deviceBox ? mapped : undefined }
 }

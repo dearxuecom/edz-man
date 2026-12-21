@@ -178,10 +178,34 @@ interface BuiltRefs {
   layoutRefKey?: string
   macroRefKey?: string
   windowMacro?: { refKey: string; count: number; graphicOnly?: boolean }
+  deviceBox?: { primary: boolean; views: number }
   renderedPrimCount?: number
   featureRows?: AdsMaterialFeatureItem[]
   overrides?: EdzImportExtension['overrides']
   macroPlan?: MacroPlan
+}
+
+// ADS 1.0 has a brand-scoped series and a single specification string.
+// Promote explicit catalog labels only. Preserve the manufacturer's units,
+// language and ordering, and keep unrelated notes out of the product fields.
+const SERIES_LABELS = new Set(['产品系列', '系列', 'product series', 'series'])
+const RATING_LABELS = new Set([
+  '输入电压', '额定容量', '输出电流', '相位', '防护等级',
+  'input voltage', 'rated power', 'rated capacity', 'output current', 'phases', 'phase', 'ip rating',
+])
+
+function catalogFields(part: Part, hasBrand: boolean) {
+  const series = new Set<string>()
+  const ratings: string[] = []
+  for (const [label, value] of part.eplan_source?.note_fields ?? []) {
+    const key = label.trim().toLowerCase()
+    if (!value.trim()) continue
+    if (SERIES_LABELS.has(key)) series.add(value.trim())
+    if (RATING_LABELS.has(key)) ratings.push(label + ': ' + value)
+  }
+  const [name] = series
+  const seriesName = hasBrand && series.size === 1 && !name.includes('::') ? name : undefined
+  return { seriesName, hasSeriesLabel: series.size > 0, ratings }
 }
 
 /** camelCase 属性白名单（`wHe` 17 项，无 6114） */
@@ -309,7 +333,7 @@ export class AdsMapper {
         mainImage: this.buildTree(pictures.map((p) => p.folderPath)),
         layout: this.buildTree(layouts.map((l) => l.folderPath)),
       },
-      brands: this.buildBrands(pkg.brands),
+      brands: this.buildBrands(pkg.brands, materials),
       macros,
       pictures,
       layouts,
@@ -345,8 +369,8 @@ export class AdsMapper {
    * 品牌 / 系列 / 分类树
    * ---------------------------------------------------------------- */
 
-  private buildBrands(brands: Brand[]): AdsBrand[] {
-    return brands.map((b) => {
+  private buildBrands(brands: Brand[], materials: AdsMaterial[]): AdsBrand[] {
+    const result = brands.map((b) => {
       const refKey = brandKey(b.name)
       const series: AdsSeries[] = (this.seriesByBrand.get(b.id) ?? []).map((s) => ({
         refKey: seriesKey(refKey, s.name),
@@ -360,6 +384,18 @@ export class AdsMapper {
         series,
       }
     })
+    // Register explicit series after resolving parts. A series read from one
+    // material must never become a substring heuristic for another material.
+    const byKey = new Map(result.map(b => [b.refKey, b]))
+    const registered = new Set(result.flatMap(b => b.series.map(s => s.refKey)))
+    for (const m of materials) {
+      const b = m.brandRefKey && byKey.get(m.brandRefKey)
+      if (b && m.seriesRefKey && m.seriesName && !registered.has(m.seriesRefKey)) {
+        b.series.push({ refKey: m.seriesRefKey, name: m.seriesName })
+        registered.add(m.seriesRefKey)
+      }
+    }
+    return result
   }
 
   /** 名称路径数组 → 树（同层同名合并，保序） */
@@ -510,8 +546,10 @@ export class AdsMapper {
     const groups = groupedPorts(part)
     const plc = this.opts.emitMacros && !dual && !plan.eligible ? plcWindows(part, rows, groups, this.models, this.plcTable, this.opts.keepPlcSymbols, this.plcCode) : undefined
     if (this.opts.emitMacros) {
-      const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : (this.standalone || plan.blockers.some(b =>
-        b.code === 'MACRO_DEVICE_POINTS')) && windowVariants(part, rows, this.standalone)
+      const device = !dual && !plc && (this.standalone || plan.blockers.some(b =>
+        b.code === 'MACRO_DEVICE_POINTS')) ? windowVariants(part, rows, this.standalone) : undefined
+      const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : device?.variants
+      out.deviceBox = device?.deviceBox
       const windows = native || (this.standalone && graphicWindows(part))
       if (windows) {
         const name = `${baseName}_窗口宏`
@@ -799,6 +837,11 @@ export class AdsMapper {
       provenance.push({ code: 'EMA_PLC_SKIPPED', message, detail: { views } })
       this.push('warning', 'EMA_PLC_SKIPPED', message, { partNumber: part.part_number, views })
     }
+    if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count) {
+      const message = '设备盒边框与原始几何或端点未能唯一匹配，相关视图保留绘制轮廓。'
+      provenance.push({ code: 'DEVICE_BOX_OUTLINE', message, detail: refs.deviceBox })
+      this.push('warning', 'DEVICE_BOX_OUTLINE', message, { partNumber: part.part_number, ...refs.deviceBox })
+    }
     if (refs.windowMacro?.graphicOnly) {
       const message = '仅保留图形或中断点文字，未创建电气端点或导线。'
       provenance.push({ code: 'EMA_GRAPHIC_ONLY', message, detail: refs.windowMacro })
@@ -845,7 +888,8 @@ export class AdsMapper {
     }
 
     // ---- 逐部件报告（裁决 2+4）----
-    this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance))
+    const catalog = catalogFields(part, !!brand?.name.trim())
+    this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance, catalog))
 
     const material: AdsMaterial = {
       refKey: materialKey(part.part_number, part.id),
@@ -854,6 +898,7 @@ export class AdsMapper {
       orderNo: part.order_number || undefined,
       model: part.type_number || undefined,
       description: part.description || undefined,
+      specification: catalog.ratings.join(' · ') || undefined,
       categoryPath,
       materialSourceId: ADS_MATERIAL_SOURCE_ID,
       otherAttributes: JSON.stringify(other),
@@ -871,10 +916,10 @@ export class AdsMapper {
         { partNumber: part.part_number, brandId: part.brand_id },
       )
     }
-    const series = this.seriesForPart(part)
-    if (brand && series) {
-      material.seriesName = series.name
-      material.seriesRefKey = seriesKey(brandKey(brand.name), series.name)
+    const seriesName = catalog.hasSeriesLabel ? catalog.seriesName : this.seriesForPart(part)?.name
+    if (brand && seriesName) {
+      material.seriesName = seriesName
+      material.seriesRefKey = seriesKey(brandKey(brand.name), seriesName)
     }
     if (refs.pictureRefKey) material.pictureRefKey = refs.pictureRefKey
     if (refs.layoutRefKey) material.layoutRefKey = refs.layoutRefKey
@@ -979,6 +1024,7 @@ export class AdsMapper {
     refs: BuiltRefs,
     featureRows: readonly AdsMaterialFeatureItem[],
     provenance: PartReport['notes'],
+    catalog: ReturnType<typeof catalogFields>,
   ): PartReport {
     const plan = refs.macroPlan
     const hasMacro = !!refs.macroRefKey
@@ -1109,7 +1155,11 @@ export class AdsMapper {
           parsedTemplateCount: part.features.filter(f => f.feature_type === 'function-template' || f.feature_type === 'terminal').length
             + (source?.device_boxes?.length ?? 0),
           deviceBoxTemplateCount: source?.device_boxes?.length ?? 0,
+          nativeDeviceBoxCount: refs.deviceBox?.primary ? 1 : 0,
+          nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
           noteFieldCount: source?.note_fields?.length ?? 0,
+          seriesFromNoteCount: catalog.seriesName ? 1 : 0,
+          specificationValueCount: catalog.ratings.length,
           sourcePreserved: this.opts.emitExtensionRemark && !!plan,
         }),
         macroSymbols: hasMacro
@@ -1121,7 +1171,7 @@ export class AdsMapper {
     }
   }
 
-  /** EDZ 无系列字段；仅当引擎给出 series 且部件号命中系列名时关联 */
+  /** 没有明确的系列标签时，沿用引擎给出的品牌系列与部件号匹配。 */
   private seriesForPart(part: Part): Series | null {
     const list = this.seriesByBrand.get(part.brand_id) ?? []
     if (!list.length) return null

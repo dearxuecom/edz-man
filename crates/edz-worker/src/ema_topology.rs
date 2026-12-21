@@ -28,10 +28,10 @@ fn xy(s: &str) -> Option<P> {
     Some(p(next()?, next()?))
 }
 
-// SPECIAL/1 stores its actual border separately from nearby decoration.
+// SPECIAL/0 and SPECIAL/1 store their borders separately from decoration.
 // Preserve the local, Y-down bounds. The mapper also requires a matching
 // decoded rectangle and verified placements before using a native box.
-pub(super) fn plc_frame(variant: &Element, el: &Element) -> Option<Value> {
+pub(super) fn box_frame(variant: &Element, el: &Element) -> Option<Value> {
     let border = el.child("S89x5")?;
     if border.attribute("R7")? != el.attribute("A1")? || el.all("S89x5").count() != 1 {
         return None;

@@ -61,9 +61,23 @@ fn functions(variant: &Element) -> Vec<Value> {
                         }
                     }
                 }
-            } else if attr("A1381") == "301" && attr("A1262") == "1" && record["special"] == true {
-                if let Some(frame) = super::ema_topology::plc_frame(variant, el) {
-                    record["plc_frame"] = frame;
+            } else if record["special"] == true {
+                let field = match (attr("A1381"), attr("A1262")) {
+                    ("301", "1") => Some("plc_frame"),
+                    ("1303", "0")
+                        if attr("A1382") == "1"
+                            && attr("A1383") == "1"
+                            && attr("A1263") == "0"
+                            && attr("A185").is_empty() =>
+                    {
+                        Some("device_frame")
+                    }
+                    _ => None,
+                };
+                if let Some(key) = field {
+                    if let Some(frame) = super::ema_topology::box_frame(variant, el) {
+                        record[key] = frame;
+                    }
                 }
             }
             if let Some(logic) = el.child("S61x183") {
@@ -216,6 +230,22 @@ mod tests {
         );
         assert_eq!(r[2]["plc"], json!({"channel":"2"}));
         assert!(r[3].get("plc_frame").is_none());
+    }
+
+    #[test]
+    fn device_frame_needs_its_own_unrotated_border() {
+        let xml = r#"<MacroVariant ReferencePoint="10/60"><ESymLib ID="S" Name="SPECIAL"/>
+            <O17 A1="17/1" A1381="1303" A1382="1" A1383="1" A1261="S" A1262="0" A1263="0">
+              <S40x1201 A762="14/58"/><P144 P20013="U"/>
+              <S89x5 R7="17/1" A1651="0/-60" A1652="84/0"/>
+            </O17></MacroVariant>"#;
+        let frame = |s: &str| functions(&xml::parse(s).unwrap())[0]["device_frame"].clone();
+        assert_eq!(
+            frame(xml),
+            json!({"x":4.0,"y":2.0,"width":84.0,"height":60.0,"mark":"U"})
+        );
+        assert!(frame(&xml.replace("R7=\"17/1\"", "R7=\"17/9\"")).is_null());
+        assert!(frame(&xml.replace("A1263=\"0\"", "A1263=\"2\"")).is_null());
     }
 
     #[test]

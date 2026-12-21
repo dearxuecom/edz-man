@@ -191,6 +191,12 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
 
+### 系列、规格与设备盒
+
+转换器从 `note_fields` 识别明确标注的产品系列，按品牌去重并同时写入 `seriesName`、`seriesRefKey` 和 `resources.brands[].series`。系列标签冲突时不猜。输入电压、额定容量、输出电流、相位和防护等级按原始顺序、语言与单位合并为材料 `specification` 文本。其他备注不自动转成规格。ACS510 的 19 个系列引用与 95 个规格值在关闭扩展备注时仍可用，五项额定值共用一个文本字段。
+
+开启 `--macros` 后，单个无代号的 `1303/1/1` 模板可对应独立窗口宏内的 `SPECIAL/DC` A 变体。逐视图核对原始 O17、S89x5 边框、唯一匹配的矩形及 DCP 上下边缘位置，再用原图元 ID 替换边框，以 `boxGraph` 记录归属。边框证据不足时保留轮廓。材料不写重名的「黑盒」功能行，也不使用会覆盖功能行的 `macroRefKey`。报告的 `nativeDeviceBoxes` 仅按主视图计数，`nativeDeviceBoxViews` 包括每个变体。ACS510 分别为 19 和 57。
+
 ### 连接点、信号与独立窗口宏
 
 `packages/ads-mapper/src/device-points.ts` 按 OpenECraft 的顺序跳过无代号模板，核对索引、代号及端子前缀，再按 XML 中的 `functiondefcategory/functiondefgroup/functiondefid` 匹配。未命中的常规模板仍按原有规则推断。明确的点号占位、设备连接点代号冲突不会用部件名称猜测。
@@ -446,7 +452,7 @@ edz convert plc.edz --macros --keep-plc-symbols -o .scratch/original.ads
 ```bat
 pnpm test            REM = test:rust + test:mapper
 pnpm test:rust       REM cargo test（引擎 16 + 集成 8 + XML 留存 2）
-pnpm test:mapper     REM vitest run（384 用例 / 11 文件）
+pnpm test:mapper     REM vitest run（389 用例 / 11 文件）
 pnpm --filter @edz/web exec tsc --noEmit   REM web 类型检查
 ```
 

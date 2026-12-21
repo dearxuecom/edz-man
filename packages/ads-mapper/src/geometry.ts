@@ -15,7 +15,25 @@
 
 import { rotationAttribute, textLines } from './text-geometry.js'
 import type { EaShape } from './types/ads.js'
-import type { Model2d, Prim, Prim2d, UserPin, UserSymbol, XY } from './types/intermediate.js'
+import type { BoxFrame, Model2d, Prim, Prim2d, UserPin, UserSymbol, XY } from './types/intermediate.js'
+
+// Match all four ordered edges before replacing a drawn outline with a symbol.
+export function matchesBoxBorder(prim: Prim, f: BoxFrame) {
+  if (!('Poly' in prim)) return false
+  const { pts, closed, fill } = prim.Poly as { pts: XY[]; closed: boolean; fill: boolean }
+  if (!closed || fill || pts.length !== 4) return false
+  const close = (a: number, b: number) => Math.abs(a - b) <= 0.001
+  const corners = new Set<number>()
+  for (const [i, p] of pts.entries()) {
+    const next = pts[(i + 1) % 4]
+    if (close(p.x, next.x) === close(p.y, next.y)) return false
+    const x = close(p.x, f.x) ? 0 : close(p.x, f.x + f.width) ? 1 : -1
+    const y = close(p.y, f.y) ? 0 : close(p.y, f.y + f.height) ? 1 : -1
+    if (x < 0 || y < 0) return false
+    corners.add(2 * y + x)
+  }
+  return corners.size === 4
+}
 
 export interface Bounds {
   minX: number

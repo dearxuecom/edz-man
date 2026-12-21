@@ -203,6 +203,9 @@ export interface Diagnostic {
  * OpenECraft 可移植表示（透传，非 ADS）
  * ------------------------------------------------------------------ */
 
+/** S89x5 border in local millimetres (Y down), with optional P144 letter. */
+export type BoxFrame = { x: number; y: number; width: number; height: number; mark: string }
+
 /** Source O17 metadata, ordered as in the selected schematic EMA variant. */
 export interface EmaFunction {
   object: string
@@ -216,8 +219,8 @@ export interface EmaFunction {
   description: string
   /** P11 values on PLC points. Preserve the source spelling, including channel zero. */
   plc?: { address?: string; channel?: string; dataType?: string }
-  /** SPECIAL/1 border in local millimetres (Y down), with optional P144 letter. */
-  plc_frame?: { x: number; y: number; width: number; height: number; mark: string }
+  plc_frame?: BoxFrame
+  device_frame?: BoxFrame
   /** S61x183 and its S16x1062 rows, in source order. */
   logic?: { attributes: [string, string][]; rows: [string, string][][] }
 }

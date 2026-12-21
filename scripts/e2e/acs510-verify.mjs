@@ -13,6 +13,21 @@ const source = JSON.parse(convert_edz(readFileSync(input), basename(input)))
 const { bytes, validation, report } = convertToAdsResult(source, { emitMacros: true, nameOverride: 'name-wins' })
 assert.deepEqual(validation.errors, [])
 const { materials, resources } = unpackAds(bytes)
+// Check the native values independently of the edzImport extension.
+const plain = convertToAdsResult(source, {
+  emitMacros: true, nameOverride: 'name-wins', emitExtensionRemark: false,
+})
+assert.deepEqual(plain.validation.errors, [])
+const withoutRemarks = unpackAds(plain.bytes)
+assert.deepEqual(withoutRemarks.resources.brands, resources.brands)
+assert.deepEqual(withoutRemarks.resources.macros, resources.macros)
+assert.equal(withoutRemarks.materials.length, materials.length)
+for (const [i, m] of withoutRemarks.materials.entries()) {
+  assert.equal(JSON.parse(m.otherAttributes).edzImport, undefined)
+  for (const key of ['materialNo', 'seriesRefKey', 'seriesName', 'specification']) {
+    assert.equal(m[key], materials[i][key])
+  }
+}
 // Independent inventory of the original 7z. Shared photos account for 21
 // material links, not 21 physical image files.
 assert.equal(source.metadata.file_count, 49)
@@ -28,8 +43,14 @@ assert.equal(coverage.preservedAttributes, 1674)
 assert.equal(coverage.sourceTemplates, 817)
 assert.equal(coverage.parsedTemplates, 817)
 assert.equal(coverage.deviceBoxTemplates, 19)
+assert.equal(coverage.nativeDeviceBoxes, 19)
+assert.equal(coverage.nativeDeviceBoxViews, 57)
 assert.equal(coverage.mappedTemplates, 798)
 assert.equal(coverage.noteFields, 114)
+assert.equal(coverage.seriesFromNotes, 19)
+assert.equal(coverage.specificationValues, 95)
+const abb = resources.brands.find(b => b.name === 'ABB')
+assert.deepEqual(abb.series, [{ refKey: 'series::brand::ABB::ACS510', name: 'ACS510' }])
 const photos = new Map(resources.pictures.map(p => [p.refKey, p]))
 const photoFiles = new Set()
 let dimensionsChecked = 0
@@ -68,13 +89,21 @@ for (const material of materials) {
   photoFiles.add(file)
   const raw = ext.eplanSource.variant.function_templates.map(attrs => Object.fromEntries(attrs))
   assert.deepEqual(features.map(row => row.linkPointIndex), raw.map(t => t.connectionDesignation).filter(Boolean))
-  if (!features.length) continue
+  if (!features.length) {
+    assert.equal(material.seriesRefKey, undefined)
+    assert.equal(material.specification, undefined)
+    continue
+  }
   assert(!part.features[0].is_main, 'U1 should not replace the device box as the main function')
   assert.deepEqual(ext.eplanSource.device_boxes, [
     { template_index: 0, position: '1', definition: ['1303', '1', '1'] },
   ])
   assert.deepEqual(ext.eplanSource.note_fields.map(([label]) => label),
     ['产品系列', '输入电压', '额定容量', '输出电流', '相位', '防护等级'])
+  assert.equal(material.seriesName, ext.eplanSource.note_fields[0][1])
+  assert.equal(material.seriesRefKey, abb.series[0].refKey)
+  assert.equal(material.specification, ext.eplanSource.note_fields.slice(1)
+    .map(([key, value]) => key + ': ' + value).join(' · '))
   for (const [key, value] of ext.eplanSource.note_fields) {
     assert(article.P_ARTICLE_NOTE.includes(key) && article.P_ARTICLE_NOTE.includes(value))
   }
@@ -134,7 +163,23 @@ for (const material of materials) {
     const sourceText = view.symbol.prims.flatMap(p => p.Text?.text.split(/\r\n?|\n/).map(t => t.trim()).filter(Boolean) ?? [])
     const printed = lines.filter(g => g.id.startsWith(variant.name + 'g')).map(g => g.svg.split('>')[1].split('<')[0])
     assert.deepEqual(printed, sourceText)
-    const contacts = graphs.filter(g => g.type === 'symbol')
+    const devices = graphs.filter(g => g.symbolInfo?.symbolName === 'DC')
+    assert.equal(devices.length, 1)
+    const dc = devices[0]
+    assert.equal(dc.symbolInfo.symbolLibraryName, 'SPECIAL')
+    assert.equal(dc.symbolInfo.variantName, 'A')
+    assert.equal(dc.fields.markLetter, 'U')
+    assert.equal(dc.fields.mainFunction, true)
+    assert.equal(dc.fields.featureDefinition, undefined)
+    assert.deepEqual(dc.position, [0, 0])
+    assert.equal(dc.width, [352, 84, 268][i])
+    assert.equal(dc.height, 60)
+    // A and C each contain nine unrelated closed paths inside the frame.
+    const polygons = graphs.filter(g => g.type === 'polygon')
+    assert.equal(polygons.length, [9, 0, 9][i])
+    const outline = 'points="0,60 ' + dc.width + ',60 ' + dc.width + ',0 0,0"'
+    assert(!polygons.some(g => g.svg.includes(outline)), 'The device outline must not be drawn twice')
+    const contacts = graphs.filter(g => g.type === 'symbol' && g !== dc)
     const functions = view.ema_functions.filter(o => o.designation)
     assert.equal(contacts.length, [42, 10, 32][i])
     assert.equal(contacts.length, functions.length)
@@ -144,6 +189,7 @@ for (const material of materials) {
       const record = functions[j]
       assert.deepEqual(g.position, [pos.x, pos.y])
       assert.equal(g.symbolInfo.symbolName, 'DCP')
+      assert.equal(g.boxGraph, dc.id)
       assert.equal(g.symbolInfo.variant, record.orientation === '0' ? 'A' : 'C')
       assert.equal(g.attributeRecord[3003], label)
       assert.equal(record.designation, label)
@@ -158,6 +204,8 @@ for (const material of materials) {
     }
     const evidence = ext.emaConnections.find(v => v.functionType === 1 && v.variantId === i)
     const box = evidence.objects.find(o => o.definition.join('/') === '1303/1/1')
+    assert.equal(box.device_frame.width, dc.width)
+    assert.equal(box.device_frame.height, dc.height)
     assert.match(box.part_reference, /^ABB\.ACS550-/)
     assert.match(material.materialNo, /^ACS510-/)
     assert.deepEqual(evidence.markers, view.connection_markers)
@@ -202,6 +250,7 @@ assert.equal(photoFiles.size, 7)
 assert.equal(dimensionsChecked, 82)
 assert.equal(photos.size, 21)
 console.log('Source: 49 files, 101 manifest references, 798 designated templates + 19 boxes, 114 note fields, 21 original photos placed.')
+console.log('ADS: 19 series links, 95 values in specification text, 19 native SPECIAL/DC boxes across 57 views.')
 assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1520, repeatedPE: 76 })
 assert.deepEqual(graphics, { dashed: 1482, rotated: 38, extraLines: 114, panels: 19 })
 console.log(counts, graphics)

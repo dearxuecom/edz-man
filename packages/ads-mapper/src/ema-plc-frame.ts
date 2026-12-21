@@ -1,9 +1,10 @@
 import type { AdsMacroGraphJson } from './types/ads.js'
-import type { EmaFunction, EplanVariant, Prim, XY } from './types/intermediate.js'
+import type { EmaFunction, EplanVariant, Prim } from './types/intermediate.js'
+import { matchesBoxBorder } from './geometry.js'
 import type { PlcLink } from './ema-plc.js'
 import { LIB_SPECIAL } from './symbol-rename.js'
 
-type Frame = NonNullable<EmaFunction['plc_frame']>
+
 export interface PlcBasePoint {
   graphId: string
   object: string
@@ -53,23 +54,6 @@ function baseCandidates(view: EplanVariant, links: PlcLink[], byId: Map<string, 
   return options
 }
 
-function matches(prim: Prim, f: Frame) {
-  if (!('Poly' in prim)) return false
-  const { pts, closed, fill } = prim.Poly as { pts: XY[]; closed: boolean; fill: boolean }
-  if (!closed || fill || pts.length !== 4) return false
-  const close = (a: number, b: number) => Math.abs(a - b) <= 0.001
-  const corners = new Set<number>()
-  for (const [i, p] of pts.entries()) {
-    const next = pts[(i + 1) % 4]
-    if (close(p.x, next.x) === close(p.y, next.y)) return false
-    const x = close(p.x, f.x) ? 0 : close(p.x, f.x + f.width) ? 1 : -1
-    const y = close(p.y, f.y) ? 0 : close(p.y, f.y + f.height) ? 1 : -1
-    if (x < 0 || y < 0) return false
-    corners.add(2 * y + x)
-  }
-  return corners.size === 4
-}
-
 // Only replace an exact source border. Nearby annotation rectangles are not
 // boxes. Each terminal must belong unambiguously to a single source frame.
 export function plcFrames(boxes: EmaFunction[], prims: Prim[], shapes: AdsMacroGraphJson[],
@@ -82,7 +66,7 @@ export function plcFrames(boxes: EmaFunction[], prims: Prim[], shapes: AdsMacroG
   for (const box of boxes) {
     const f = box.plc_frame
     if (!f || f.width < 1 || f.height < 1 || ![f.x,f.y,f.width,f.height].every(Number.isFinite)) return []
-    const indices = prims.flatMap((p,i) => matches(p, f) ? [i] : [])
+    const indices = prims.flatMap((p,i) => matchesBoxBorder(p, f) ? [i] : [])
     if (indices.length !== 1 || outlines.has(indices[0])) return []
     outlines.add(indices[0])
     const graphId = prefix + 'g' + (indices[0] + 1)

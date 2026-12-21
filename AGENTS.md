@@ -35,7 +35,7 @@
 pnpm install          # 唯一锁文件 pnpm-lock.yaml（根）；勿用 npm/yarn
 pnpm dev              # server(:3000) + web(:5173) 并行
 pnpm build            # 全链：wasm → mapper → sync-wasm → web → extension
-pnpm test             # cargo test + vitest（384 用例）
+pnpm test             # cargo test + vitest（389 用例）
 pnpm build:offline    # 已构建 WASM 和 mapper 后，生成 apps/web/dist/edz-offline.html
 pnpm package:ext      # 扩展分发 zip → dist-release/
 ```

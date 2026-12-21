@@ -37,14 +37,20 @@ A fresh local conversion of the supplied ABB ACS510 EDZ using the [CLI](../../ap
 | Part and variant attributes retained in remarks | 1,674 / 1,674 | All pairs matched the XML. Of 80 fields, 57 contained only zeros or blanks for this sample. A zero can be meaningful. |
 | Positive dimensions, mounting areas and weights | 82 / 82 | Matched the product attributes in the ADS. This checks width, height, depth, area and weight wherever the source value was positive. |
 | Templates parsed | 817 / 817 | 798 numbered or named connections with XML slot positions and 19 device boxes without a terminal designation. Previously only the 798 connections were classified. |
-| Templates written as feature rows | 798 / 817 (97.7%) | The 19 boxes (`1303/1/1`) are kept separately in `edzImport.eplanSource.device_boxes`. They have no native material feature row. |
+| Designated connections written as material features | 798 / 798 | Every connection has its own row. The 19 remaining templates describe boxes without a terminal number. |
+| Device boxes written as native symbols | 19 / 19 | With 2D macros enabled, the primary view of each drive has a `SPECIAL/DC` symbol. The 57 views together contain 57 placements of those 19 boxes. |
 | Material photos matching the source file byte for byte | 21 / 21 | Previously 0 / 21. The seven original JPEGs are shared across 21 materials. |
-| Drive specifications read from catalog notes | 114 / 114 | Series, input voltage, rated power, output current, phase count and protection rating are available as label/value pairs in remarks. They have no dedicated product fields in the generated ADS. |
+| Product series links | 19 / 19 | Each drive uses `seriesName` and `seriesRefKey`. One ACS510 series is shared under ABB. The two control panels have no series in the EDZ. |
+| Rating values in material specification text | 95 / 95 | Input voltage, rated power, output current, phase count and protection rating share one `specification` string per drive. The original labels and units survive. ADS 1.0 has no separate typed fields for these five values in the documented material schema. |
 | Schematic views written | 57 / 57 | This checks the count. Compare geometry and labels separately. |
 | Panel placement objects retained | 19 / 19 | The layout graphics already existed. Each layout now retains its source placement record in `edzImport.sourceViews`. |
 | Drawn terminal occurrences with a unique feature link | 1,520 / 1,596 | Repeated PE labels account for 76 ambiguous occurrences. The same physical terminal can appear in several views. |
 
-All 19 macros reference ACS550 parts internally. The converter now keeps the original reference in all 57 schematic views and leaves the ACS510 material numbers intact. The supplier role (19 drives) and package quantity (21 materials) remain in source metadata. The separate ABB address record's class and modification stamp are outside the part and variant attribute count.
+For `ACS510-01-012A-4`, the series is `ACS510` and the material specification reads `输入电压: 380...480 volts · 额定容量: 5.5 kW, 7.5 hp · 输出电流: 11.9 amps · 相位: 3 · 防护等级: IP21`. These fields and the native boxes survive with extension remarks disabled.
+
+The boxes are part of independent window macros. Each connection point uses `boxGraph` to reference its box within the same view. Directly attaching a macro via `material.macroRefKey` would let the importer overwrite the material feature rows. The optional `edzImport.windowMacroRefKey` records the association. The 19 source macros still refer to ACS550 internally. The converter preserves these references and the ACS510 material numbers separately.
+
+The supplier role (19 drives) and package quantity (21 materials) remain in source metadata. The separate ABB address record's class and modification stamp are outside the part and variant attribute count.
 
 To repeat the [ACS510 check](../../scripts/e2e/acs510-verify.mjs), build the WASM reader and mapper, then run `node scripts/e2e/acs510-verify.mjs /path/to/ACS510.edz`. The check runs locally and does not import into Eleace.
 

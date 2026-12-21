@@ -24,33 +24,39 @@ function decodeUtf8(b: Uint8Array): string {
   return Buffer.from(b).toString('utf-8')
 }
 
-// PLCC is resizable. Its parent reference is local to this variant, as
+// Resizable boxes and their member references are local to this variant, as
 // are the DCP/PCP used to establish the placement base point.
-function checkPlcFrames(graphs: Record<string, unknown>[], wires: unknown, at: string, errors: string[]) {
+function checkBoxFrames(graphs: Record<string, unknown>[], wires: unknown, at: string, errors: string[]) {
   const name = (g: Record<string, unknown>) => (g?.symbolInfo as { symbolName?: string })?.symbolName
-  const boxes = graphs.filter(g => name(g) === 'PLCC')
+  const boxes = graphs.filter(g => name(g) === 'PLCC' || name(g) === 'DC')
   const ids = new Set(boxes.map(g => g.id))
-  if (ids.size !== boxes.length) errors.push(`${at} PLC 盒子 ID 重复`)
+  if (ids.size !== boxes.length) errors.push(`${at} 盒子 ID 重复`)
+  const graphIds = new Set(graphs.map(g => g?.id))
+  for (const m of graphs) {
+    if (m?.boxGraph != null && !graphIds.has(m.boxGraph))
+      errors.push(`${at} 图元 ${m.id} 的 boxGraph 没有对应盒子`)
+  }
   for (const g of boxes) {
+    const kind = name(g) === 'DC' ? '设备' : 'PLC'
     const { variantName, variant } = g.symbolInfo as { variantName?: string; variant?: string }
     const w = Number(g.width), h = Number(g.height)
     if ((variantName ?? variant) !== 'A' || (variant && variant !== 'A') ||
         !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1)
-      errors.push(`${at} PLC 盒子必须为 A 变体且宽高至少 1 mm`)
+      errors.push(`${at} ${kind} 盒子必须为 A 变体且宽高至少 1 mm`)
     const members = graphs.filter(m => m?.boxGraph === g.id)
     if (!members.some(m => name(m) === 'DCP' || name(m) === 'PCP'))
-      errors.push(`${at} PLC 盒子 ${g.id} 缺少本盒的 DCP/PCP 基准点`)
+      errors.push(`${at} ${kind} 盒子 ${g.id} 缺少本盒的 DCP/PCP 基准点`)
     if (!Array.isArray(g.position)) continue
     const [x,y] = g.position.map(Number)
     for (const m of members) {
       if (!Array.isArray(m.position)) continue
       const [px,py] = m.position.map(Number)
       if (px < x - 0.001 || py < y - 0.001 || px > x + w + 0.001 || py > y + h + 0.001)
-        errors.push(`${at} PLC 端点 ${m.id} 在盒子范围之外`)
+        errors.push(`${at} ${kind} 端点 ${m.id} 在盒子范围之外`)
     }
   }
   if (Array.isArray(wires) && wires.some(w => ids.has(w?.fromSymbol) || ids.has(w?.toSymbol)))
-    errors.push(`${at} 导线不得直接连接 PLC 盒子`)
+    errors.push(`${at} 导线不得直接连接盒子`)
 }
 
 // Cross-check the operational graphs against provenance even when
@@ -467,7 +473,7 @@ export class AdsPackager {
         }
         if (Array.isArray(c.wires) && c.wires.length) checkWires(c.graphs, c.wires, va, errors);
         if (c.extra) checkPlcBindings(c.graphs, c.extra, va, errors)
-        if (boxes.includes('PLCC')) checkPlcFrames(c.graphs, c.wires, va, errors)
+        if (boxes.includes('PLCC') || boxes.includes('DC')) checkBoxFrames(c.graphs, c.wires, va, errors)
         if (boxes.length && !dcps.length) {
           errors.push(`${va} 含盒子符号 ${boxes.join('/')} 但无 DCP/PCP，sHe 会 throw「宏盒子无连接点，无法定基准点」`);
         }
