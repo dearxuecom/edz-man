@@ -813,13 +813,18 @@ var EdzMapper = (() => {
   var devices = /* @__PURE__ */ new Map([
     ["1", leaf(4134, device, "\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4")],
     ["2", leaf(3772, device, "PE \u8BBE\u5907\u8FDE\u63A5\u70B9")],
-    ["3", leaf(3771, device, "N \u8BBE\u5907\u8FDE\u63A5\u70B9")]
+    ["3", leaf(3771, device, "N \u8BBE\u5907\u8FDE\u63A5\u70B9")],
+    ["4", leaf(3773, device, "SH \u8BBE\u5907\u8FDE\u63A5\u70B9")]
   ]);
   var plc = ["PLC/\u603B\u7EBF", "PLC\u8FDE\u63A5\u70B9"];
   var io = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0CI/O\uFF0C1\u8FDE\u63A5"];
   var card = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u5361\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
   var supply = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
   var regular = leaf(3488, io, "PLC \u8FDE\u63A5\u70B9, \u5E38\u89C4");
+  var network = leaf(3496, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"], "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4");
+  var doublePlc = leaf(3936, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"], "PLC \u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4\uFF0C2\u4E2A\u8FDE\u63A5\u70B9");
+  var cardL = leaf(3940, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(L)");
+  var supplyL = leaf(3952, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(L)");
   var plcTargets = /* @__PURE__ */ new Map([
     ["1/1", regular],
     ["1/2", leaf(3487, io, "PLC \u8FDE\u63A5\u70B9, \u6570\u5B57\u8F93\u5165")],
@@ -827,12 +832,16 @@ var EdzMapper = (() => {
     ["1/4", leaf(3490, io, "PLC \u8FDE\u63A5\u70B9, \u6A21\u62DF\u8F93\u5165")],
     ["1/5", leaf(3491, io, "PLC \u8FDE\u63A5\u70B9, \u6A21\u62DF\u8F93\u51FA")],
     ["1/6", leaf(3935, io, "PLC \u8FDE\u63A5\u70B9, \u591A\u529F\u80FD")],
+    ["2/2", cardL],
+    ["2/3", leaf(3942, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(N)")],
     ["2/4", leaf(3492, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(\u672A\u5B9A\u4E49)")],
-    ["2/5", leaf(3940, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(L)")],
+    ["2/5", cardL],
     ["2/6", leaf(3941, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(M)")],
-    ["3/5", leaf(3952, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(L)")],
+    ["3/2", supplyL],
+    ["3/4", leaf(3495, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(\u672A\u5B9A\u4E49)")],
+    ["3/5", supplyL],
     ["3/6", leaf(3953, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(M)")],
-    ["4/1", leaf(3496, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"], "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4")],
+    ["4/1", network],
     ["99/0", regular]
   ]);
   var no = ["\u7EBF\u5708\uFF0C\u89E6\u70B9\u548C\u4FDD\u62A4\u7535\u8DEF", "\u5E38\u5F00\u89E6\u70B9", "\u5E38\u5F00\u89E6\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"];
@@ -848,63 +857,137 @@ var EdzMapper = (() => {
     return [...devices.values()].some((t) => t.featureDefinition === name);
   }
   function isSourcePoint(name) {
-    return [...plcTargets.values(), specialNo, specialNc, mainNo].some((t) => t.featureDefinition === name);
+    return [...plcTargets.values(), doublePlc, specialNo, specialNc, mainNo].some((t) => t.featureDefinition === name);
   }
-  function templateTargets(part) {
+  function sourceTemplates(part) {
+    const source = part.eplan_source;
+    const templates = source?.variant?.function_templates.length ? source.variant.function_templates : source?.part.function_templates ?? [];
+    const records = templates.map(fields);
+    const positions = /* @__PURE__ */ new Set();
+    const duplicate = /* @__PURE__ */ new Set();
+    for (const t of records) {
+      if (positions.has(t.position))
+        duplicate.add(t.position);
+      positions.add(t.position);
+    }
+    for (const t of records)
+      if (duplicate.has(t.position))
+        t.unique = false;
+    return records;
+  }
+  function fields(attrs) {
+    const props = new Map(attrs.map(([k, v]) => [k.toLowerCase(), v]));
+    const get = (key3) => props.get(key3)?.trim() ?? "";
+    const definition = ["category", "group", "id"].map((s) => get("functiondef" + s));
+    return {
+      definition,
+      position: get("pos"),
+      plug: get("terminalnr"),
+      raw: props.get("connectiondesignation") ?? "",
+      desc: get("connectiondescription"),
+      unique: props.size === attrs.length && !!get("pos"),
+      forbidMain: get("notallowedasmainfunction") === "1"
+    };
+  }
+  function verified(f, index, t) {
+    return t.unique && f.properties.sourceTemplateIndex === String(index) && f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join("/");
+  }
+  function unnumberedTemplates(part, points) {
+    const pending = [];
+    const source = sourceTemplates(part);
+    const placeholders = new Set([...points].flatMap(([f, m]) => m.placeholder ? [Number(f.properties.sourceTemplateIndex)] : []));
+    for (const [index, t] of source.entries()) {
+      const definition = t.definition.join("/");
+      const dot = placeholders.has(index);
+      if (!t.unique || t.raw.trim() && !dot)
+        continue;
+      const row2 = { linkPointIndex: null, isMainFunction: false };
+      if (t.desc)
+        row2.linkPointDesc = t.desc;
+      if (t.plug) {
+        if (/[\r\n¶]/.test(t.plug) || /^\.+$/.test(t.plug))
+          continue;
+        row2.plugLocationAuto = t.plug;
+        const target = definition === "300/4/1" ? network : definition === "1302/1/1" ? devices.get("1") : void 0;
+        if (target)
+          row2.featureDefinition = target.featureDefinition;
+        else if (definition === "1302/2/1")
+          Object.assign(row2, { symbolLibraryName: "SPECIAL", symbolName: "DCP2" });
+        else
+          continue;
+        pending.push({ index, row: row2, target, parsed: dot });
+      } else {
+        const symbol = definition === "1303/1/1" ? "DC" : definition === "301/1/1" ? "PLCC" : definition === "1302/2/1" ? "DCP2" : void 0;
+        if (!symbol)
+          continue;
+        row2.symbolLibraryName = "SPECIAL";
+        row2.symbolName = symbol;
+        row2.isMainFunction = symbol !== "DCP2" && index === 0 && !t.forbidMain;
+        const parsed = part.eplan_source?.device_boxes?.some((b) => b.template_index === index) ?? false;
+        pending.push({ index, row: row2, parsed });
+      }
+    }
+    return pending;
+  }
+  function templateTargets(part, indices) {
     const matches = /* @__PURE__ */ new Map();
     const source = part.eplan_source;
     if (!source)
       return matches;
-    const scope = source.variant?.function_templates.length ? source.variant : source.part;
     const physical = new Set(part.connection_points?.map((c) => c.pin));
     let index = 0;
-    for (const attrs of scope.function_templates) {
-      const get = (key4) => attrs.find(([k]) => k.toLowerCase() === key4)?.[1] ?? "";
-      const raw = get("connectiondesignation");
+    for (const [sourceIndex, t] of sourceTemplates(part).entries()) {
+      const { raw, plug: terminal, desc, definition: [category, group, id] } = t;
       const designation = raw.trim();
       if (!designation)
         continue;
       const f = part.features[index++];
       if (!f || f.index !== index - 1 || f.feature_type !== "function-template" || !f.pins?.length)
         continue;
-      const terminal = get("terminalnr").trim();
       const pin = terminal ? terminal + "." + designation : designation;
       if (pin.split(/\s+/).join(" ") !== f.pins.join(" "))
         continue;
-      const category = get("functiondefcategory").trim();
-      const group = get("functiondefgroup").trim();
-      const id = get("functiondefid").trim();
       const key3 = group + "/" + id;
-      const desc = get("connectiondescription").trim();
       const description = desc.includes("@") ? f.name : desc;
       const connection = category === "1302" || category === "300";
-      const match = (target, approximate = false) => matches.set(f, { target, approximate, connection, description, definition: category + "/" + key3 });
+      const match = (target, approximate = false, extra) => matches.set(f, { target, approximate, connection, description, definition: category + "/" + key3, ...extra });
+      const linked = verified(f, sourceIndex, t);
+      if (linked)
+        indices?.set(f, sourceIndex);
+      const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
+      const labels = slots.filter(Boolean).map((s) => terminal ? terminal + "." + s : s);
       if (connection && /^\.+$/.test(designation)) {
-        match(null);
+        match(null, false, { placeholder: linked && designation === "." && !!terminal && !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal) && ["1302/1/1", "1302/2/1", "300/4/1"].includes(t.definition.join("/")) });
       } else if (category === "1302" && f.properties.kind === "Generic") {
         const target = devices.get(id);
-        const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
         const first = slots[0];
-        if (!target || !first || id === "2" && first.toUpperCase() !== "PE" || id === "3" && first.toUpperCase() !== "N") {
+        const dual = linked && group === "2";
+        if (!target || !first || id === "2" && !(dual ? /^PE(?:\d+|[´′'])?$/i : /^PE$/i).test(first) || id === "3" && !(dual ? /^N(?:\/-)?$/i : /^N$/i).test(first) || id === "4" && !/^SH\d*$/i.test(first)) {
           match(null);
           continue;
         }
         if (group === "1" && slots.length === 1 && !/\s/.test(pin)) {
           match(target);
-        } else if (group === "2" && !terminal && (slots.length === 2 && (!slots[1] || slots[1] === first) || slots.length === 1 && physical.has(first))) {
+        } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first)) {
+          match(target, id !== "1", { dualSymbol: id === "1", labels, plug: terminal });
+        } else if (group === "2" && !terminal && id !== "4" && (slots.length === 2 && (!slots[1] || slots[1] === first) || slots.length === 1 && physical.has(first))) {
           match(target, true);
         } else
           match(null);
+      } else if (category === "300" && linked && key3 === "99/0" && slots.length === 2 && slots[0] && slots[0] === slots[1]) {
+        match(doublePlc, true, { labels, plug: terminal });
       } else if (category === "300" && !/[\s¶]/.test(pin)) {
         const target = plcTargets.get(key3);
         if (!target)
           continue;
         const power = group === "2" || group === "3";
-        const concordant = id === "5" ? /^\d*L\+?$/i.test(description) : /^\d*M$/i.test(description);
+        const concordant = id === "3" ? /^N$/i.test(description) : id === "6" ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description);
         if (power && (id === "4" || !concordant)) {
-          match(group === "2" ? plcTargets.get("2/4") : regular, true);
+          match(plcTargets.get(group + "/4"), true);
+        } else if (group === "4") {
+          match(target, !(linked && terminal && physical.has(pin)), { plug: terminal });
         } else
-          match(target, group === "99" || group === "4");
+          match(target, group === "99");
       } else if (key3 === "1/6" && (category === "201" || category === "202")) {
         const [a, b] = f.pins;
         const valid = f.pins.length === 2 && (category === "201" ? /^\d+7$/ : /^\d+5$/).test(a) && String(Number(a) + 1) === b;
@@ -11277,7 +11360,7 @@ var EdzMapper = (() => {
         blockers: [{ code: "MACRO_NO_FEATURE_ROWS", message: "\u90E8\u4EF6\u65E0\u529F\u80FD\u884C\uFF0C\u65E0\u6CD5\u4EA7\u5B8F" }]
       };
     }
-    if (featureRows.some((row2) => isDevicePoint(row2.featureDefinition))) {
+    if (featureRows.some((row2) => isDevicePoint(row2.featureDefinition) || row2.symbolLibraryName === "SPECIAL" && row2.symbolName === "DCP2")) {
       return {
         eligible: false,
         rows: [],
@@ -11341,28 +11424,28 @@ var EdzMapper = (() => {
       if (!choice)
         return;
       let pins = null;
-      const verified = VERIFIED_PIN_COUNT[choice.symbolName];
+      const verified2 = VERIFIED_PIN_COUNT[choice.symbolName];
       if (pinPolicy !== "system" && sourcePins.length) {
         if (pinPolicy === "override-all") {
           pins = sourcePins;
-          if (verified != null && sourcePins.length > verified) {
+          if (verified2 != null && sourcePins.length > verified2) {
             notes.push({
               code: "MACRO_PINS_TRUNCATED",
-              message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF\u4EC5 ${verified} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u8D85\u51FA\u90E8\u5206\u88AB\u5E73\u53F0\u9759\u9ED8\u4E22\u5F03`,
-              detail: { system: verified, source: sourcePins.length }
+              message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF\u4EC5 ${verified2} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u8D85\u51FA\u90E8\u5206\u88AB\u5E73\u53F0\u9759\u9ED8\u4E22\u5F03`,
+              detail: { system: verified2, source: sourcePins.length }
             });
           }
-        } else if (verified == null) {
+        } else if (verified2 == null) {
           notes.push({
             code: "MACRO_PINS_SYSTEM_DEFAULT",
             message: `\u7B26\u53F7 ${choice.symbolName} \u7684\u7CFB\u7EDF\u8FDE\u63A5\u70B9\u6570\u79BB\u7EBF\u672A\u53D6\u5230\uFF0C\u4FDD\u7559\u7CFB\u7EDF\u9ED8\u8BA4\u4EE3\u53F7\uFF08EDZ \u539F\u503C\u8BB0\u5165\u6269\u5C55\u5907\u6CE8\uFF09`,
             detail: { sourcePins }
           });
-        } else if (sourcePins.length !== verified) {
+        } else if (sourcePins.length !== verified2) {
           notes.push({
             code: "MACRO_PINS_COUNT_MISMATCH",
-            message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF ${verified} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u6570\u91CF\u4E0D\u7B49\u6545\u4E0D\u8986\u76D6`,
-            detail: { system: verified, sourcePins }
+            message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF ${verified2} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u6570\u91CF\u4E0D\u7B49\u6545\u4E0D\u8986\u76D6`,
+            detail: { system: verified2, sourcePins }
           });
         } else {
           pins = sourcePins;
@@ -11508,7 +11591,8 @@ var EdzMapper = (() => {
         unique(objects, label2, f.object);
         const index = slots.filter(Boolean).join(" ");
         const row2 = byLabel.get(index);
-        if (targets.get(index) === f.definition.join("/") && row2?.id != null && row2.featureDefinition === devicePointName([category, "1", id]))
+        const dual = group === "2" && id === "1" && row2?.symbolLibraryName === "SPECIAL" && row2.symbolName === "DCP2";
+        if (targets.get(index) === f.definition.join("/") && row2?.id != null && (dual || row2.featureDefinition === devicePointName([category, "1", id])))
           matches.set(f.object, row2.id);
       }
       const result = /* @__PURE__ */ new Map();
@@ -12614,8 +12698,8 @@ var EdzMapper = (() => {
       const graph = byId.get(graphId);
       const desc = String(graph.attributeRecord?.[3004] ?? "").trim();
       const common2 = qualifiedLabel && ((tuple === "300/2/6" || tuple === "300/3/6" || tuple === "300/4/1") && /^\d*M$/i.test(desc) || tuple === "300/99/0" && /^GND(?: IN)?$/i.test(desc));
-      const network2 = !qualifiedLabel && view.function_type === 2 && tuple === "300/4/1" && o.master === "236" && o.plug && !o.designation && symbolName === "NWB1CPPOJIC";
-      if (!common2 && !network2)
+      const network3 = !qualifiedLabel && view.function_type === 2 && tuple === "300/4/1" && o.master === "236" && o.plug && !o.designation && symbolName === "NWB1CPPOJIC";
+      if (!common2 && !network3)
         continue;
       options.set(graphId, {
         graphId,
@@ -12755,7 +12839,7 @@ var EdzMapper = (() => {
     Right: { variant: "D", dx: -1, dy: 0, orientations: ["3", "5"] }
   };
   var banks = /* @__PURE__ */ new Map([["260", 5], ["264", 9], ["265", 10]]);
-  function network(v, r, a, start, plug) {
+  function network2(v, r, a, start, plug) {
     const { source, slots } = a;
     const count = banks.get(r.master);
     const single = r.master === "236";
@@ -12817,7 +12901,7 @@ var EdzMapper = (() => {
         continue;
       }
       if (a) {
-        const points = network(v, r, a, contacts.length, lookup.plug(v, r));
+        const points = network2(v, r, a, contacts.length, lookup.plug(v, r));
         if (!points)
           return;
         contacts.push(...points);
@@ -27615,8 +27699,10 @@ var EdzMapper = (() => {
           }
         }
       }
-      out.approximateRowIds = [];
-      const featureRows = this.buildFeatures(part, out.approximateRowIds);
+      const indices = /* @__PURE__ */ new Map();
+      const points = templateTargets(part, indices);
+      const pending = this.standalone ? [] : unnumberedTemplates(part, points);
+      const featureRows = pending.length && !part.features.some((f) => f.feature_type === "function-template") ? [] : this.buildFeatures(part, out, points, indices);
       out.emaDescriptionCount = applyEmaDescriptions(part, featureRows);
       const override = applyNameOverride(part, featureRows, this.standalone ? "off" : this.opts.nameOverride);
       const rows = override.rows;
@@ -27627,6 +27713,11 @@ var EdzMapper = (() => {
         pinPolicy: this.opts.macroPinPolicy,
         poleCount: this.partPoleCount(part)
       });
+      if (plan.eligible && pending.length) {
+        plan.eligible = false;
+        plan.rows = [];
+        plan.blockers.push({ code: "MACRO_SOURCE_POINTS", message: "\u4FDD\u7559\u65E0\u7F16\u53F7\u7684\u529F\u80FD\u6A21\u677F\uFF0C\u907F\u514D\u7ED1\u5B9A\u5B8F\u8986\u76D6\u6750\u6599\u884C" });
+      }
       out.macroPlan = plan;
       const dual = this.opts.emitMacros && plan.blockers.some((b) => b.code === "MACRO_DEVICE_POINTS" || b.code === "MACRO_NO_FEATURE_ROWS") ? dualWindow(part, rows, this.models) : void 0;
       const groups = groupedPorts(part);
@@ -27693,6 +27784,24 @@ var EdzMapper = (() => {
         }
       }
       out.ema = emaConnections(part, rows, device2?.linkWindow, dual, plc2, groups);
+      out.additionalTemplates = pending.filter((p) => !p.parsed).length;
+      const nativePlc = out.ema.some((v) => v.plcFrames?.some((f) => f.native));
+      const drawn = /* @__PURE__ */ new Set();
+      if (out.deviceBox?.views)
+        drawn.add("DC");
+      if (nativePlc)
+        drawn.add("PLCC");
+      for (const { row: row2, index, target } of pending) {
+        if (row2.symbolName && drawn.delete(row2.symbolName))
+          continue;
+        if (target)
+          this.registerFeature(target);
+        if (row2.isMainFunction && rows.some((r) => r.isMainFunction))
+          row2.isMainFunction = false;
+        row2.id = rows.length + 1;
+        rows.push(row2);
+        (out.templateRows ?? (out.templateRows = [])).push({ templateIndex: index, rowId: row2.id });
+      }
       return out;
     }
     /**
@@ -27935,6 +28044,8 @@ var EdzMapper = (() => {
         });
         if (refs.approximateRowIds?.length)
           ext.approximateRowIds = refs.approximateRowIds;
+        if (refs.templateRows?.length)
+          ext.templateRows = refs.templateRows;
         if (refs.ema?.length)
           ext.emaConnections = refs.ema;
         if (refs.windowMacro)
@@ -28193,8 +28304,8 @@ var EdzMapper = (() => {
           featureRowCount: featureRows.length,
           ...part.eplan_source && {
             sourceTemplateCount: part.eplan_source.variant?.function_templates.length || part.eplan_source.part.function_templates.length,
-            mappedTemplateCount: part.features.some((f) => f.feature_type === "function-template") ? featureRows.filter((row2) => !!row2.featureDefinition).length : 0,
-            parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template" || f.feature_type === "terminal").length + (source?.device_boxes?.length ?? 0),
+            mappedTemplateCount: refs.templateRows?.length || part.features.some((f) => f.feature_type === "function-template") ? featureRows.filter((row2) => row2.featureDefinition || row2.symbolName && row2.symbolLibraryName).length : 0,
+            parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template" || f.feature_type === "terminal").length + (source?.device_boxes?.length ?? 0) + (refs.additionalTemplates ?? 0),
             deviceBoxTemplateCount: source?.device_boxes?.length ?? 0,
             nativeDeviceBoxCount: refs.deviceBox?.primary ? 1 : 0,
             nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
@@ -28259,7 +28370,7 @@ var EdzMapper = (() => {
      *
      * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
      */
-    buildFeatures(part, approximateRowIds) {
+    buildFeatures(part, refs = {}, points = templateTargets(part), indices) {
       if (this.standalone)
         return [];
       const templates = part.features.filter((f) => f.feature_type === "function-template");
@@ -28274,11 +28385,12 @@ var EdzMapper = (() => {
         this.push("info", "NO_FEATURE_TEMPLATE", `\u90E8\u4EF6 ${part.part_number} \u65E0\u529F\u80FD\u6A21\u677F\u4E14\u540D\u79F0\u65E0\u89E6\u70B9\u58F0\u660E\uFF0C\u672A\u4EA7\u529F\u80FD\u884C`);
         return rows;
       }
-      const points = templateTargets(part);
       templates.forEach((f, i) => {
-        const pins = (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap((pin) => pin.split("\xB6")).filter(Boolean);
-        const kind = f.properties?.kind || void 0;
         const point = points.get(f);
+        if (point?.placeholder)
+          return;
+        const pins = point?.labels ?? (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap((pin) => pin.split("\xB6")).filter(Boolean);
+        const kind = f.properties?.kind || void 0;
         const inferred = point ? { ...point, via: "eplan" } : inferFeature({
           text: `${text} ${f.name}`,
           poleCount: poleCountFromPins(pins),
@@ -28292,11 +28404,12 @@ var EdzMapper = (() => {
           }
         }
         const target = inferred.target;
-        if (target) {
+        if (target && !point?.dualSymbol) {
           this.featureTargets.set(target.featureDefinition, target);
           this.registerFeature(target);
           if (inferred.approximate) {
-            approximateRowIds?.push(rows.length + 1);
+            ;
+            (refs.approximateRowIds ?? (refs.approximateRowIds = [])).push(rows.length + 1);
             this.push("warning", "FEATURE_APPROX", `\u90E8\u4EF6 ${part.part_number} \u529F\u80FD\u300C${f.name}\u300D\u8FD1\u4F3C\u6620\u5C04\u5230\u300C${target.featureDefinition}\u300D\uFF0C\u5BFC\u5165\u524D\u8BF7\u786E\u8BA4`, { partNumber: part.part_number, via: inferred.via, target: target.featureDefinition });
           }
         }
@@ -28307,7 +28420,12 @@ var EdzMapper = (() => {
           // A pinless box template may have been omitted. Its first pin is not the box.
           isMainFunction: !point?.connection && (f.is_main === true || i === 0 && !templates.some((x) => x.is_main))
         };
-        if (target) {
+        if (point?.plug)
+          row2.plugLocationAuto = point.plug;
+        if (point?.dualSymbol) {
+          row2.symbolLibraryName = "SPECIAL";
+          row2.symbolName = "DCP2";
+        } else if (target) {
           row2.featureDefinition = target.featureDefinition;
           if (target.symbolName && target.symbolLibraryName) {
             row2.symbolName = target.symbolName;
@@ -28319,6 +28437,11 @@ var EdzMapper = (() => {
             ;
             row2[k] = String(v);
           }
+        }
+        const templateIndex = indices?.get(f);
+        if (templateIndex != null) {
+          ;
+          (refs.templateRows ?? (refs.templateRows = [])).push({ templateIndex, rowId: rows.length + 1 });
         }
         rows.push(row2);
       });

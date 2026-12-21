@@ -728,6 +728,112 @@ describe('EPLAN 源模板与窗口宏', () => {
     return { ads, rows: other.features, ext: other.edzImport, facts: mapper.getReport()!.parts[0].facts }
   }
 
+  function linked(list: [string, string, string?, string?][]) {
+    const p = fromTemplates(list.map(([tuple, raw, desc]) => [tuple, raw, desc]))
+    p.features = p.features.filter((f, i) => {
+      const [tuple, raw, , plug] = list[i]
+      const attrs = p.eplan_source!.part.function_templates[i]
+      attrs.push(['pos', String(i + 1)])
+      if (plug) attrs.push(['terminalNr', plug])
+      if (!raw.trim()) return false
+      f.pins = ((plug ? plug + '.' : '') + raw.trim()).split(/\s+/)
+      Object.assign(f.properties, { sourceTemplateIndex: String(i), sourceDefinition: tuple, sourcePosition: String(i + 1) })
+      return true
+    })
+    p.features.forEach((f, i) => { f.index = i })
+    return p
+  }
+
+  it('双端按符号查找，两个槽分别带插头，空尾槽不补号，跨行引用从源索引定位', () => {
+    const p = linked([
+      ['1303/1/1', ''], ['1302/2/1', 'STO+\nSTO+', '', 'X6'], ['1302/2/1', '13\n'],
+      ['1302/2/1', ''], ['1302/2/1', 'L1\nL2'],
+    ])
+    const { rows, ext, facts } = convert(p)
+    expect(rows).toHaveLength(4)
+    expect(rows).toMatchObject([
+      { symbolName: 'DCP2', plugLocationAuto: 'X6', linkPointIndex: 'X6.STO+ X6.STO+' },
+      { symbolName: 'DCP2', linkPointIndex: '13' },
+      { symbolName: 'DC', linkPointIndex: null, isMainFunction: true },
+      { symbolName: 'DCP2', linkPointIndex: null, isMainFunction: false },
+    ])
+    for (const row of rows) {
+      expect(row.featureDefinition).toBeUndefined()
+      expect(row.symbolLibraryName).toEqual('SPECIAL')
+    }
+    expect(ext.templateRows).toEqual([1, 2, 0, 3].map((templateIndex, i) => ({ templateIndex, rowId: i + 1 })))
+    expect(ext.approximateRowIds).toBeUndefined()
+    expect(facts).toMatchObject({ sourceTemplateCount: 5, parsedTemplateCount: 5, mappedTemplateCount: 4 })
+    for (const [symbolName, featureId] of [['DC', 3413], ['PLCC', 3486], ['DCP2', 3421]]) {
+      expect(SYMBOL_NUMBER_ENTRIES.filter(s => s.symbolLibraryName === 'SPECIAL' && s.symbolName === symbolName))
+        .toEqual([expect.objectContaining({ featureId })])
+    }
+  })
+
+  it('仅有插头或点号时不造端子号，禁用备注和宏也保留原生材料行', () => {
+    const p = linked([
+      ['301/1/1', ''], ['300/4/1', '', 'Ethernet', 'X150 P1'], ['300/4/1', '.', '', 'X2'],
+      ['1302/1/1', '.', 'chassis', 'X3'], ['1302/2/1', '.', '', 'X4'], ['1302/1/1', '.'],
+    ])
+    const { rows, facts } = convert(p, false)
+    expect(rows).toHaveLength(5)
+    expect(rows).toMatchObject([
+      { symbolName: 'PLCC', isMainFunction: true },
+      { featureDefinition: '网络电缆连接点/总线电缆连接点, 常规', plugLocationAuto: 'X150 P1', linkPointDesc: 'Ethernet' },
+      { featureDefinition: '网络电缆连接点/总线电缆连接点, 常规', plugLocationAuto: 'X2' },
+      { featureDefinition: '设备连接点，常规', plugLocationAuto: 'X3', linkPointDesc: 'chassis' },
+      { symbolName: 'DCP2', plugLocationAuto: 'X4' },
+    ])
+    for (const row of rows) expect(row.linkPointIndex).toBeNull()
+    expect(facts.parsedTemplateCount).toBe(6)
+    const { pkg: ads } = mapToAdsWithDiagnostics(pkg({ parts: [p] }), { emitExtensionRemark: false, emitMacros: false })
+    const other = JSON.parse(unpackAds(packAds(ads)).materials[0].otherAttributes!)
+    expect(other.edzImport).toBeUndefined()
+    expect(other.features).toEqual(rows)
+  })
+
+  it('核对物理总线端子和电源描述，FE 不猜 PE，双端保护类型及未知 PLC 子型保留近似标记', () => {
+    const p = linked([
+      ['300/4/1', '1', 'RxD', 'X1'], ['300/4/1', '2', 'TxD', 'X1'],
+      ['300/2/2', '3', 'L1'], ['300/2/3', '4', 'N'], ['300/3/2', '5', '1L'],
+      ['300/3/4', '6', 'FE'], ['300/2/3', '7', 'PE'], ['300/99/0', '6\n6', 'DI_COM\nDI_COM', 'X8'],
+      ['1302/2/4', 'SH1\nSH1'], ['1302/2/2', 'PE´'], ['1302/2/3', 'N/-'], ['1302/2/2', 'FE'],
+    ])
+    p.connection_points = [{ pin: 'X1.1', pos: [0, 0, 0], exit: 'up' }]
+    const { ads, rows, ext } = convert(p)
+    expect(rows).toHaveLength(11)
+    expect(rows[0]).toMatchObject({ linkPointIndex: 'X1.1', plugLocationAuto: 'X1' })
+    expect(rows.slice(2, 8)).toMatchObject([
+      { featureDefinition: 'PLC 连接点, PLC卡电源(L)' }, { featureDefinition: 'PLC 连接点, PLC卡电源(N)' },
+      { featureDefinition: 'PLC 连接点, PLC电源(L)' }, { featureDefinition: 'PLC 连接点, PLC电源(未定义)', linkPointDesc: 'FE' },
+      { featureDefinition: 'PLC 连接点, PLC卡电源(未定义)' },
+      { featureDefinition: 'PLC 连接点，常规，2个连接点', linkPointIndex: 'X8.6 X8.6', linkPointDesc: 'DI_COM\nDI_COM' },
+    ])
+    expect(ext.approximateRowIds).toEqual([2, 6, 7, 8, 9, 10, 11])
+    const leaves = [...catalog.withSymbol, ...catalog.nameOnly]
+    for (const feature of ads.resources.features) {
+      expect(leaves.filter(x => x.name === feature.name)).toEqual([
+        expect.objectContaining({ path: feature.featurePath, leaf: true }),
+      ])
+    }
+  })
+
+  it('优先变体，拒绝重复位置、过期索引和未知的无号定义', () => {
+    const p = linked([['301/1/1', ''], ['300/4/1', '', '', 'P1'], ['1302/2/1', '13\n13'], ['300/99/0', '']])
+    const src = p.eplan_source!
+    src.variant = src.part
+    src.part = linked([['1303/1/1', '']]).eplan_source!.part
+    src.variant.function_templates[0].push(['notallowedasmainfunction', '1'])
+    expect(convert(p).rows[1]).toMatchObject({ symbolName: 'PLCC', isMainFunction: false })
+    src.variant.function_templates[1].find(a => a[0] === 'pos')![1] = '1'
+    p.features[0].properties.sourceTemplateIndex = '1'
+    const { rows, ext } = convert(p)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].symbolName).toBeUndefined()
+    expect(ext.approximateRowIds).toEqual([1])
+    expect(ext.templateRows).toBeUndefined()
+  })
+
   it('PLC 输入输出、电源、总线、特殊触点使用全树唯一的叶子，保留信号并标注近似行', () => {
     const p = fromTemplates([
       ['300/1/1', '1'], ['300/1/2', '2', 'DI 2'], ['300/1/3', '3'], ['300/1/4', '4'],

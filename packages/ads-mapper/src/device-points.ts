@@ -1,5 +1,6 @@
 import type { FeatureTarget } from './feature-map.js'
 import type { Feature, Part } from './types/intermediate.js'
+import type { AdsMaterialFeatureItem } from './types/ads.js'
 
 // Name-only leaves verified against system-catalog.json in the tests. Numeric
 // ids are for offline validation only. Bare 设备连接点 is ambiguous.
@@ -12,12 +13,17 @@ const devices = new Map([
   ['1', leaf(4134, device, '设备连接点，常规')],
   ['2', leaf(3772, device, 'PE 设备连接点')],
   ['3', leaf(3771, device, 'N 设备连接点')],
+  ['4', leaf(3773, device, 'SH 设备连接点')],
 ])
 const plc = ['PLC/总线', 'PLC连接点']
 const io = [...plc, 'PLC连接点，I/O，1连接']
 const card = [...plc, 'PLC连接点，卡电源，1个连接']
 const supply = [...plc, 'PLC连接点，电源，1个连接']
 const regular = leaf(3488, io, 'PLC 连接点, 常规')
+const network = leaf(3496, [...plc, 'PLC连接点，网络/总线电缆'], '网络电缆连接点/总线电缆连接点, 常规')
+const doublePlc = leaf(3936, [...plc, 'PLC连接点，2个连接点'], 'PLC 连接点，常规，2个连接点')
+const cardL = leaf(3940, card, 'PLC 连接点, PLC卡电源(L)')
+const supplyL = leaf(3952, supply, 'PLC 连接点, PLC电源(L)')
 const plcTargets = new Map([
   ['1/1', regular],
   ['1/2', leaf(3487, io, 'PLC 连接点, 数字输入')],
@@ -25,12 +31,16 @@ const plcTargets = new Map([
   ['1/4', leaf(3490, io, 'PLC 连接点, 模拟输入')],
   ['1/5', leaf(3491, io, 'PLC 连接点, 模拟输出')],
   ['1/6', leaf(3935, io, 'PLC 连接点, 多功能')],
+  ['2/2', cardL],
+  ['2/3', leaf(3942, card, 'PLC 连接点, PLC卡电源(N)')],
   ['2/4', leaf(3492, card, 'PLC 连接点, PLC卡电源(未定义)')],
-  ['2/5', leaf(3940, card, 'PLC 连接点, PLC卡电源(L)')],
+  ['2/5', cardL],
   ['2/6', leaf(3941, card, 'PLC 连接点, PLC卡电源(M)')],
-  ['3/5', leaf(3952, supply, 'PLC 连接点, PLC电源(L)')],
+  ['3/2', supplyL],
+  ['3/4', leaf(3495, supply, 'PLC 连接点, PLC电源(未定义)')],
+  ['3/5', supplyL],
   ['3/6', leaf(3953, supply, 'PLC 连接点, PLC电源(M)')],
-  ['4/1', leaf(3496, [...plc, 'PLC连接点，网络/总线电缆'], '网络电缆连接点/总线电缆连接点, 常规')],
+  ['4/1', network],
   ['99/0', regular],
 ])
 const no = ['线圈，触点和保护电路', '常开触点', '常开触点，2个连接点']
@@ -48,7 +58,7 @@ export function isDevicePoint(name: string | undefined): boolean {
 }
 
 export function isSourcePoint(name: string | undefined): boolean {
-  return [...plcTargets.values(), specialNo, specialNc, mainNo].some(t => t.featureDefinition === name)
+  return [...plcTargets.values(), doublePlc, specialNo, specialNc, mainNo].some(t => t.featureDefinition === name)
 }
 
 interface TemplateMatch {
@@ -57,63 +67,156 @@ interface TemplateMatch {
   connection: boolean
   definition: string
   description: string
+  dualSymbol?: boolean
+  labels?: string[]
+  plug?: string
+  placeholder?: boolean
+}
+
+function sourceTemplates(part: Part) {
+  const source = part.eplan_source
+  const templates = source?.variant?.function_templates.length ? source.variant.function_templates :
+    source?.part.function_templates ?? []
+  const records = templates.map(fields)
+  const positions = new Set<string>()
+  const duplicate = new Set<string>()
+  for (const t of records) {
+    if (positions.has(t.position)) duplicate.add(t.position)
+    positions.add(t.position)
+  }
+  for (const t of records) if (duplicate.has(t.position)) t.unique = false
+  return records
+}
+
+function fields(attrs: [string, string][]) {
+  const props = new Map(attrs.map(([k, v]) => [k.toLowerCase(), v]))
+  const get = (key: string) => props.get(key)?.trim() ?? ''
+  const definition = ['category', 'group', 'id'].map(s => get('functiondef' + s))
+  return { definition, position: get('pos'), plug: get('terminalnr'),
+    raw: props.get('connectiondesignation') ?? '', desc: get('connectiondescription'),
+    unique: props.size === attrs.length && !!get('pos'), forbidMain: get('notallowedasmainfunction') === '1' }
+}
+
+// The reader links numbered templates to their exact XML index. A position
+// alone cannot distinguish two variants or two repeated terminal labels.
+function verified(f: Feature, index: number, t: ReturnType<typeof fields>) {
+  return t.unique && f.properties.sourceTemplateIndex === String(index) &&
+    f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join('/')
+}
+
+type Unnumbered = {
+  index: number
+  row: AdsMaterialFeatureItem
+  target?: FeatureTarget
+  // Already present in the reader's normalized feature or box counts.
+  parsed: boolean
+}
+
+/** The upstream reader only makes features for nonblank designations.
+ * Preserve a plug as a plug and an anonymous function as a symbol, without
+ * manufacturing a pin. Box rows are suppressed if a native box is exported. */
+export function unnumberedTemplates(part: Part, points: ReturnType<typeof templateTargets>) {
+  const pending: Unnumbered[] = []
+  const source = sourceTemplates(part)
+  const placeholders = new Set([...points].flatMap(([f, m]) =>
+    m.placeholder ? [Number(f.properties.sourceTemplateIndex)] : []))
+  for (const [index, t] of source.entries()) {
+    const definition = t.definition.join('/')
+    const dot = placeholders.has(index)
+    if (!t.unique || (t.raw.trim() && !dot)) continue
+    const row: AdsMaterialFeatureItem = { linkPointIndex: null, isMainFunction: false }
+    if (t.desc) row.linkPointDesc = t.desc
+    if (t.plug) {
+      if (/[\r\n¶]/.test(t.plug) || /^\.+$/.test(t.plug)) continue
+      row.plugLocationAuto = t.plug
+      const target = definition === '300/4/1' ? network :
+        definition === '1302/1/1' ? devices.get('1') : undefined
+      if (target) row.featureDefinition = target.featureDefinition
+      else if (definition === '1302/2/1') Object.assign(row, { symbolLibraryName: 'SPECIAL', symbolName: 'DCP2' })
+      else continue
+      pending.push({ index, row, target, parsed: dot })
+    } else {
+      const symbol = definition === '1303/1/1' ? 'DC' : definition === '301/1/1' ? 'PLCC' :
+        definition === '1302/2/1' ? 'DCP2' : undefined
+      if (!symbol) continue
+      row.symbolLibraryName = 'SPECIAL'
+      row.symbolName = symbol
+      row.isMainFunction = symbol !== 'DCP2' && index === 0 && !t.forbidMain
+      const parsed = part.eplan_source?.device_boxes?.some(b => b.template_index === index) ?? false
+      pending.push({ index, row, parsed })
+    }
+  }
+  return pending
 }
 
 /** Match the reader's document order AND designation, including duplicate PE.
  * A null target explicitly vetoes keyword guesses for invalid designations. */
-export function templateTargets(part: Part): Map<Feature, TemplateMatch> {
+export function templateTargets(part: Part, indices?: Map<Feature, number>): Map<Feature, TemplateMatch> {
   const matches = new Map<Feature, TemplateMatch>()
   const source = part.eplan_source
   if (!source) return matches
-  const scope = source.variant?.function_templates.length ? source.variant : source.part
   const physical = new Set(part.connection_points?.map(c => c.pin))
   let index = 0
-  for (const attrs of scope.function_templates) {
-    const get = (key: string) => attrs.find(([k]) => k.toLowerCase() === key)?.[1] ?? ''
-    const raw = get('connectiondesignation')
+  for (const [sourceIndex, t] of sourceTemplates(part).entries()) {
+    const { raw, plug: terminal, desc, definition: [category, group, id] } = t
     const designation = raw.trim()
     if (!designation) continue
     const f = part.features[index++]
     if (!f || f.index !== index - 1 || f.feature_type !== 'function-template' || !f.pins?.length) continue
-    const terminal = get('terminalnr').trim()
     const pin = terminal ? terminal + '.' + designation : designation
     if (pin.split(/\s+/).join(' ') !== f.pins.join(' ')) continue
-    const category = get('functiondefcategory').trim()
-    const group = get('functiondefgroup').trim()
-    const id = get('functiondefid').trim()
     const key = group + '/' + id
-    const desc = get('connectiondescription').trim()
     const description = desc.includes('@') ? f.name : desc
     const connection = category === '1302' || category === '300'
-    const match = (target: FeatureTarget | null, approximate = false) =>
-      matches.set(f, { target, approximate, connection, description, definition: category + '/' + key })
+    const match = (target: FeatureTarget | null, approximate = false,
+      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder'>) =>
+      matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
+    const linked = verified(f, sourceIndex, t)
+    if (linked) indices?.set(f, sourceIndex)
+    const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
+    const labels = slots.filter(Boolean).map(s => terminal ? terminal + '.' + s : s)
     if (connection && /^\.+$/.test(designation)) {
-      match(null)
+      // Keep the source plug, but never make the dot an electrical pin.
+      match(null, false, { placeholder: linked && designation === '.' && !!terminal &&
+        !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal) &&
+        ['1302/1/1', '1302/2/1', '300/4/1'].includes(t.definition.join('/')) })
     } else if (category === '1302' && f.properties.kind === 'Generic') {
       const target = devices.get(id)
-      const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
       const first = slots[0]
-      if (!target || !first || (id === '2' && first.toUpperCase() !== 'PE') ||
-          (id === '3' && first.toUpperCase() !== 'N')) { match(null); continue }
+      const dual = linked && group === '2'
+      if (!target || !first || (id === '2' && !(dual ? /^PE(?:\d+|[´′'])?$/i : /^PE$/i).test(first)) ||
+          (id === '3' && !(dual ? /^N(?:\/-)?$/i : /^N$/i).test(first)) ||
+          (id === '4' && !/^SH\d*$/i.test(first))) { match(null); continue }
       if (group === '1' && slots.length === 1 && !/\s/.test(pin)) {
         match(target)
-      } else if (group === '2' && !terminal && (
+      } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first)) {
+        // SPECIAL/DCP2 resolves by library and symbol. Never send the
+        // ambiguous two-connection name for name-only lookup. For PE/N/SH
+        // retain the typed leaf and explicitly flag the arity loss.
+        match(target, id !== '1', { dualSymbol: id === '1', labels, plug: terminal })
+      } else if (group === '2' && !terminal && id !== '4' && (
         (slots.length === 2 && (!slots[1] || slots[1] === first)) ||
         (slots.length === 1 && physical.has(first))
       )) {
-        // The two-ended leaf is ambiguous in ADS. Preserve each supplied
-        // designation and leave the unfilled slot in the source evidence.
+        // Older reader output lacks an exact XML link. Keep the fallback
+        // approximate and leave the unfilled slot in the source evidence.
         match(target, true)
       } else match(null)
+    } else if (category === '300' && linked && key === '99/0' && slots.length === 2 &&
+        slots[0] && slots[0] === slots[1]) {
+      match(doublePlc, true, { labels, plug: terminal })
     } else if (category === '300' && !/[\s¶]/.test(pin)) {
       const target = plcTargets.get(key)
       if (!target) continue
       const power = group === '2' || group === '3'
-      const concordant = id === '5' ? /^\d*L\+?$/i.test(description) : /^\d*M$/i.test(description)
+      const concordant = id === '3' ? /^N$/i.test(description) :
+        id === '6' ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description)
       if (power && (id === '4' || !concordant)) {
         // FE does not establish PE. Do not infer power polarity from an id alone.
-        match(group === '2' ? plcTargets.get('2/4')! : regular, true)
-      } else match(target, group === '99' || group === '4')
+        match(plcTargets.get(group + '/4')!, true)
+      } else if (group === '4') {
+        match(target, !(linked && terminal && physical.has(pin)), { plug: terminal })
+      } else match(target, group === '99')
     } else if (key === '1/6' && (category === '201' || category === '202')) {
       // IEC special contacts x7/x8 and x5/x6. The delay mode is unknown.
       const [a, b] = f.pins

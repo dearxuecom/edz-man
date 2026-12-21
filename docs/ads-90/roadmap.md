@@ -13,11 +13,17 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 6 findings
+
+[Phase 6](phase6.md) accounts for all 141 previously missing functions and 125 missing slots in the saved files. Review 66 approximate mappings. Prioritize F19 and F05, which contain 27 of the 66. Keep the other four files below 90% visible in the [per-file results](phase6-files.csv). An exact subtype requires a confirmed source definition and a corresponding ADS target. Check whether the importer preserves the 53 unnumbered plugs as proposed in [ADS evolution](ads-evolution.md).
+
 ## Phase 5 findings
 
 The [Phase 5 comparison](phase5.md) accounts for all 217 schematic and two panel variants missing in [Phase 4](phase4.md). Review the 75 drawings without symbols, especially the 31 overviews with a measured frame and no decoded terminals. Test the [separate ADS proposals](ads-evolution.md) for view links and geometric anchors. Check scale, captions and orientation on import.
 
-Next, review 132 approximate and 141 unmatched functions, then recheck 125 terminal slots. Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
+## Remaining source data
+
+Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
 
 ## Run a local conversion
 

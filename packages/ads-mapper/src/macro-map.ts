@@ -470,7 +470,8 @@ export function planMacro(
 
   // A synthetic macro would replace the entire feature list on import.
   // Keep the exact designations until we can place device points faithfully.
-  if (featureRows.some(row => isDevicePoint(row.featureDefinition))) {
+  if (featureRows.some(row => isDevicePoint(row.featureDefinition) ||
+      (row.symbolLibraryName === 'SPECIAL' && row.symbolName === 'DCP2'))) {
     return {
       eligible: false,
       rows: [],

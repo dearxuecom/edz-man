@@ -78,7 +78,7 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { templateTargets } from './device-points.js'
+import { templateTargets, unnumberedTemplates } from './device-points.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
@@ -173,6 +173,8 @@ const DEFAULT_ROOT = 'EDZ 导入'
 interface BuiltRefs {
   symbolCount?: number
   approximateRowIds?: number[]
+  templateRows?: EdzImportExtension['templateRows']
+  additionalTemplates?: number
   ema?: ReturnType<typeof emaConnections>
   emaDescriptionCount?: number
   pictureRefKey?: string
@@ -526,10 +528,13 @@ export class AdsMapper {
 
     // ---- 2D 宏（Phase 2b，默认关闭）----
     //
-    // 必须放在 buildFeatures 之后才能拿到功能行；这里先算一遍功能行
-    // （buildMaterial 会再算一次，两者都是纯函数，结果一致）。
-    out.approximateRowIds = []
-    const featureRows = this.buildFeatures(part, out.approximateRowIds)
+    // Share the verified XML indices with the row builder, including contact
+    // templates whose leaf is selected by the normal feature inference.
+    const indices = new Map<Feature, number>()
+    const points = templateTargets(part, indices)
+    const pending = this.standalone ? [] : unnumberedTemplates(part, points)
+    const featureRows = pending.length && !part.features.some(f => f.feature_type === 'function-template')
+      ? [] : this.buildFeatures(part, out, points, indices)
     out.emaDescriptionCount = applyEmaDescriptions(part, featureRows)
     const override = applyNameOverride(part, featureRows, this.standalone ? 'off' : this.opts.nameOverride)
     const rows = override.rows
@@ -541,6 +546,11 @@ export class AdsMapper {
       pinPolicy: this.opts.macroPinPolicy,
       poleCount: this.partPoleCount(part),
     })
+    if (plan.eligible && pending.length) {
+      plan.eligible = false
+      plan.rows = []
+      plan.blockers.push({ code: 'MACRO_SOURCE_POINTS', message: '保留无编号的功能模板，避免绑定宏覆盖材料行' })
+    }
     out.macroPlan = plan
 
     const dual = this.opts.emitMacros && plan.blockers.some(b =>
@@ -619,6 +629,21 @@ export class AdsMapper {
     }
 
     out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups)
+    // Match electrical geometry against numbered rows first. Inserting
+    // anonymous functions earlier would shift row ids or create false pins.
+    out.additionalTemplates = pending.filter(p => !p.parsed).length
+    const nativePlc = out.ema.some(v => v.plcFrames?.some(f => f.native))
+    const drawn = new Set<string>()
+    if (out.deviceBox?.views) drawn.add('DC')
+    if (nativePlc) drawn.add('PLCC')
+    for (const { row, index, target } of pending) {
+      if (row.symbolName && drawn.delete(row.symbolName)) continue
+      if (target) this.registerFeature(target)
+      if (row.isMainFunction && rows.some(r => r.isMainFunction)) row.isMainFunction = false
+      row.id = rows.length + 1
+      rows.push(row)
+      ;(out.templateRows ??= []).push({ templateIndex: index, rowId: row.id })
+    }
     return out
   }
 
@@ -896,6 +921,7 @@ export class AdsMapper {
         ],
       })
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
+      if (refs.templateRows?.length) ext.templateRows = refs.templateRows
       if (refs.ema?.length) ext.emaConnections = refs.ema
       if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
       if (this.standalone) {
@@ -1179,10 +1205,10 @@ export class AdsMapper {
         ...(part.eplan_source && {
           sourceTemplateCount: part.eplan_source.variant?.function_templates.length ||
             part.eplan_source.part.function_templates.length,
-          mappedTemplateCount: part.features.some(f => f.feature_type === 'function-template')
-            ? featureRows.filter(row => !!row.featureDefinition).length : 0,
+          mappedTemplateCount: (refs.templateRows?.length || part.features.some(f => f.feature_type === 'function-template'))
+            ? featureRows.filter(row => row.featureDefinition || (row.symbolName && row.symbolLibraryName)).length : 0,
           parsedTemplateCount: part.features.filter(f => f.feature_type === 'function-template' || f.feature_type === 'terminal').length
-            + (source?.device_boxes?.length ?? 0),
+            + (source?.device_boxes?.length ?? 0) + (refs.additionalTemplates ?? 0),
           deviceBoxTemplateCount: source?.device_boxes?.length ?? 0,
           nativeDeviceBoxCount: refs.deviceBox?.primary ? 1 : 0,
           nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
@@ -1247,7 +1273,8 @@ export class AdsMapper {
    *
    * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
    */
-  private buildFeatures(part: Part, approximateRowIds?: number[]): AdsMaterialFeatureItem[] {
+  private buildFeatures(part: Part, refs: BuiltRefs = {}, points = templateTargets(part),
+    indices?: Map<Feature, number>): AdsMaterialFeatureItem[] {
     if (this.standalone) return []
     const templates = part.features.filter((f) => f.feature_type === 'function-template')
     const rows: AdsMaterialFeatureItem[] = []
@@ -1272,11 +1299,12 @@ export class AdsMapper {
       return rows
     }
 
-    const points = templateTargets(part)
     templates.forEach((f, i) => {
-      const pins = (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap(pin => pin.split('¶')).filter(Boolean)
-      const kind = f.properties?.kind || undefined
       const point = points.get(f)
+      if (point?.placeholder) return
+      const pins = point?.labels ??
+        (f.pins?.length ? f.pins : this.pinsFromProperties(f)).flatMap(pin => pin.split('¶')).filter(Boolean)
+      const kind = f.properties?.kind || undefined
       const inferred = point ? { ...point, via: 'eplan' } : inferFeature({
         text: `${text} ${f.name}`,
         poleCount: poleCountFromPins(pins),
@@ -1295,11 +1323,11 @@ export class AdsMapper {
         }
       }
       const target = inferred.target
-      if (target) {
+      if (target && !point?.dualSymbol) {
         this.featureTargets.set(target.featureDefinition, target)
         this.registerFeature(target)
         if (inferred.approximate) {
-          approximateRowIds?.push(rows.length + 1)
+          ;(refs.approximateRowIds ??= []).push(rows.length + 1)
           this.push(
             'warning',
             'FEATURE_APPROX',
@@ -1316,7 +1344,11 @@ export class AdsMapper {
         // A pinless box template may have been omitted. Its first pin is not the box.
         isMainFunction: !point?.connection && (f.is_main === true || (i === 0 && !templates.some((x) => x.is_main))),
       }
-      if (target) {
+      if (point?.plug) row.plugLocationAuto = point.plug
+      if (point?.dualSymbol) {
+        row.symbolLibraryName = 'SPECIAL'
+        row.symbolName = 'DCP2'
+      } else if (target) {
         row.featureDefinition = target.featureDefinition
         // 只有「库名 + 符号名」同时存在才写（ZHe：只有其中一个会被跳过）
         if (target.symbolName && target.symbolLibraryName) {
@@ -1329,6 +1361,10 @@ export class AdsMapper {
         if (FEATURE_PASSTHROUGH.has(k) && v != null && v !== '') {
           ;(row as Record<string, unknown>)[k] = String(v)
         }
+      }
+      const templateIndex = indices?.get(f)
+      if (templateIndex != null) {
+        ;(refs.templateRows ??= []).push({ templateIndex, rowId: rows.length + 1 })
       }
       rows.push(row)
     })

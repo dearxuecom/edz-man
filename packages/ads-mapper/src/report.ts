@@ -125,6 +125,8 @@ export interface EdzImportExtension {
   windowMacroRefKey?: string
   emaConnections?: ReturnType<typeof emaConnections>
   approximateRowIds?: number[]
+  /** Zero-based source indices and material-local ADS feature ids. */
+  templateRows?: { templateIndex: number; rowId: number }[]
   version: number
   /** 产出该包的工具标识 */
   producer: string

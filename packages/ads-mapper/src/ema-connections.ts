@@ -104,8 +104,9 @@ function routeRowLookup(part: Part, rows: AdsMaterialFeatureItem[]) {
       unique(objects, label, f.object)
       const index = slots.filter(Boolean).join(' ')
       const row = byLabel.get(index)
+      const dual = group === '2' && id === '1' && row?.symbolLibraryName === 'SPECIAL' && row.symbolName === 'DCP2'
       if (targets.get(index) === f.definition.join('/') && row?.id != null &&
-          row.featureDefinition === devicePointName([category, '1', id])) matches.set(f.object, row.id)
+          (dual || row.featureDefinition === devicePointName([category, '1', id]))) matches.set(f.object, row.id)
     }
     const result = new Map<number, number>()
     const indices = all ? graph.ports.keys() : graph.routes!.flatMap(r => [r.from, r.to])

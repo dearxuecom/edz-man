@@ -209,11 +209,12 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 
 ### 连接点、信号与独立窗口宏
 
-`packages/ads-mapper/src/device-points.ts` 按 OpenECraft 的顺序跳过无代号模板，核对索引、代号及端子前缀，再按 XML 中的 `functiondefcategory/functiondefgroup/functiondefid` 匹配。未命中的常规模板仍按原有规则推断。明确的点号占位、设备连接点代号冲突不会用部件名称猜测。
+`packages/ads-mapper/src/device-points.ts` 按 OpenECraft 的顺序核对带号模板的索引、位置、代号及端子前缀，再按 XML 中的 `functiondefcategory/functiondefgroup/functiondefid` 匹配。未命中的常规模板仍按原有规则推断。明确的点号占位、设备连接点代号冲突不会用部件名称猜测。
 
 - `1302/1/1` 对应「设备连接点，常规」。`1302/1/2` 和 `1302/1/3` 分别核对 PE 和 N。同名 PE 不合并。
-- `1302/2` 双端子要求同名双槽、空尾槽或物理端子佐证。保留实际给出的代号，按唯一名称的常规、PE 或 N 功能近似写入。不同代号的两端不自动合并。
-- `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M 同时核对说明，FE 不推断为 PE。总线、未细分 PLC 功能和特殊触点的近似行会报告 `FEATURE_APPROX`，并记录在 `edzImport.approximateRowIds`。特殊触点仅保留常开或常闭语义，不猜延时方式。
+- `1302/2/1` 在模板索引、唯一位置及三元组一致时，单个代号、同名双槽或空尾槽按 `SPECIAL/DCP2` 输出，两个已给代号各带插头前缀。不同代号的两端不自动合并。缺少索引证据时保留原近似路径。双端 PE、N、SH 按对应单端类型近似写入。
+- `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M/N 同时核对说明，FE 不推断为 PE。有编号的 `300/4/1` 要求索引、插头及物理端子佐证，否则标近似。未细分 PLC 功能和特殊触点仍报告 `FEATURE_APPROX`，并记录在 `edzImport.approximateRowIds`。特殊触点仅保留常开或常闭语义，不猜延时方式。
+- [第六阶段](ads-90/phase6.md) 按有效变体模板另查未编号功能。插头独立写入 `plugLocationAuto`，`linkPointIndex` 为空，点号不当成编号。仅在没有对应原生主盒子时追加 `SPECIAL/DC` 或 `SPECIAL/PLCC` 功能行。无号行在窗口匹配后追加。扩展 `edzImport.templateRows` 记录有效模板下标（从 0 开始）和材料内行号（从 1 开始），导入器对材料行插头的限制见下文。
 - `crates/edz-worker/src/ema.rs` 针对同一部件的唯一同名 EMA 和视图类型与变体编号读取多线、单线和总览中的 O17 对象。元数据档、单文件超限或变体重复时跳过。每包附加的 O17 记录、库引用和拓扑元数据共用 16 MiB 预算。
 - `ema-connections.ts` 仅在 A 变体端子及功能定义逐项匹配、代号唯一且其他变体说明无冲突时，使用 A186 补空的 `linkPointDesc`。材料原始说明优先。默认将对象、端点、断点、传递状态和未解析引用写入 `edzImport.emaConnections`。电位桥的两个索引从 0 起算，指向所属符号自己的 `pins` 数组。电位关系、虚线和断点不生成物理导线。
 - 开启 `--macros` 时，`ema-window.ts` 检查同一 EMA 内单盒子、单端设备连接点、端子位置和方向。SPECIAL/17 还需检查成对的圆环与短线，A 变体必须覆盖所有功能行。纯 SPECIAL/391 需核对源对象、槽位和上下 4 mm 的偏移，A 变体必须覆盖全部设备连接点，其他继电器触点保留在材料中。后续变体允许为子集。用原始轮廓、文字和 SPECIAL/DCP 的 A 或 C 变体生成独立 `WINDOW_MACRO`，保留 3003 和 3004，不覆盖系统 pins。任一视图校验失败时整组放弃。EMA 多线局部坐标已由 OpenECraft 转为 y 向下。

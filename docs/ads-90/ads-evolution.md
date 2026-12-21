@@ -1,12 +1,24 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 6 proposals for material functions
+
+The [Phase 6 comparison](phase6.md) exposes three issues in the file and importer contract. They can be tested independently of the drawing proposals below. The current writer continues to use ADS 1.0.
+
+| Priority | Evidence | Proposed change and acceptance check |
+|---|---|---|
+| 1. Preserve plugs on material rows | 53 slots have a plug without a terminal number. The existing [import notes](../development.md) describe an importer path that reads attribute 3316 from a graph and ignores the row’s `plugLocationAuto`. | Read the row value for a material-supplied feature even with a null `linkPointIndex`. Keep the graph value on the occurrence if it differs and report the conflict. Import and re-export all 53, including the 13 source dots, with extensions disabled. Expect the original plug, a null number and no invented pin. |
+| 2. Preserve slot order and role independently | Flat strings can contain spaces, repeated names or an empty end. Fifteen two-ended PE, N or SH points currently retain their role in a single-ended leaf. Fourteen FE points retain their label on a power function with unspecified subtype. | Allow an ordered slot list on a feature with an explicit ordinal, optional plug, nullable designation and description. Store the electrical role separately from the slot count. Validate the slot count against the symbol where available. Test two `X6.STO+` labels, one blank end, `0V (1)` and separate FE and PE values through re-export. Preserve an unknown role. |
+| 3. Distinguish box definitions from placements | 30 templates map to material rows for boxes without a matching native main box. A further 55 map through a main box already in a drawing. | Use the proposed stable feature key for both the box and its drawing occurrences. Changing or removing a view must preserve a pinless box definition. After row reordering and re-export expect 85 distinct box definitions, including the 30 with no matching native main placement. |
+
+The converter’s optional `edzImport.templateRows` holds source indices and package-local row IDs for comparison. These IDs only identify a row within one material and one export. The proposed key must survive a fresh import. The other 37 approximations need better source evidence for PLC subtypes or contact behavior. A new ADS field alone cannot establish those meanings.
 
 ## What the evidence supports
 
@@ -81,7 +93,7 @@ Move, resize, save and reopen the 31 measured frames. Compare bounds, captions a
 
 | Stage | Converter | ADS importer | Exit test |
 |---|---|---|---|
-| Current 1.0 | Use independent windows and the optional extension. Keep feature rows. | Existing behavior. | The Phase 5 archive checks pass. |
+| Current 1.0 | Use independent windows and the optional extension. Keep feature rows. | Existing behavior. | The Phase 5 view checks and Phase 6 row and slot checks pass. |
 | Reader trial | Supply paired fixtures in the existing and proposed representations. | Accept both, validate keys, preserve unknown optional metadata and expose unsupported values. | Reopen and export again. Compare types, feature values, identities, variant selection and visible placement. Record importer version and any losses. |
 | Opt-in writer | Write new semantics only for a declared compatible target. Continue 1.0 export for older targets. | Reject unsupported required semantics before altering a material. | Old files still import identically. Downgrading produces the 1.0 safe path and lists lost capabilities. |
 

@@ -209,38 +209,77 @@ def resources(article, material, other, index, photos, views, detail):
 
 def functions(templates, other, boxes, detail):
     counts = detail["counts"]
-    rows = defaultdict(list)
+    matches = detail["function_matches"] = []
+    by_pin, by_id = defaultdict(list), {}
     for row in other.get("features", []):
-        rows[row.get("linkPointIndex")].append(row)
-    approx = other.get("edzImport", {}).get("approximateRowIds", [])
-    for template in templates:
+        by_pin[row.get("linkPointIndex")].append(row)
+        if row["id"] in by_id:
+            raise ValueError("Duplicate feature row ID")
+        by_id[row["id"]] = row
+    ext = other.get("edzImport", {})
+    approx = set(ext.get("approximateRowIds", []))
+    # Use the index only as a locator. Verify the actual native fields below.
+    indexed = "templateRows" in ext
+    references, used = {}, set()
+    for link in ext.get("templateRows", []):
+        i, rid = link["templateIndex"], link["rowId"]
+        if i in references or rid in used or i not in range(len(templates)) or rid not in by_id:
+            raise ValueError("Invalid or reused template/row reference")
+        references[i] = by_id[rid]
+        used.add(rid)
+    for i, template in enumerate(templates):
         props = {k.lower(): v.strip() for k, v in template.attrib.items()}
         definition = "/".join(props.get("functiondef" + k, "?") for k in ("category", "group", "id"))
         counts["templates"] += 1
-        labels = [s.strip() for s in re.split(r"[\n¶]", props.get("connectiondesignation", "")) if s.strip()]
+        raw = props.get("connectiondesignation", "")
+        labels = [s.strip() for s in re.split(r"[\n¶]", raw) if s.strip()]
         plug = props.get("terminalnr", "")
         if plug:
             labels = [plug + "." + s for s in labels] or [plug]
         pin = " ".join(labels)
-        status = "unmatched"
-        if pin:
-            counts["slots"] += len(labels)
-            if rows[pin]:
-                row = rows[pin].pop(0)
+        counts["slots"] += len(labels)
+        row = references.get(i, {})
+        if not indexed and pin and by_pin[pin]:  # Phase 4/5 files
+            row = by_pin[pin].pop(0)
+        status, kind, slots = "unmatched", None, 0
+        box = {"1303/1/1": "DC", "301/1/1": "PLCC"}.get(definition)
+        symbol = row.get("symbolName") if row.get("symbolLibraryName") == "SPECIAL" else None
+        dual = definition == "1302/2/1" and symbol == "DCP2"
+        leaf = row.get("featureDefinition")
+        desc = props.get("connectiondescription")
+        desc_ok = not desc or desc == (row.get("linkPointDesc") or "").strip()
+        if plug and raw in ("", "."):
+            expected = {"300/4/1": "网络电缆连接点/总线电缆连接点, 常规", "1302/1/1": "设备连接点，常规"}
+            if (row.get("plugLocationAuto") == plug and row.get("linkPointIndex") is None
+                    and (dual or (leaf and expected.get(definition) == leaf))):
+                kind = "plug"
+                if desc_ok:
+                    slots = 1
+                    counts["slots_plug"] += 1
+                    counts["slots_dot"] += int(raw == ".")
+        elif pin:
+            if row.get("linkPointIndex") == pin:
                 counts["slots_label"] += len(labels)
-                desc = props.get("connectiondescription")
-                if not desc or desc == (row.get("linkPointDesc") or "").strip():
-                    counts["slots_desc"] += len(labels)
-                if row.get("featureDefinition"):
-                    status = "approx" if row["id"] in approx else "candidate"
-        else:
-            # One pinless source function can appear in several drawings.
-            symbol = {"1303/1/1": "DC", "301/1/1": "PLCC"}.get(definition)
-            if symbol in boxes:
-                boxes.remove(symbol)
-                status = "box"
+                if desc_ok:
+                    slots = len(labels)
+                    counts["slots_desc"] += slots
+                if leaf or dual:
+                    kind = "numbered"
+        elif not row and box in boxes:
+            boxes.remove(box)  # repeated views of one main function count once
+            status = kind = "box"
+        elif row and not row.get("linkPointIndex") and not row.get("plugLocationAuto"):
+            if (box and symbol == box) or dual:
+                kind = "box_row" if box else "anonymous"
+                counts[kind] += 1
+        if row and kind:
+            status = "approx" if row["id"] in approx else "candidate"
+        counts["slots_native"] += slots
         counts[status] += 1
         detail["definitions"][definition][status] += 1
+        matches.append(dict(index=i, position=props.get("pos"), definition=definition, status=status,
+                            kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
+                            target=leaf or symbol, slots=len(labels), matched=slots))
 
 
 def compare(path, output):
