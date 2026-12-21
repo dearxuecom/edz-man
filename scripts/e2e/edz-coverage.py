@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 from collections import Counter, defaultdict
 from io import BytesIO
 from pathlib import Path
@@ -304,6 +305,20 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
     return o
 
 
+def expected_detail(template, i, code, row, proof):
+    result = dict(templateIndex=i, rowId=row["id"], code=code,
+                  multiline=dict(variantId=proof["variant"], object=proof["object"]))
+    if code == "700/99/1":
+        return dict(result, kind="voltageSource", connectionCount="variable", designations=[])
+    if code in DESCRIBED:
+        roles = {"1302/2/2": "PE", "1302/2/3": "N", "1302/2/4": "SH"}
+        # Keep the distinction between one line, an explicit empty end and two equal lines.
+        raw = next(v for k, v in template.attrib.items() if k.lower() == "connectiondesignation")
+        slots = [s.strip() or None for s in re.split(r"\r?\n|¶", raw)]
+        return dict(result, kind="devicePoint", role=roles[code], connectionCount=2, designations=slots)
+    return dict(result, kind="plcPower", declaredRole="PE", signal="FE", reviewRequired=True)
+
+
 def functions(templates, other, boxes, detail, objects):
     counts = detail["counts"]
     matches = detail["function_matches"] = []
@@ -316,6 +331,7 @@ def functions(templates, other, boxes, detail, objects):
     ext = other.get("edzImport", {})
     approx = set(ext.get("approximateRowIds", []))
     quality_rows = {"describedRowIds": [], "signalConflictRowIds": []}
+    details = Counter(json.dumps(d, sort_keys=True) for d in ext.get("functionDetails", []))
     # Use the index only as a locator. Verify the actual native fields below.
     indexed = "templateRows" in ext
     references, used = {}, set()
@@ -389,6 +405,16 @@ def functions(templates, other, boxes, detail, objects):
                     counts["quality_mismatch"] += 1
             elif status != "approx":
                 status = "unmatched"
+        if status in ("described", "signal_conflict"):
+            expected = expected_detail(template, i, definition, row, proof)
+            counts["detail_expected"] += 1
+            # JSON comparison also distinguishes true from 1 and false from 0.
+            key = json.dumps(expected, sort_keys=True)
+            if details[key]:
+                details[key] -= 1
+                counts["detail_match"] += 1
+            if status == "signal_conflict" and row.get("featureDesc") != "源定义 PE，信号 FE，请核对接地用途":
+                counts["missing_review_warning"] += 1
         counts["slots_native"] += slots
         counts[status] += 1
         detail["definitions"][definition][status] += 1
@@ -396,10 +422,13 @@ def functions(templates, other, boxes, detail, objects):
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
                             target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
                             evidence=proof, slots=len(labels), matched=slots))
+    counts["unexpected_details"] += sum(details.values())
     for key, ids in quality_rows.items():
         if sorted(ext.get(key, [])) != sorted(ids):
             counts["quality_mismatch"] += 1
-    if approx - used or len(approx) != len(ext.get("approximateRowIds", [])):
+    # Older inputs may have usable approximate rows but no template index
+    # (e.g. F02). Still require a real, non-repeated material row ID.
+    if approx - (used if indexed else by_id.keys()) or len(approx) != len(ext.get("approximateRowIds", [])):
         counts["quality_mismatch"] += 1
 
 
@@ -556,6 +585,8 @@ def relationships(part, variant, material, other, src, detail, targets):
                     qualified &= (material.get("componentGroup") is True and ref.get("partNumber") == number
                                   and ref.get("variant") == (target_variant or None))
                     counts["components"] += 1
+                    counts["quantity_conflicts"] += int(len(amounts) > 1)
+                    counts["quantity_absent"] += int(not amounts)
                     counts["component_qualified"] += qualified
                     quantities_match = qualified and ref.get("quantity") == quantity
                     if quantity is not None:
@@ -601,6 +632,10 @@ def compare(path, output):
     for part, units in parts:
         number = part.attrib["P_ARTICLE_PARTNR"]
         variants = part.findall("variant")
+        ids = [v.get("P_ARTICLE_VARIANT", "").strip() for v in variants]
+        if len(ids) > 1 and all(ids) and len(set(ids)) == len(ids):
+            total["multi_variant_parts"] += 1
+            total["sibling_variants"] += len(ids)
         for i, variant in enumerate(variants or [None]):
             key = variant.get("P_ARTICLE_VARIANT") if variant is not None else None
             options = materials[number, key]
@@ -647,10 +682,17 @@ if __name__ == "__main__":
                         help="Fail on lost properties, translations, relationship qualifiers or quantities")
     parser.add_argument("--check-functions", action="store_true",
                         help="Require complete template and terminal matches, including Phase 9 evidence and flags")
+    parser.add_argument("--check-details", action="store_true",
+                        help="Check Phase 10 function roles, raw designations, source objects and risk notices")
+    parser.add_argument("--require-variants", action="store_true",
+                        help="Require sibling part variants in the input set and check the catalog")
+    parser.add_argument("--require-quantities", action="store_true",
+                        help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
     parser.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
     failed = False
+    verified = Counter()
     for path in args.files:
         record = {"file": path.name}
         try:
@@ -659,14 +701,26 @@ if __name__ == "__main__":
             c = record["counts"]
             if c["paired"] != c["expected"] or c["paired"] != c["materials"]:
                 raise ValueError("Missing, extra or ambiguous material/variant")
-            if args.check_catalog:
+            if args.check_catalog or args.require_variants or args.require_quantities:
                 check_catalog(c)
+            if args.check_details and (c["detail_match"] != c["detail_expected"] or c["unexpected_details"]
+                                       or c["missing_review_warning"] or c["quality_mismatch"]):
+                raise ValueError(f"Function details: {c['detail_match']}/{c['detail_expected']} matched, "
+                                 f"{c['unexpected_details']} extra, {c['missing_review_warning']} warnings missing, "
+                                 f"{c['quality_mismatch']} flags incorrect")
             if args.check_functions and (c["unmatched"] or c["approx"] or c["quality_mismatch"]
                                          or c["slots"] != c["slots_native"]):
                 raise ValueError(f"Function mismatch: {c['unmatched']} missing, {c['approx']} approximate, "
                                  f"{c['quality_mismatch']} flags, {c['slots_native']}/{c['slots']} slots")
+            verified.update(c)
         except Exception as exc:
             record["failure"] = str(exc)
             failed = True
         print(json.dumps(record), flush=True)
+    if args.require_variants and not verified["multi_variant_parts"]:
+        print("No verified part with distinct sibling variants in this set", file=sys.stderr)
+        failed = True
+    if args.require_quantities and not verified["quantity_match"]:
+        print("No verified component quantity in this set", file=sys.stderr)
+        failed = True
     raise SystemExit(int(failed))

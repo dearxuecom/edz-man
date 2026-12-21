@@ -175,6 +175,7 @@ interface BuiltRefs {
   symbolCount?: number
   approximateRowIds?: number[]
   describedRowIds?: number[]
+  functionDetails?: EdzImportExtension['functionDetails']
   signalConflictRowIds?: number[]
   templateRows?: EdzImportExtension['templateRows']
   additionalTemplates?: number
@@ -719,16 +720,21 @@ export class AdsMapper {
     const drawn = new Set<string>()
     if (out.deviceBox?.views) drawn.add('DC')
     if (nativePlc) drawn.add('PLCC')
-    for (const { row, index, target } of pending) {
-      if (!row.featureDesc && row.symbolName && drawn.delete(row.symbolName)) continue
+    for (const { row, index, target, detail } of pending) {
+      if (detail && row.isMainFunction && rows.some(r => r.isMainFunction)) continue
+      if (!detail && row.symbolName && drawn.delete(row.symbolName)) continue
       if (target) this.registerFeature(target)
       if (row.isMainFunction && rows.some(r => r.isMainFunction)) row.isMainFunction = false
       row.id = rows.length + 1
       rows.push(row)
-      ;(out.templateRows ??= []).push({ templateIndex: index, rowId: row.id })
+      const link = { templateIndex: index, rowId: row.id }
+      ;(out.templateRows ??= []).push(link)
+      if (detail) (out.functionDetails ??= []).push({ ...link, ...detail })
     }
-    const described = rows.flatMap(r => r.featureDesc && r.symbolName && !r.featureDefinition && r.id ? [r.id] : [])
-    if (described.length) out.describedRowIds = described
+    for (const detail of out.functionDetails ?? []) {
+      if (detail.kind === 'plcPower') (out.signalConflictRowIds ??= []).push(detail.rowId)
+      else (out.describedRowIds ??= []).push(detail.rowId)
+    }
     return out
   }
 
@@ -1030,6 +1036,7 @@ export class AdsMapper {
         ],
       })
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
+      if (refs.functionDetails?.length) ext.functionDetails = refs.functionDetails
       if (refs.describedRowIds?.length) ext.describedRowIds = refs.describedRowIds
       if (refs.signalConflictRowIds?.length) ext.signalConflictRowIds = refs.signalConflictRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows
@@ -1485,7 +1492,6 @@ export class AdsMapper {
       }
       if (point?.plug) row.plugLocationAuto = point.plug
       if (point?.featureDesc) row.featureDesc = point.featureDesc
-      if (point?.signalConflict) (refs.signalConflictRowIds ??= []).push(rows.length + 1)
       if (point?.dualSymbol) {
         row.symbolLibraryName = 'SPECIAL'
         row.symbolName = 'DCP2'
@@ -1505,7 +1511,9 @@ export class AdsMapper {
       }
       const templateIndex = indices?.get(f)
       if (templateIndex != null) {
-        ;(refs.templateRows ??= []).push({ templateIndex, rowId: rows.length + 1 })
+        const link = { templateIndex, rowId: rows.length + 1 }
+        ;(refs.templateRows ??= []).push(link)
+        if (point?.detail) (refs.functionDetails ??= []).push({ ...link, ...point.detail })
       }
       rows.push(row)
     })

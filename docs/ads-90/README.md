@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Phase 10 · Function roles and manufacturer evidence](phase10.md)** · [19 function details](phase10-functions.csv) · [14 earth checks](phase10-earth.csv) · [Per-file results](phase10-files.csv). The optional extension now carries structured roles and connection counts. One Siemens table confirms the FE label. Ten diagrams show GND and three cases lack a pin table. The 23 original exports still lack sibling variants and assembly quantities.
+
 **[Phase 9 · Function template review](phase9.md)** · [70 rows](phase9-rows.csv) · [Per-file results](phase9-files.csv). All 2,054 original templates have a corresponding row or box. Of the 70 reviewed, 37 use matching definitions, 19 use a native symbol and a description, and 14 retain a conflict between the PE definition and FE signal. The [ADS proposals](ads-evolution.md) address these distinctions.
 
 **[Phase 8 · Part variants, quantities and multilingual text](phase8.md)** · [Per-file results](phase8-files.csv) · [OpenECraft model](openecraft.md). The 23 original exports contain 98 matched materials, 24 nested properties and 803 language entries. The assembly and sibling variant results come from separate controls. Independent manufacturer validation remains open.

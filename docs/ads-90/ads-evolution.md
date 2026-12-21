@@ -1,12 +1,27 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 10 · Four missing definitions in ADS 1.0
+
+The checked system catalog has no unique leaf for these combinations. The converter writes `edzImport.functionDetails` as optional evidence and keeps the existing library symbol and description usable by current readers. Adding new names to `resources.features` cannot create a system definition.
+
+| Proposed definition | EDZ source | Required behavior | Acceptance case |
+|---|---|---|---|
+| Two-ended PE device connection | `1302/2/2` | Two physical slots, ordered supplied designations | Ten rows. Round-trip F04's explicit blank, F15's omitted second designation and F01's repeated label distinctly. |
+| Two-ended N device connection | `1302/2/3` | Keep the neutral role independently of the label | Three rows, including the literal `N/-`. |
+| Two-ended SH device connection | `1302/2/4` | Keep the shield role on both slots | Two rows in F18. Retain both occurrences of SH1 and SH2. |
+| Variable voltage source | `700/99/1` | Allow a main function with no supplied pin or fixed pole count | Four searchable main rows in F69–F72. Retain the part identity without a drawing. |
+
+For a future reader, resolve the definition by a published stable key and confirm that the installed catalog supports the role and slot count. Keep the original symbol and description when there is no match. Require a separate field for unresolved signal conflicts. A PLC declaration of PE with a signal of FE must survive a round trip even when the reviewer can confirm the FE label. Do not infer a safety classification from GND. The [evidence matrix](phase10-earth.csv) sets the acceptance cases.
+
+Acceptance requires an importer round trip with extensions disabled for the native definitions and enabled for source provenance. The current file tests verify preservation only. No private system IDs or unofficial feature names are exported.
 
 ## Phase 9 proposals for function roles
 

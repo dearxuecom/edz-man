@@ -1,3 +1,4 @@
+import type { EdzFunctionMeaning } from './report.js'
 import type { FeatureTarget } from './feature-map.js'
 import type { Feature, Part } from './types/intermediate.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
@@ -84,7 +85,7 @@ interface TemplateMatch {
   description: string
   dualSymbol?: boolean
   featureDesc?: string
-  signalConflict?: boolean
+  detail?: EdzFunctionMeaning
   labels?: string[]
   plug?: string
   placeholder?: boolean
@@ -124,31 +125,38 @@ function verified(f: Feature, index: number, t: ReturnType<typeof fields>) {
 // Check the owner's multiline O17 objects independently of drawing export.
 // Variable PLC points use the primary view. A power pin can occur only in
 // another representation. Reject ambiguous objects before comparing codes.
-function corroborated(part: Part, t: ReturnType<typeof fields>, master: string) {
+function evidence(part: Part, t: ReturnType<typeof fields>, master: string) {
   const slots = t.raw.split(/\r?\n|¶/).map(s => s.trim())
   const [category, group] = t.definition
   const objects = (part.variants ?? [])
     .filter(v => v.function_type === 1 && (category !== '300' || group !== '99' || v.variant_id === 0))
-    .flatMap(v => v.ema_functions ?? [])
-    .filter(o => o.special && o.master === master && o.plug === t.plug &&
-      o.designation.split(';', 1)[0].trim() === slots[0])
-  if (objects.length !== 1) return false
-  const [o] = objects
-  if (o.definition.join('/') !== t.definition.join('/')) return false
-  if (master === '0') return !o.designation && !!part.source_number && o.part_reference === part.source_number
+    .flatMap(v => (v.ema_functions ?? [])
+      .filter(o => o.special && o.master === master && o.plug === t.plug &&
+        o.designation.split(';', 1)[0].trim() === slots[0])
+      .map(o => ({ o, variantId: v.variant_id })))
+  if (objects.length !== 1) return
+  const [{ o, variantId }] = objects
+  if (!o.object || o.definition.join('/') !== t.definition.join('/')) return
+  const match = { variantId, object: o.object }
+  if (master === '0') {
+    if (!o.designation && part.source_number && o.part_reference === part.source_number) return match
+    return
+  }
   const labels = o.designation.split(';').map(s => s.trim())
   if (master === '22') {
-    // A single XML designation can name both ends. An explicit blank
-    // second slot must stay blank. Never copy an extra pin into the row.
-    return labels.length === 2 && labels[1] === (slots[1] ?? slots[0])
+    // An omitted designation can refer to a shared label. Keep the original
+    // multiplicity even when the drawing labels both physical ends.
+    if (labels.length === 2 && labels[1] === (slots[1] ?? slots[0])) return match
+  } else if (slots.join(';') === labels.join(';') && t.desc.replace(/\r?\n|¶/g, ';') === o.description) {
+    return match
   }
-  return slots.join(';') === labels.join(';') && t.desc.replace(/\r?\n|¶/g, ';') === o.description
 }
 
 type Unnumbered = {
   index: number
   row: AdsMaterialFeatureItem
   target?: FeatureTarget
+  detail?: EdzFunctionMeaning
   // Already present in the reader's normalized feature or box counts.
   parsed: boolean
 }
@@ -178,10 +186,13 @@ export function unnumberedTemplates(part: Part, points: ReturnType<typeof templa
       pending.push({ index, row, target, parsed: dot })
     } else if (definition === '700/99/1') {
       if (index !== 0 || t.forbidMain || part.eplan_source?.device_boxes?.length ||
-          source.some((s, i) => i > 0 && s.definition.join('/') === definition) ||
-          !corroborated(part, t, '0')) continue
-      pending.push({ index, parsed: false, row: { ...row, isMainFunction: true,
-        symbolLibraryName: 'SPECIAL', symbolName: 'DC', featureDesc: '电压源,可变' } })
+          source.some((s, i) => i > 0 && s.definition.join('/') === definition)) continue
+      const multiline = evidence(part, t, '0')
+      if (!multiline) continue
+      pending.push({ index, parsed: false,
+        detail: { code: definition, multiline, kind: 'voltageSource', connectionCount: 'variable', designations: [] },
+        row: { ...row, isMainFunction: true,
+          symbolLibraryName: 'SPECIAL', symbolName: 'DC', featureDesc: '电压源,可变' } })
     } else {
       const symbol = definition === '1303/1/1' ? 'DC' : definition === '301/1/1' ? 'PLCC' :
         definition === '1302/2/1' ? 'DCP2' : undefined
@@ -216,7 +227,7 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
     const description = desc.includes('@') ? f.name : desc
     const connection = category === '1302' || category === '300'
     const match = (target: FeatureTarget | null, approximate = false,
-      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'signalConflict'>) =>
+      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'detail'>) =>
       matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
     const linked = verified(f, sourceIndex, t)
     if (linked) indices?.set(f, sourceIndex)
@@ -245,9 +256,14 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
         // A space inside a plug or designation is not another XML slot.
         match(target, false, { labels, plug: terminal })
       } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first || numberedPair)) {
-        const featureDesc = id !== '1' && corroborated(part, t, '22') ? dualDescription(id) : undefined
-        const dualSymbol = id === '1' || !!featureDesc
-        match(target, !dualSymbol, { dualSymbol, featureDesc, labels, plug: terminal })
+        const role = id === '2' ? 'PE' : id === '3' ? 'N' : id === '4' ? 'SH' : undefined
+        const multiline = role && evidence(part, t, '22')
+        const detail: EdzFunctionMeaning | undefined = role && multiline ? {
+          code: t.definition.join('/'), multiline, kind: 'devicePoint', role, connectionCount: 2,
+          designations: slots.length === 1 ? [first] : [first, slots[1] || null],
+        } : undefined
+        const dualSymbol = id === '1' || !!detail
+        match(target, !dualSymbol, { dualSymbol, detail, featureDesc: detail && dualDescription(id), labels, plug: terminal })
       } else if (group === '2' && !terminal && id !== '4' && (
         (slots.length === 2 && (!slots[1] || slots[1] === first)) ||
         (slots.length === 1 && physical.has(first))
@@ -258,7 +274,7 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       } else match(null)
     } else if (category === '300' && linked && key === '99/0' && slots.length === 2 &&
         slots[0] && slots[0] === slots[1]) {
-      const confirmed = corroborated(part, t, '43')
+      const confirmed = evidence(part, t, '43')
       match(confirmed ? variablePlc : doublePlc, !confirmed, { labels, plug: terminal })
     } else if (category === '300' && !/[\s¶]/.test(pin)) {
       const target = plcTargets.get(key)
@@ -266,11 +282,18 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       const power = group === '2' || group === '3'
       const concordant = id === '3' ? /^N$/i.test(description) :
         id === '6' ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description)
-      if (linked && key === '99/0' && corroborated(part, t, '13')) {
+      const earth = power && id === '4' && /^(PE|FE)$/.test(description)
+      const multiline = linked && (earth || key === '99/0') && evidence(part, t, '13')
+      if (multiline && key === '99/0') {
         match(variablePlc, false, { plug: terminal })
-      } else if (linked && power && id === '4' && /^(PE|FE)$/.test(description) && corroborated(part, t, '13')) {
-        // The tuple defines the function. FE remains the signal, never a PE alias.
-        match(group === '2' ? cardPe : supplyPe, false, { plug: terminal, signalConflict: description === 'FE' })
+      } else if (multiline && earth) {
+        // Keep the discrepancy visible even when optional remarks are disabled.
+        const detail: EdzFunctionMeaning | undefined = description === 'FE' ? {
+          code: t.definition.join('/'), multiline, kind: 'plcPower', declaredRole: 'PE', signal: 'FE', reviewRequired: true,
+        } : undefined
+        match(group === '2' ? cardPe : supplyPe, false, {
+          plug: terminal, detail, featureDesc: detail && '源定义 PE，信号 FE，请核对接地用途',
+        })
       } else if (power && (id === '4' || !concordant)) {
         match(plcTargets.get(group + '/4')!, true)
       } else if (group === '4') {

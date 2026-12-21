@@ -24,6 +24,10 @@ The [parts reader](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f
 
 The adapter retains [source templates](../../crates/edz-worker/src/source_xml.rs) and [O17 fields](../../crates/edz-worker/src/ema.rs) for the macros resolved by `openecraft-edz`. [The mapper](../../packages/ads-mapper/src/device-points.ts) checks the original index, position and definition for each numbered row. It recovers a pinless voltage source only when its main template and a unique multiline box agree, including the drawing's part number. Use F69–F72 as positive cases and D02 as the missing-owner control. No vendor change is needed.
 
+## Phase 10 comparison
+
+We checked upstream [archive resolution](https://github.com/nilres/OpenECraft/blob/2ccb35027b551289bd104e0332da5fb368e356d1/crates/openecraft-edz/src/archive.rs), [EPLAN part expansion](https://github.com/nilres/OpenECraft/blob/2ccb35027b551289bd104e0332da5fb368e356d1/crates/openecraft-parts/src/eplan.rs#L360-L365) and [component quantities](https://github.com/nilres/OpenECraft/blob/2ccb35027b551289bd104e0332da5fb368e356d1/crates/openecraft-parts/src/part.rs#L387-L412). The converter keeps each occurrence and its exact quantity text. An absent XML value stays absent even when another representation defaults to one. The [Phase 10 verification](phase10.md) counts sibling XML variants separately from O17 evidence in different drawing views.
+
 ## Three meanings of variant
 
 - An XML `part/variant` identifies a parts record, e.g. the two materials for DEMO.TB-10 in D01.

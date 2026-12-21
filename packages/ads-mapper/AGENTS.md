@@ -25,7 +25,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 | `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
 | `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
 | `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
-| `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE、双端槽、含空格的插头及同一插头的多行编号、无号插头与无主视图盒子。按 [第九阶段证据](../../docs/ads-90/phase9.md) 核对 O17 和触点对，区分功能定义、符号加说明、PE/FE 冲突及近似回退 |
+| `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE、双端槽、含空格的插头及同一插头的多行编号、无号插头与无主视图盒子。按 [第九阶段证据](../../docs/ads-90/phase9.md) 核对 O17 和触点对，区分功能定义、符号加说明、PE/FE 冲突及近似回退。[第十阶段](../../docs/ads-90/phase10.md) 用 `functionDetails` 记录已核对的连接点角色、可变电压源和冲突信号 |
 | `pe-groups.ts` | 按连续模板位置与多视图三相组几何核对同名 PE 的材料行，证据冲突时不绑定 |
 | `ema-plc.ts` | PLC 视图按文件及表示类型分组，核对插头条上下方向、对象及位置 |
 | `ema-plc-address.ts` | 合并同一物料完整端子代号的地址，保留通道和数据类型，冲突不分配 |

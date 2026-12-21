@@ -115,7 +115,23 @@ export interface EdzImportFeatureRemark {
   macroPins?: string[] | null
 }
 
+// The ADS 1.0 symbol alone cannot distinguish these roles. Raw designations
+// keep a missing second value distinct from an explicitly empty second slot.
+export type EdzFunctionMeaning = {
+  code: string
+  multiline: { variantId: number; object: string }
+} & (
+  | { kind: 'devicePoint'; role: 'PE' | 'N' | 'SH'; connectionCount: 2
+      designations: [string] | [string, string | null] }
+  | { kind: 'voltageSource'; connectionCount: 'variable'; designations: [] }
+  | { kind: 'plcPower'; declaredRole: 'PE'; signal: 'FE'; reviewRequired: true }
+)
+
+export type EdzFunctionDetail = EdzFunctionMeaning & { rowId: number; templateIndex: number }
+
 export interface EdzImportExtension {
+  /** Qualified source meanings keyed to the existing material-local row and XML index. */
+  functionDetails?: EdzFunctionDetail[]
   /** Original part and variant scopes and manifest evidence. */
   eplanSource?: EplanSource
   /** Link the ADS row to its exact XML qualifiers, including repeated targets. */

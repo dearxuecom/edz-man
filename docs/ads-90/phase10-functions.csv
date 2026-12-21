@@ -1,0 +1,20 @@
+id,material,template_index,row_id,code,kind,role,connection_count,designations_json,special_symbol,feature_desc,ema_variant,ema_object
+F01,6EP13225BA10,5,4,1302/2/3,devicePoint,N,2,"[""N"", ""N""]",DCP2,"N 设备连接点,2 个连接点",0,17/16611
+F01,6EP13225BA10,6,5,1302/2/2,devicePoint,PE,2,"[""PE"", ""PE""]",DCP2,"PE 设备连接点,2 个连接点",0,17/16614
+F04,6EP3436-8SB00-2AY0,1,1,1302/2/2,devicePoint,PE,2,"[""PE"", null]",DCP2,"PE 设备连接点,2 个连接点",0,17/98192
+F15,6EP3333-4SB00-3AX0,4,4,1302/2/3,devicePoint,N,2,"[""N/-""]",DCP2,"N 设备连接点,2 个连接点",0,17/7856
+F15,6EP3333-4SB00-3AX0,5,5,1302/2/2,devicePoint,PE,2,"[""PE""]",DCP2,"PE 设备连接点,2 个连接点",0,17/7857
+F15,6EP3333-4SC00-3AX0,4,4,1302/2/3,devicePoint,N,2,"[""N/-""]",DCP2,"N 设备连接点,2 个连接点",0,17/4649
+F15,6EP3333-4SC00-3AX0,5,5,1302/2/2,devicePoint,PE,2,"[""PE""]",DCP2,"PE 设备连接点,2 个连接点",0,17/4650
+F16,6EP3437-8SB00-2AY0,1,1,1302/2/2,devicePoint,PE,2,"[""PE"", null]",DCP2,"PE 设备连接点,2 个连接点",0,17/35034
+F17,6SL3203-0BE22-0VA0,7,7,1302/2/2,devicePoint,PE,2,"[""PE"", ""PE""]",DCP2,"PE 设备连接点,2 个连接点",0,17/257600
+F17,6SL3203-0BE22-0VA0,8,8,1302/2/2,devicePoint,PE,2,"[""PE´"", ""PE´""]",DCP2,"PE 设备连接点,2 个连接点",0,17/257599
+F18,6SL3210-5FE15-0UF0,5,5,1302/2/2,devicePoint,PE,2,"[""PE1"", ""PE1""]",DCP2,"PE 设备连接点,2 个连接点",0,17/254617
+F18,6SL3210-5FE15-0UF0,6,6,1302/2/2,devicePoint,PE,2,"[""PE2"", ""PE2""]",DCP2,"PE 设备连接点,2 个连接点",0,17/254621
+F18,6SL3210-5FE15-0UF0,7,7,1302/2/2,devicePoint,PE,2,"[""PE3"", ""PE3""]",DCP2,"PE 设备连接点,2 个连接点",0,17/254668
+F18,6SL3210-5FE15-0UF0,10,10,1302/2/4,devicePoint,SH,2,"[""SH1"", ""SH1""]",DCP2,"SH 设备连接点,2 个连接点",0,17/254635
+F18,6SL3210-5FE15-0UF0,11,11,1302/2/4,devicePoint,SH,2,"[""SH2"", ""SH2""]",DCP2,"SH 设备连接点,2 个连接点",0,17/254636
+F69,2320034,0,11,700/99/1,voltageSource,,variable,[],DC,"电压源,可变",0,17/53915
+F70,2320102,0,13,700/99/1,voltageSource,,variable,[],DC,"电压源,可变",0,17/54252
+F71,2866284,0,11,700/99/1,voltageSource,,variable,[],DC,"电压源,可变",0,17/58077
+F72,2905009,0,14,700/99/1,voltageSource,,variable,[],DC,"电压源,可变",0,17/28107

@@ -232,6 +232,8 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 - `1302/2/1` 在模板索引、唯一位置及三元组一致时，单个代号、同名双槽或空尾槽按 `SPECIAL/DCP2` 输出，两个已给代号各带插头前缀。不同代号的两端不自动合并。缺少索引证据时保留原近似路径。双端 PE、N、SH 与唯一 SPECIAL 22 的定义及槽位一致时用 `SPECIAL/DCP2` 加 `featureDesc`，保留源代号。证据不足时仍标注单端类型近似。
 - `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M/N 同时核对说明，FE 不推断为 PE。有编号的 `300/4/1` 要求索引、插头及物理端子佐证，否则标近似。`300/99/0` 核对主多线视图的插头、代号和说明后使用可变 PLC 定义。`300/2/4` 和 `300/3/4` 对照各多线视图中唯一的 SPECIAL 13。原始定义是 PE 而说明是 FE 时，保留两者，并报告 `FEATURE_SIGNAL_CONFLICT`。
 - `201/1/6` 和 `202/1/6` 在原始索引及触点对一致时分别使用 SOV、OOV。`700/99/1` 仅在首个无号主功能与 SPECIAL 0 的原始部件号一致时写入 `SPECIAL/DC` 及电压源说明。
+- [第十阶段](ads-90/phase10.md) 在 `edzImport.functionDetails` 按 `rowId` 和 `templateIndex` 记录源定义码、多线视图号和 O17。`devicePoint` 区分单个代号、显式空尾槽和同名双槽。`voltageSource` 使用可变连接数和空代号数组。`plcPower` 分开保留声明 PE 与信号 FE，标准 `featureDesc` 也提示复核。`--check-details` 与 `--check-functions` 同用。`--require-variants` 和 `--require-quantities` 分别检查样本集是否实际包含同部件的不同变体和有效组件数量。
+
 - [第九阶段](ads-90/phase9.md) 扩展按 `describedRowIds`、`signalConflictRowIds`、`approximateRowIds` 分别记录符号加说明、定义与信号冲突、近似回退。`edz-coverage.py --check-functions` 对照原始 XML 和 EMA，检查行号、插头、代号、信号、符号、功能说明及复核标记。
 - [第六阶段](ads-90/phase6.md) 按有效变体模板另查未编号功能。插头独立写入 `plugLocationAuto`，`linkPointIndex` 为空，点号不当成编号。仅在没有对应原生主盒子时追加 `SPECIAL/DC` 或 `SPECIAL/PLCC` 功能行。无号行在窗口匹配后追加。扩展 `edzImport.templateRows` 记录有效模板下标（从 0 开始）和材料内行号（从 1 开始），导入器对材料行插头的限制见下文。
 - `crates/edz-worker/src/ema.rs` 针对同一部件的唯一同名 EMA 和视图类型与变体编号读取多线、单线和总览中的 O17 对象。元数据档、单文件超限或变体重复时跳过。每包附加的 O17 记录、库引用和拓扑元数据共用 16 MiB 预算。

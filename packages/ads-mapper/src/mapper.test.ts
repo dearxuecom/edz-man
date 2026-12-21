@@ -929,6 +929,14 @@ describe('EPLAN 源模板与窗口宏', () => {
     ])
     expect(ext.approximateRowIds).toBeUndefined()
     expect(ext.signalConflictRowIds).toEqual([3, 4])
+    expect(ext.functionDetails).toEqual(['300/2/4', '300/3/4'].map((code, i) => ({
+      rowId: 3 + i, templateIndex: 2 + i, code, kind: 'plcPower', declaredRole: 'PE', signal: 'FE',
+      reviewRequired: true, multiline: { object: '17/' + i, variantId: 8 },
+    })))
+    const plain = convert(p, false, false)
+    expect(plain.ext).toBeUndefined()
+    expect(plain.rows[2].featureDesc).toContain('PE，信号 FE')
+    expect(plain.rows[2].linkPointDesc).toBe('FE')
     expect(facts.signalConflictRowCount).toBe(2)
     expect(diagnostics.some(d => d.code === 'FEATURE_SIGNAL_CONFLICT')).toBe(true)
     for (const f of ads.resources.features) {
@@ -942,6 +950,7 @@ describe('EPLAN 源模板与窗口宏', () => {
     const fallback = convert(p, false)
     expect(fallback.ext.approximateRowIds).toEqual([1, 2, 3, 4])
     expect(fallback.ext.signalConflictRowIds).toBeUndefined()
+    expect(fallback.ext.functionDetails).toBeUndefined()
   })
 
   it('断开延时须源索引和触点对一致，核对系统库的符号与叶名', () => {
@@ -977,6 +986,15 @@ describe('EPLAN 源模板与窗口宏', () => {
       expect(r.featureDefinition).toBeUndefined()
     }
     expect(ext.describedRowIds).toEqual([1, 2, 3, 4])
+    expect(ext.functionDetails).toEqual([
+      ...['PE', 'N', 'SH'].map((role, i) => ({
+        rowId: i + 1, templateIndex: i + 1, code: '1302/2/' + (i + 2), kind: 'devicePoint', role,
+        connectionCount: 2, designations: [['PE', null], ['N/-'], ['SH1', 'SH1']][i],
+        multiline: { object: '17/' + (i + 1), variantId: 0 },
+      })),
+      { rowId: 4, templateIndex: 0, code: '700/99/1', kind: 'voltageSource', connectionCount: 'variable',
+        designations: [], multiline: { object: '17/0', variantId: 0 } },
+    ])
     expect(facts).toMatchObject({ describedRowCount: 4, parsedTemplateCount: 4, mappedTemplateCount: 4 })
     expect(convert(p, false, false).rows).toEqual(rows)
     objects[0].part_reference = 'P.999'
@@ -987,6 +1005,7 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(fallback.rows).toHaveLength(3)
     expect(fallback.ext.approximateRowIds).toEqual([1, 2, 3])
     expect(fallback.ext.describedRowIds).toBeUndefined()
+    expect(fallback.ext.functionDetails).toBeUndefined()
   })
 
   it('真实插头含空格时保留整行，双端点号与第二个端子分别加插头', () => {
