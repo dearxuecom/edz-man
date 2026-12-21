@@ -10,7 +10,7 @@
 
 ## Eleace PLC 导入自测
 
-**直接下载，无需编译**　[Chrome 核对扩展](downloads/plc-v11/Eleace-PLC-check.zip?raw=true) · [三个 Siemens ADS 样本和地址模板](downloads/plc-v11/PLC-v11-samples.zip?raw=true) · [逐个下载与校验](downloads/plc-v11/)
+**直接下载，无需编译**　[Chrome 核对扩展](downloads/plc-v11/Eleace-PLC-check.zip?raw=true) · [三个 Siemens ADS 样本和地址模板](downloads/plc-v11/PLC-v11-samples.zip?raw=true) · [本地测试目录、解压命令和验收清单](downloads/plc-v11/README.md)
 
 解压扩展后，直接按照下方第 1 步操作。测试原生地址和自动接线时，请使用扩展从当前 Eleace 环境生成的测试包。三个 Siemens 样本只用于核对盒子和端点。
 
