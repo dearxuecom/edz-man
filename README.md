@@ -8,42 +8,20 @@
         WASM（浏览器）或 native（server/CLI）      浏览器安全，三端共用
 ```
 
-## ADS 如何覆盖 90% 以上的 EDZ 工程能力
+## 转换目标
 
-[差距分析与 ADS 改进建议](docs/ads-90/README.md) · [分阶段路线图与 36 项验收标准](docs/ads-90/roadmap.md) · [下载 Excel 验收表](docs/ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true)
+只做 **EDZ 部件库 → ADS 文件**。在本地读取部件、变体、属性、功能模板、端子、图片、二维宏及部件关系，生成并校验 ADS，列出近似映射和缺失项。无需安装 EPLAN。
 
-90% 是建议的验收目标，尚未通过 Eleace 实测。报告分别核对源数据留存、ADS 原生表达、导入后的编辑行为及再次导出的结果。
+已安装 [CLI](docs/rust-usage.md) 时可直接转换并校验。将 `input.edz` 换成自己的文件。
 
-## Eleace PLC 导入自测
-
-**直接下载，无需编译**　[Chrome 核对扩展](downloads/plc-v11/Eleace-PLC-check.zip?raw=true) · [三个 Siemens ADS 样本和地址模板](downloads/plc-v11/PLC-v11-samples.zip?raw=true) · [本地测试目录、解压命令和验收清单](downloads/plc-v11/README.md)
-
-解压扩展后，直接按照下方第 1 步操作。测试原生地址和自动接线时，请使用扩展从当前 Eleace 环境生成的测试包。三个 Siemens 样本只用于核对盒子和端点。
-
-<details>
-<summary>从源码构建并运行离线检查</summary>
-
-在仓库根目录使用 Node.js 22+、pnpm 10、Rust 和 wasm-pack。首次构建运行以下命令。
-
-```bash
-pnpm install --frozen-lockfile
-pnpm build:wasm
-pnpm build:plc-check
-node scripts/e2e/plc-check-verify.mjs
+```sh
+edz convert input.edz --macros --remark -o output.ads
+edz validate output.ads
 ```
 
-最后一条命令使用模拟属性与引脚进行离线检查。
+[转换差距与 ADS 建议](docs/ads-90/README.md) · [后续计划](docs/ads-90/roadmap.md) · [下载单文件转换核对表](docs/ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true)
 
-</details>
-
-实际导入请使用测试库。
-
-1. 在 Chrome 的 `chrome://extensions` 选择「加载已解压的扩展程序」，选中含 `manifest.json` 的目录。自行构建时选择 `dist-release/eleace-plc-check`。
-2. 登录 [Eleace 设计中心](https://www.eleace.cn/design/)，打开扩展并点「读取并生成」。扩展使用目标属性和引脚为测试图生成带独立编号的 ADS。
-3. 点击「打开弹窗」，核对测试编号和目标库，再手动确认入库。如有覆盖提示，请取消。
-4. 在同一标签页重新打开扩展，点「回读测试宏」。请核对两个多线盒子和一个单线盒子、X1.2 的 `%Q0.3`、X2.1 的 `%I4.0` 及两端之间的一条导线。编辑器中的显示与拖动效果需另行确认。
-
-详见[测试说明](scripts/eleace-plc-check/README.txt)。扩展仅在点击时访问当前设计页。入库操作会在所选库中保留测试物料和宏。
+90% 是各类源数据正确映射到 ADS 的建议目标。仅存入备注的值和近似映射单独统计。当前尚未验证整体达标。
 
 ## 模块地图
 
@@ -116,3 +94,7 @@ Rust 集成测试按 `EDZ_SAMPLES_DIR` → `crates/samples` 顺序查找；缺�
 - 导入 eleace 只打开弹窗，**入库确认永远人工点**（写操作逐次确认）。
 - 3D 宏（ARTICLE_MACRO）不导出，只导原理图符号宏。
 - `crates/vendor/` 只读；升级 = 整体替换 + 全链回归。
+
+## 历史测试资料
+
+[早期 PLC 测试工具与样例](downloads/plc-v11/README.md) 保留供复查。常规转换及覆盖率核对均无需该工具。

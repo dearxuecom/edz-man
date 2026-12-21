@@ -19,9 +19,9 @@
 | `wasm-guide.md` | WASM 构建/API/部署/故障排除 |
 | `changelog.md` | 变更史（0.8.0 = monorepo 收敛 + 扩展导入打通） |
 
-## 提案与验收计划
+## EDZ → ADS 转换范围
 
-[`ads-90/README.md`](ads-90/README.md) 记录 ADS 能力差距及改进建议。[`ads-90/roadmap.md`](ads-90/roadmap.md) 与同目录的 Excel 验收表按同一组编号列出 36 项验收标准。提案中的字段、目标和工期均待确认，现行 ADS 结构仍以 `spec/ea-part-structure.types.ts` 为准。
+[`ads-90/README.md`](ads-90/README.md) 记录部件库文件转换的范围与统计口径。[`ads-90/roadmap.md`](ads-90/roadmap.md) 与同目录 Excel 核对表用于逐文件比较六类源数据。提案不改变现行 ADS 1.0 规格。
 
 ## spec/（规格 + 史料）
 

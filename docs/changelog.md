@@ -15,7 +15,7 @@
 
 ### Added
 
-- 新增 [EDZ → ADS 工程能力差距报告](ads-90/README.md)、[分阶段路线图](ads-90/roadmap.md) 和 [Excel 验收表](ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true)。按 12 类、36 项工程操作提出 90% 以上的验收目标，历史离线数据与 Eleace 实测分列。
+- [EDZ → ADS 转换报告](ads-90/README.md)、[后续计划](ads-90/roadmap.md) 与 [Excel 核对表](ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true) 聚焦单向部件库转换，按六类源数据分别统计正确映射、近似、仅备注留存和缺失。
 - 支持从目标属性字典或 PLCCP 变体识别 PLC 地址属性。侧栏可读取和导出定义，网页和 CLI 可从本地 JSON 载入。报告分列地址数与原生属性数。
 - 盒子缺少 DCP 时，可将本盒一个未接线的公共端或单线网络插口改为 DCP，并保留原符号与功能行记录。三个样本的 12 个盒子均导出 PLCC，11 个更改了端点符号。可用 `--keep-plc-symbols` 关闭此行为。
 

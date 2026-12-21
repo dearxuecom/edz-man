@@ -1,4 +1,6 @@
-# Eleace PLC test downloads · v11
+# Archived Eleace PLC test downloads · v11
+
+This earlier test kit is independent of the [EDZ → ADS conversion workflow](../../docs/ads-90/roadmap.md). Its sample filenames and test IDs match the published ZIPs.
 
 Use desktop Chrome and an Eleace test library. The ZIPs are ready to use without EPLAN, Rust, Node.js or a local server. Start with the extension to test native addresses and wiring. Use the Siemens samples separately to check box and terminal coverage.
 
@@ -7,7 +9,7 @@ Use desktop Chrome and an Eleace test library. The ZIPs are ready to use without
 Extract the [Chrome extension ZIP](Eleace-PLC-check.zip?raw=true) into `extension/` and the [Siemens ZIP](PLC-v11-samples.zip?raw=true) into `samples/`. Create an empty `results/` folder for your own downloads.
 
 ```text
-EDOX-PLC-v11/
+EDZ-ADS-PLC-v11/
   extension/     manifest.json, panel.html, panel.js, EDOX-PLC-QA.ema, README.txt
   samples/       3 ADS files, 2 address templates, PLC-v11-audit.xlsx
   results/       EDOX-QA-<id>.ads, EDOX-QA-<id>.json, screenshots
@@ -18,7 +20,7 @@ EDOX-PLC-v11/
 Windows PowerShell
 
 ```powershell
-$out = Join-Path $HOME 'EDOX-PLC-v11'
+$out = Join-Path $HOME 'EDZ-ADS-PLC-v11'
 New-Item -ItemType Directory -Path $out -ErrorAction Stop
 Expand-Archive -LiteralPath .\Eleace-PLC-check.zip -DestinationPath "$out\extension"
 Expand-Archive -LiteralPath .\PLC-v11-samples.zip -DestinationPath "$out\samples"
@@ -29,7 +31,7 @@ Get-Item "$out\extension\manifest.json"
 macOS or Linux
 
 ```sh
-out="$HOME/EDOX-PLC-v11"
+out="$HOME/EDZ-ADS-PLC-v11"
 mkdir "$out" &&
   unzip -q Eleace-PLC-check.zip -d "$out/extension" &&
   unzip -q PLC-v11-samples.zip -d "$out/samples" &&
