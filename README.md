@@ -8,6 +8,12 @@
         WASM（浏览器）或 native（server/CLI）      浏览器安全，三端共用
 ```
 
+## ADS 如何覆盖 90% 以上的 EDZ 工程能力
+
+[差距分析与 ADS 改进建议](docs/ads-90/README.md) · [分阶段路线图与 36 项验收标准](docs/ads-90/roadmap.md) · [下载 Excel 验收表](docs/ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true)
+
+90% 是建议的验收目标，尚未通过 Eleace 实测。报告分别核对源数据留存、ADS 原生表达、导入后的编辑行为及再次导出的结果。
+
 ## Eleace PLC 导入自测
 
 **直接下载，无需编译**　[Chrome 核对扩展](downloads/plc-v11/Eleace-PLC-check.zip?raw=true) · [三个 Siemens ADS 样本和地址模板](downloads/plc-v11/PLC-v11-samples.zip?raw=true) · [本地测试目录、解压命令和验收清单](downloads/plc-v11/README.md)

@@ -19,6 +19,10 @@
 | `wasm-guide.md` | WASM 构建/API/部署/故障排除 |
 | `changelog.md` | 变更史（0.8.0 = monorepo 收敛 + 扩展导入打通） |
 
+## 提案与验收计划
+
+[`ads-90/README.md`](ads-90/README.md) 记录 ADS 能力差距及改进建议。[`ads-90/roadmap.md`](ads-90/roadmap.md) 与同目录的 Excel 验收表按同一组编号列出 36 项验收标准。提案中的字段、目标和工期均待确认，现行 ADS 结构仍以 `spec/ea-part-structure.types.ts` 为准。
+
 ## spec/（规格 + 史料）
 
 | 文件 | 性质 |
