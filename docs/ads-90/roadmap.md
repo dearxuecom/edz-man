@@ -13,9 +13,13 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 12 findings
+
+[Phase 12](phase12.md) verifies all 1,258 connector templates on the 135 affected parts. Keep the [405 variant records](phase12-variants.csv) as a regression set. Of the remaining 2,464 unmatched templates, 1,712 have code `300/4/5`. Check those source records against the available network and bus definitions before choosing an ADS mapping. Assess the 293 approximate cases separately.
+
 ## Phase 11 findings
 
-[Hirschmann results](phase11.md) establish sibling identity for 135 manufacturer parts in split EDZs. The next mapping work is to verify `103/1` plug definitions and `101/2` contact roles, then test the 1,258 templates and 988 supplied terminal labels across variants `1` and `CS`. Keep `NFD` empty. Check all 18 photo discrepancies. A manufacturer assembly with explicit per-component quantities and pin-specific PE/FE documentation remain outstanding.
+[Hirschmann results](phase11.md) establish sibling identity for 135 manufacturer parts in split EDZs. The next step at that point was to verify `103/1` plug definitions and `101/2` contact roles, then test the 1,258 templates and 988 supplied terminal labels across variants `1` and `CS`. Keep `NFD` empty. Check all 18 photo discrepancies. A manufacturer assembly with explicit per-component quantities and pin-specific PE/FE documentation remain outstanding.
 
 ## Phase 10 findings
 

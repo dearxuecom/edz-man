@@ -1,0 +1,406 @@
+file,variant,ads_key,source_templates,phase11_native,phase12_native,plug_definition,contact_symbol,ordinary_contacts,pe_contacts,labels,descriptions,same_without_remarks
+HIR.14640.edz,1,mat::14640::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.14640.edz,CS,mat::14640::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.14640.edz,NFD,mat::14640::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.4382.edz,1,mat::4382::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.4382.edz,CS,mat::4382::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.4382.edz,NFD,mat::4382::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931434001.edz,1,mat::931434001::variant::1,8,0,8,插头定义，公插针,XSD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931434001.edz,CS,mat::931434001::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931434001.edz,NFD,mat::931434001::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931553106.edz,1,mat::931553106::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931553106.edz,CS,mat::931553106::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931553106.edz,NFD,mat::931553106::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931694106.edz,1,mat::931694106::variant::1,7,0,7,插头定义，母插针,XBD,5,1,1 | 2 | 3 | 4 | 5 | PE,,yes
+HIR.931694106.edz,CS,mat::931694106::variant::CS,7,0,7,插头定义，公插针和母插针,XBS,5,1,1 | 2 | 3 | 4 | 5 | PE,,yes
+HIR.931694106.edz,NFD,mat::931694106::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931720001.edz,1,mat::931720001::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931720001.edz,CS,mat::931720001::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931720001.edz,NFD,mat::931720001::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931776001.edz,1,mat::931776001::variant::1,8,0,8,插头定义，公插针,XSD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931776001.edz,CS,mat::931776001::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931776001.edz,NFD,mat::931776001::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931855001.edz,1,mat::931855001::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931855001.edz,CS,mat::931855001::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.931855001.edz,NFD,mat::931855001::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931969100.edz,1,mat::931969100::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.931969100.edz,CS,mat::931969100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.931969100.edz,NFD,mat::931969100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.931969106.edz,1,mat::931969106::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.931969106.edz,CS,mat::931969106::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.931969106.edz,NFD,mat::931969106::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932194112.edz,1,mat::932194112::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932194112.edz,CS,mat::932194112::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932194112.edz,NFD,mat::932194112::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932321100.edz,1,mat::932321100::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.932321100.edz,CS,mat::932321100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.932321100.edz,NFD,mat::932321100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932322100.edz,1,mat::932322100::variant::1,5,0,5,插头定义，公插针,XSD,3,1,1 | 2 | 3 | PE,,yes
+HIR.932322100.edz,CS,mat::932322100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.932322100.edz,NFD,mat::932322100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932325100.edz,1,mat::932325100::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932325100.edz,CS,mat::932325100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932325100.edz,NFD,mat::932325100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932326100.edz,1,mat::932326100::variant::1,8,0,8,插头定义，公插针,XSD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932326100.edz,CS,mat::932326100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.932326100.edz,NFD,mat::932326100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.932630106.edz,1,mat::932630106::variant::1,13,0,13,插头定义，母插针,XBD,11,1,1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | PE,,yes
+HIR.932630106.edz,CS,mat::932630106::variant::CS,13,0,13,插头定义，公插针和母插针,XBS,11,1,1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | PE,,yes
+HIR.932630106.edz,NFD,mat::932630106::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.933162100.edz,1,mat::933162100::variant::1,5,0,5,插头定义，公插针,XSD,4,0,1 | 2 | 3 | 4,,yes
+HIR.933162100.edz,CS,mat::933162100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,4,0,1 | 2 | 3 | 4,,yes
+HIR.933162100.edz,NFD,mat::933162100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934124100.edz,1,mat::934124100::variant::1,5,0,5,插头定义，公插针,XSD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934124100.edz,CS,mat::934124100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934124100.edz,NFD,mat::934124100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934125100.edz,1,mat::934125100::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934125100.edz,CS,mat::934125100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934125100.edz,NFD,mat::934125100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934126100.edz,1,mat::934126100::variant::1,8,0,8,插头定义，公插针,XSD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934126100.edz,CS,mat::934126100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934126100.edz,NFD,mat::934126100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934127100.edz,1,mat::934127100::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934127100.edz,CS,mat::934127100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934127100.edz,NFD,mat::934127100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934128100.edz,1,mat::934128100::variant::1,5,0,5,插头定义，公插针,XSD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934128100.edz,CS,mat::934128100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934128100.edz,NFD,mat::934128100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934129100.edz,1,mat::934129100::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934129100.edz,CS,mat::934129100::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934129100.edz,NFD,mat::934129100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934130100.edz,1,mat::934130100::variant::1,8,0,8,插头定义，公插针,XSD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934130100.edz,CS,mat::934130100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934130100.edz,NFD,mat::934130100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934131100.edz,1,mat::934131100::variant::1,8,0,8,插头定义，母插针,XBD,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934131100.edz,CS,mat::934131100::variant::CS,8,0,8,插头定义，公插针和母插针,XBS,6,1,1 | 2 | 3 | 4 | 5 | 6 | PE,,yes
+HIR.934131100.edz,NFD,mat::934131100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934449002.edz,1,mat::934449002::variant::1,5,0,5,插头定义，公插针,XSD,4,0,1 | 2 | 3 | 4,1=BN | 2=WH | 3=BU | 4=BK,yes
+HIR.934449002.edz,CS,mat::934449002::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,4,0,1 | 2 | 3 | 4,1=BN | 2=WH | 3=BU | 4=BK,yes
+HIR.934449002.edz,NFD,mat::934449002::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934450002.edz,1,mat::934450002::variant::1,5,0,5,插头定义，母插针,XBD,4,0,1 | 2 | 3 | 4,1=BN | 2=WH | 3=BU | 4=BK,yes
+HIR.934450002.edz,CS,mat::934450002::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,4,0,1 | 2 | 3 | 4,1=BN | 2=WH | 3=BU | 4=BK,yes
+HIR.934450002.edz,NFD,mat::934450002::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888005.edz,1,mat::934888005::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888005.edz,CS,mat::934888005::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888005.edz,NFD,mat::934888005::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888006.edz,1,mat::934888006::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888006.edz,CS,mat::934888006::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888006.edz,NFD,mat::934888006::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888007.edz,1,mat::934888007::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888007.edz,CS,mat::934888007::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888007.edz,NFD,mat::934888007::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888008.edz,1,mat::934888008::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888008.edz,CS,mat::934888008::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888008.edz,NFD,mat::934888008::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888009.edz,1,mat::934888009::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888009.edz,CS,mat::934888009::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888009.edz,NFD,mat::934888009::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888010.edz,1,mat::934888010::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888010.edz,CS,mat::934888010::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888010.edz,NFD,mat::934888010::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888011.edz,1,mat::934888011::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888011.edz,CS,mat::934888011::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888011.edz,NFD,mat::934888011::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888012.edz,1,mat::934888012::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888012.edz,CS,mat::934888012::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888012.edz,NFD,mat::934888012::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888013.edz,1,mat::934888013::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888013.edz,CS,mat::934888013::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888013.edz,NFD,mat::934888013::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888014.edz,1,mat::934888014::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888014.edz,CS,mat::934888014::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888014.edz,NFD,mat::934888014::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888015.edz,1,mat::934888015::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888015.edz,CS,mat::934888015::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888015.edz,NFD,mat::934888015::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888016.edz,1,mat::934888016::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888016.edz,CS,mat::934888016::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888016.edz,NFD,mat::934888016::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888017.edz,1,mat::934888017::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888017.edz,CS,mat::934888017::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888017.edz,NFD,mat::934888017::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888018.edz,1,mat::934888018::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888018.edz,CS,mat::934888018::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888018.edz,NFD,mat::934888018::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888019.edz,1,mat::934888019::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888019.edz,CS,mat::934888019::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888019.edz,NFD,mat::934888019::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888020.edz,1,mat::934888020::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888020.edz,CS,mat::934888020::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888020.edz,NFD,mat::934888020::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888021.edz,1,mat::934888021::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888021.edz,CS,mat::934888021::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888021.edz,NFD,mat::934888021::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888022.edz,1,mat::934888022::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888022.edz,CS,mat::934888022::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888022.edz,NFD,mat::934888022::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888023.edz,1,mat::934888023::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888023.edz,CS,mat::934888023::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888023.edz,NFD,mat::934888023::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888024.edz,1,mat::934888024::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888024.edz,CS,mat::934888024::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888024.edz,NFD,mat::934888024::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888025.edz,1,mat::934888025::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888025.edz,CS,mat::934888025::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888025.edz,NFD,mat::934888025::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888026.edz,1,mat::934888026::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888026.edz,CS,mat::934888026::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888026.edz,NFD,mat::934888026::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888027.edz,1,mat::934888027::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888027.edz,CS,mat::934888027::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888027.edz,NFD,mat::934888027::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888028.edz,1,mat::934888028::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888028.edz,CS,mat::934888028::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888028.edz,NFD,mat::934888028::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888029.edz,1,mat::934888029::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888029.edz,CS,mat::934888029::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888029.edz,NFD,mat::934888029::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888030.edz,1,mat::934888030::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888030.edz,CS,mat::934888030::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888030.edz,NFD,mat::934888030::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888031.edz,1,mat::934888031::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888031.edz,CS,mat::934888031::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888031.edz,NFD,mat::934888031::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888032.edz,1,mat::934888032::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888032.edz,CS,mat::934888032::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888032.edz,NFD,mat::934888032::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888033.edz,1,mat::934888033::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888033.edz,CS,mat::934888033::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888033.edz,NFD,mat::934888033::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888034.edz,1,mat::934888034::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888034.edz,CS,mat::934888034::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888034.edz,NFD,mat::934888034::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888035.edz,1,mat::934888035::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888035.edz,CS,mat::934888035::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888035.edz,NFD,mat::934888035::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888036.edz,1,mat::934888036::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888036.edz,CS,mat::934888036::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888036.edz,NFD,mat::934888036::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888037.edz,1,mat::934888037::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888037.edz,CS,mat::934888037::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888037.edz,NFD,mat::934888037::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888038.edz,1,mat::934888038::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888038.edz,CS,mat::934888038::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888038.edz,NFD,mat::934888038::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888039.edz,1,mat::934888039::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888039.edz,CS,mat::934888039::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888039.edz,NFD,mat::934888039::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888040.edz,1,mat::934888040::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888040.edz,CS,mat::934888040::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888040.edz,NFD,mat::934888040::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888041.edz,1,mat::934888041::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888041.edz,CS,mat::934888041::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888041.edz,NFD,mat::934888041::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888042.edz,1,mat::934888042::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888042.edz,CS,mat::934888042::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888042.edz,NFD,mat::934888042::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888043.edz,1,mat::934888043::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888043.edz,CS,mat::934888043::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888043.edz,NFD,mat::934888043::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888044.edz,1,mat::934888044::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888044.edz,CS,mat::934888044::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888044.edz,NFD,mat::934888044::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888045.edz,1,mat::934888045::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888045.edz,CS,mat::934888045::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888045.edz,NFD,mat::934888045::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888046.edz,1,mat::934888046::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888046.edz,CS,mat::934888046::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888046.edz,NFD,mat::934888046::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888047.edz,1,mat::934888047::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888047.edz,CS,mat::934888047::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888047.edz,NFD,mat::934888047::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888048.edz,1,mat::934888048::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888048.edz,CS,mat::934888048::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888048.edz,NFD,mat::934888048::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888049.edz,1,mat::934888049::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888049.edz,CS,mat::934888049::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888049.edz,NFD,mat::934888049::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888050.edz,1,mat::934888050::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888050.edz,CS,mat::934888050::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888050.edz,NFD,mat::934888050::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888051.edz,1,mat::934888051::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888051.edz,CS,mat::934888051::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888051.edz,NFD,mat::934888051::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888052.edz,1,mat::934888052::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888052.edz,CS,mat::934888052::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888052.edz,NFD,mat::934888052::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888053.edz,1,mat::934888053::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888053.edz,CS,mat::934888053::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888053.edz,NFD,mat::934888053::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888054.edz,1,mat::934888054::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888054.edz,CS,mat::934888054::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888054.edz,NFD,mat::934888054::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888055.edz,1,mat::934888055::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888055.edz,CS,mat::934888055::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888055.edz,NFD,mat::934888055::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888056.edz,1,mat::934888056::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888056.edz,CS,mat::934888056::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888056.edz,NFD,mat::934888056::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888057.edz,1,mat::934888057::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888057.edz,CS,mat::934888057::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888057.edz,NFD,mat::934888057::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888058.edz,1,mat::934888058::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888058.edz,CS,mat::934888058::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888058.edz,NFD,mat::934888058::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888060.edz,1,mat::934888060::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888060.edz,CS,mat::934888060::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888060.edz,NFD,mat::934888060::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888061.edz,1,mat::934888061::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888061.edz,CS,mat::934888061::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888061.edz,NFD,mat::934888061::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888062.edz,1,mat::934888062::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888062.edz,CS,mat::934888062::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888062.edz,NFD,mat::934888062::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888063.edz,1,mat::934888063::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888063.edz,CS,mat::934888063::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888063.edz,NFD,mat::934888063::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888064.edz,1,mat::934888064::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888064.edz,CS,mat::934888064::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888064.edz,NFD,mat::934888064::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888065.edz,1,mat::934888065::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888065.edz,CS,mat::934888065::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888065.edz,NFD,mat::934888065::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888067.edz,1,mat::934888067::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888067.edz,CS,mat::934888067::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888067.edz,NFD,mat::934888067::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888068.edz,1,mat::934888068::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888068.edz,CS,mat::934888068::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888068.edz,NFD,mat::934888068::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888069.edz,1,mat::934888069::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888069.edz,CS,mat::934888069::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888069.edz,NFD,mat::934888069::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888070.edz,1,mat::934888070::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888070.edz,CS,mat::934888070::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888070.edz,NFD,mat::934888070::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888071.edz,1,mat::934888071::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888071.edz,CS,mat::934888071::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888071.edz,NFD,mat::934888071::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888072.edz,1,mat::934888072::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888072.edz,CS,mat::934888072::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888072.edz,NFD,mat::934888072::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888073.edz,1,mat::934888073::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888073.edz,CS,mat::934888073::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888073.edz,NFD,mat::934888073::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888074.edz,1,mat::934888074::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888074.edz,CS,mat::934888074::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888074.edz,NFD,mat::934888074::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888075.edz,1,mat::934888075::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888075.edz,CS,mat::934888075::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888075.edz,NFD,mat::934888075::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888076.edz,1,mat::934888076::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888076.edz,CS,mat::934888076::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888076.edz,NFD,mat::934888076::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888100.edz,1,mat::934888100::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888100.edz,CS,mat::934888100::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888100.edz,NFD,mat::934888100::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888101.edz,1,mat::934888101::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888101.edz,CS,mat::934888101::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888101.edz,NFD,mat::934888101::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888102.edz,1,mat::934888102::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888102.edz,CS,mat::934888102::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888102.edz,NFD,mat::934888102::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888103.edz,1,mat::934888103::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888103.edz,CS,mat::934888103::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888103.edz,NFD,mat::934888103::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888112.edz,1,mat::934888112::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888112.edz,CS,mat::934888112::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888112.edz,NFD,mat::934888112::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888123.edz,1,mat::934888123::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888123.edz,CS,mat::934888123::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888123.edz,NFD,mat::934888123::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888124.edz,1,mat::934888124::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888124.edz,CS,mat::934888124::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888124.edz,NFD,mat::934888124::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888125.edz,1,mat::934888125::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888125.edz,CS,mat::934888125::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888125.edz,NFD,mat::934888125::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888126.edz,1,mat::934888126::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888126.edz,CS,mat::934888126::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888126.edz,NFD,mat::934888126::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888127.edz,1,mat::934888127::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888127.edz,CS,mat::934888127::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888127.edz,NFD,mat::934888127::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888128.edz,1,mat::934888128::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888128.edz,CS,mat::934888128::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888128.edz,NFD,mat::934888128::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888129.edz,1,mat::934888129::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888129.edz,CS,mat::934888129::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888129.edz,NFD,mat::934888129::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888130.edz,1,mat::934888130::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888130.edz,CS,mat::934888130::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888130.edz,NFD,mat::934888130::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888131.edz,1,mat::934888131::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888131.edz,CS,mat::934888131::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888131.edz,NFD,mat::934888131::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888132.edz,1,mat::934888132::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888132.edz,CS,mat::934888132::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888132.edz,NFD,mat::934888132::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888133.edz,1,mat::934888133::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888133.edz,CS,mat::934888133::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888133.edz,NFD,mat::934888133::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888134.edz,1,mat::934888134::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888134.edz,CS,mat::934888134::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888134.edz,NFD,mat::934888134::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888137.edz,1,mat::934888137::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888137.edz,CS,mat::934888137::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888137.edz,NFD,mat::934888137::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888150.edz,1,mat::934888150::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888150.edz,CS,mat::934888150::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888150.edz,NFD,mat::934888150::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888162.edz,1,mat::934888162::variant::1,5,0,5,插头定义，母插针,XBD,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888162.edz,CS,mat::934888162::variant::CS,5,0,5,插头定义，公插针和母插针,XBS,3,1,1 | 2 | 3 | PE,,yes
+HIR.934888162.edz,NFD,mat::934888162::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888507.edz,1,mat::934888507::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888507.edz,CS,mat::934888507::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888507.edz,NFD,mat::934888507::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888508.edz,1,mat::934888508::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888508.edz,CS,mat::934888508::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888508.edz,NFD,mat::934888508::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888510.edz,1,mat::934888510::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888510.edz,CS,mat::934888510::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888510.edz,NFD,mat::934888510::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888513.edz,1,mat::934888513::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888513.edz,CS,mat::934888513::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888513.edz,NFD,mat::934888513::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888531.edz,1,mat::934888531::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888531.edz,CS,mat::934888531::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888531.edz,NFD,mat::934888531::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888532.edz,1,mat::934888532::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888532.edz,CS,mat::934888532::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888532.edz,NFD,mat::934888532::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888533.edz,1,mat::934888533::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888533.edz,CS,mat::934888533::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888533.edz,NFD,mat::934888533::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888537.edz,1,mat::934888537::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888537.edz,CS,mat::934888537::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888537.edz,NFD,mat::934888537::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888538.edz,1,mat::934888538::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888538.edz,CS,mat::934888538::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888538.edz,NFD,mat::934888538::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888543.edz,1,mat::934888543::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888543.edz,CS,mat::934888543::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888543.edz,NFD,mat::934888543::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888544.edz,1,mat::934888544::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888544.edz,CS,mat::934888544::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888544.edz,NFD,mat::934888544::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888546.edz,1,mat::934888546::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888546.edz,CS,mat::934888546::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888546.edz,NFD,mat::934888546::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888549.edz,1,mat::934888549::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888549.edz,CS,mat::934888549::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888549.edz,NFD,mat::934888549::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888567.edz,1,mat::934888567::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888567.edz,CS,mat::934888567::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888567.edz,NFD,mat::934888567::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888568.edz,1,mat::934888568::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888568.edz,CS,mat::934888568::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888568.edz,NFD,mat::934888568::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888569.edz,1,mat::934888569::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888569.edz,CS,mat::934888569::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888569.edz,NFD,mat::934888569::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888573.edz,1,mat::934888573::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888573.edz,CS,mat::934888573::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888573.edz,NFD,mat::934888573::variant::NFD,0,0,0,,,0,0,,,yes
+HIR.934888574.edz,1,mat::934888574::variant::1,4,0,4,插头定义，母插针,XBD,2,1,1 | 2 | PE,,yes
+HIR.934888574.edz,CS,mat::934888574::variant::CS,4,0,4,插头定义，公插针和母插针,XBS,2,1,1 | 2 | PE,,yes
+HIR.934888574.edz,NFD,mat::934888574::variant::NFD,0,0,0,,,0,0,,,yes

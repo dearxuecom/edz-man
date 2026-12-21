@@ -9,6 +9,25 @@ audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 
 
 class CoverageTest(unittest.TestCase):
+    def test_connector_needs_exact_native_fields_and_parent_definition(self):
+        check = audit["connector_match"]
+        main = dict(id=1, isMainFunction=True, linkPointIndex=None, featureDefinition="插头定义，母插针")
+        self.assertEqual(check("103/1/3", "103/1/3", {}, 0, main), "connector")
+        self.assertIsNone(check("103/1/3", "103/1/3", {}, 0, dict(main, linkPointIndex="1")))
+        source = dict(terminalnr="01", description="BN")
+        pin = dict(id=2, isMainFunction=False, linkPointIndex="01", featureDesc="BN",
+                   symbolName="XBD", symbolLibraryName="IEC_SYS_Symbol")
+        self.assertEqual(check("101/2/5", "103/1/3", source, 1, pin), "contact")
+        self.assertIsNone(check("101/2/5", "103/1/2", source, 1, pin))
+        for field, value in (("linkPointIndex", "1"), ("plugLocationAuto", "01"), ("featureDesc", ""),
+                             ("symbolName", "XSD"), ("symbolLibraryName", "SPECIAL"), ("symbolId", 294),
+                             ("featureDefinition", "母插针，2个连接点"), ("isMainFunction", True)):
+            with self.subTest(field=field):
+                self.assertIsNone(check("101/2/5", "103/1/3", source, 1, {**pin, field: value}))
+        pe = dict(id=3, isMainFunction=False, linkPointIndex="PE", featureDefinition="PE母插针，2个连接点")
+        self.assertEqual(check("101/2/7", "103/1/3", {"terminalnr": "PE"}, 2, pe), "pe_contact")
+        self.assertIsNone(check("101/2/6", "103/1/3", {"terminalnr": "PE"}, 2, pe))
+
     def test_sibling_identity_and_template_scope(self):
         part = fromstring('<part P_ARTICLE_PARTNR="M.A" P_ARTICLE_ORDERNR="123">'
                           '<variant P_ARTICLE_VARIANT="CS"><functiontemplate pos="1"/>'

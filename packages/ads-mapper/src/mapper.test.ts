@@ -747,6 +747,92 @@ describe('EDZ 原始模板留存', () => {
   })
 })
 
+describe('EDZ connector groups with terminalNr only', () => {
+  function template(pos: number, code: string, pin?: string): [string, string][] {
+    const [category, group, id] = code.split('/')
+    const attrs: [string, string][] = [
+      ['pos', String(pos)], ['functiondefcategory', category], ['functiondefgroup', group], ['functiondefid', id],
+    ]
+    if (pin) attrs.push(['terminalNr', pin])
+    return attrs
+  }
+
+  function plug(variant: string, templates: [string, string][][]): Part {
+    return part({ name: 'Connector 1NO', description: '', part_number: 'C1', order_number: 'C1',
+      eplan_source: {
+        part: { attributes: [['P_ARTICLE_PARTNR', 'TEST.C1']], function_templates: [] },
+        variant: { attributes: [['P_ARTICLE_VARIANT', variant]], function_templates: templates },
+      } })
+  }
+
+  it.each([
+    ['103/1/1', '101/2/1', '101/2/2', '插头定义，公插针和母插针', 'XBS', 'PE公插针和母插针', 3483],
+    ['103/1/2', '101/2/4', '101/2/6', '插头定义，公插针', 'XSD', 'PE公插针，2个连接点', 3484],
+    ['103/1/3', '101/2/5', '101/2/7', '插头定义，母插针', 'XBD', 'PE母插针，2个连接点', 3481],
+  ] as const)('preserves %s and its contact roles in native rows', (main, pin, pe, name, symbol, earth, id) => {
+    const input = plug('1', [template(1, main), template(2, pin, '01'), template(3, pe, 'PE')])
+    input.eplan_source!.variant!.function_templates[1].push(['description', 'BN'])
+    for (const emitExtensionRemark of [true, false]) {
+      const mapper = new AdsMapper({ emitMacros: true, nameOverride: 'name-wins', emitExtensionRemark })
+      const ads = unpackAds(packAds(mapper.mapToAds(pkg({ parts: [input] }))))
+      expect(validateAds(ads)).toMatchObject({ valid: true, warnings: [] })
+      expect(ads.materials[0].macroRefKey).toBeUndefined()
+      expect(ads.resources.macros).toEqual([])
+      const { features, edzImport } = JSON.parse(ads.materials[0].otherAttributes!)
+      expect(features).toEqual([
+        { id: 1, linkPointIndex: null, isMainFunction: true, featureDefinition: name },
+        { id: 2, linkPointIndex: '01', featureDesc: 'BN', isMainFunction: false,
+          symbolName: symbol, symbolLibraryName: 'IEC_SYS_Symbol' },
+        { id: 3, linkPointIndex: 'PE', isMainFunction: false, featureDefinition: earth },
+      ])
+      expect(SYMBOL_NUMBER_ENTRIES.filter(s => s.symbolLibraryName === 'IEC_SYS_Symbol' && s.symbolName === symbol))
+        .toEqual([expect.objectContaining({ featureId: id })])
+      expect(ads.resources.features).toHaveLength(2)
+      for (const f of ads.resources.features) {
+        expect(catalog.nameOnly.filter(x => x.name === f.name))
+          .toEqual([expect.objectContaining({ path: f.featurePath, leaf: true })])
+      }
+      if (emitExtensionRemark) {
+        expect(edzImport.templateRows).toEqual([0, 1, 2].map(templateIndex => ({ templateIndex, rowId: templateIndex + 1 })))
+        expect(edzImport.approximateRowIds).toBeUndefined()
+      } else expect(edzImport).toBeUndefined()
+      expect(mapper.getReport()!.parts[0].facts).toMatchObject({
+        sourceTemplateCount: 3, mappedTemplateCount: 3, parsedTemplateCount: 3, featureRowCount: 3,
+      })
+    }
+  })
+
+  it('keeps sibling rows distinct and the explicitly empty variant empty even under a shared name', () => {
+    const parts = [
+      plug('1', [template(1, '103/1/3'), template(2, '101/2/5', '11')]),
+      plug('CS', [template(1, '103/1/1'), template(2, '101/2/1', '11')]), plug('NFD', []),
+    ]
+    const ads = new AdsMapper().mapToAds(pkg({ parts }))
+    const rows = ads.materials.map(m => JSON.parse(m.otherAttributes!).features)
+    expect(rows.map(r => r.length)).toEqual([2, 2, 0])
+    expect(rows[0][1]).toMatchObject({ symbolName: 'XBD', linkPointIndex: '11' })
+    expect(rows[1][1]).toMatchObject({ symbolName: 'XBS', linkPointIndex: '11' })
+    expect(new Set(ads.materials.map(m => m.refKey)).size).toBe(3)
+  })
+
+  it('rejects mixed, missing and ambiguous contacts without inferring rows from the product name', () => {
+    const main = template(1, '103/1/2')
+    const pin = template(2, '101/2/4', '1')
+    for (const invalid of [
+      template(3, '101/2/5', '2'), template(3, '101/2/6', '2'), template(3, '101/2/4', 'PE'),
+      template(3, '101/2/4', '1'), template(2, '101/2/4', '2'), template(3, '101/2/4'),
+      template(3, '101/2/4', '1¶2'), template(3, '101/2/9', '3'), template(3, '103/1/2'),
+    ]) {
+      const p = plug('1', [main, pin, invalid])
+      const mapper = new AdsMapper()
+      const other = JSON.parse(mapper.mapToAds(pkg({ parts: [p] })).materials[0].otherAttributes!)
+      expect(other.features).toEqual([])
+      expect(other.edzImport.eplanSource.variant.function_templates).toEqual([main, pin, invalid])
+      expect(mapper.getDiagnostics().some(d => d.code === 'FEATURE_UNMAPPED')).toBe(true)
+    }
+  })
+})
+
 describe('EPLAN 单设备连接点', () => {
   function drive(): Part {
     const pins = ['U1', 'PE', 'PE', 'X1.10']

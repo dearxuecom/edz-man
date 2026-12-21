@@ -270,6 +270,35 @@ CONTACT = {"201/1/6": ("常开触点,断开延时", "SOV", "7"), "202/1/6": ("�
 DESCRIBED = {"1302/2/2": "PE 设备连接点,2 个连接点", "1302/2/3": "N 设备连接点,2 个连接点",
              "1302/2/4": "SH 设备连接点,2 个连接点", "700/99/1": "电压源,可变"}
 
+# Reopen native fields independently of the mapper. The three ordinary contact
+# names are ambiguous, so checking for any featureDefinition would be unsafe.
+PLUG = {"103/1/1": "插头定义，公插针和母插针", "103/1/2": "插头定义，公插针", "103/1/3": "插头定义，母插针"}
+PIN = {"101/2/1": ("103/1/1", "XBS"), "101/2/4": ("103/1/2", "XSD"), "101/2/5": ("103/1/3", "XBD")}
+PE_PIN = {"101/2/2": ("103/1/1", "PE公插针和母插针"), "101/2/6": ("103/1/2", "PE公插针，2个连接点"),
+          "101/2/7": ("103/1/3", "PE母插针，2个连接点")}
+
+
+def connector_match(code, header, props, index, row):
+    label = props.get("terminalnr", "")
+    if (row.get("id") != index + 1 or props.get("connectiondesignation")
+            or row.get("isMainFunction") is not (index == 0 and props.get("notallowedasmainfunction") != "1")
+            or "linkPointIndex" not in row or row["linkPointIndex"] != (label or None)
+            or row.get("linkPointDesc", "") != props.get("connectiondescription", "")
+            or row.get("featureDesc", "") != props.get("description", "")
+            or any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "plugLocationAuto"))):
+        return
+    symbol = row.get("symbolLibraryName"), row.get("symbolName")
+    if code in PIN:
+        parent, name = PIN[code]
+        if (index and header == parent and re.fullmatch("[0-9]+", label)
+                and symbol == ("IEC_SYS_Symbol", name) and "featureDefinition" not in row):
+            return "contact"
+    elif symbol == (None, None):
+        if code in PLUG and not index and not label and row.get("featureDefinition") == PLUG[code]:
+            return "connector"
+        if code in PE_PIN and index and label.upper() == "PE" and PE_PIN[code] == (header, row.get("featureDefinition")):
+            return "pe_contact"
+
 
 def function_evidence(code, template, row, pin, plug, desc, part, objects):
     raw = next((v for k, v in template.attrib.items() if k.lower() == "connectiondesignation"), "")
@@ -351,9 +380,12 @@ def functions(templates, other, boxes, detail, objects):
             raise ValueError("Invalid or reused template/row reference")
         references[i] = by_id[rid]
         used.add(rid)
+    header = None
     for i, template in enumerate(templates):
         props = {k.lower(): v.strip() for k, v in template.attrib.items()}
         definition = "/".join(props.get("functiondef" + k, "?") for k in ("category", "group", "id"))
+        if i == 0:
+            header = definition
         counts["templates"] += 1
         raw = props.get("connectiondesignation", "")
         labels = [s.strip() for s in re.split(r"[\n¶]", raw) if s.strip()]
@@ -372,7 +404,19 @@ def functions(templates, other, boxes, detail, objects):
         leaf = row.get("featureDefinition")
         desc = props.get("connectiondescription")
         desc_ok = not desc or desc == (row.get("linkPointDesc") or "").strip()
-        if plug and raw in ("", "."):
+        if definition in PLUG or definition in PIN or definition in PE_PIN:
+            counts["connector_templates"] += 1
+            if indexed and i < len(by_id) and other["features"][i] is row:
+                kind = connector_match(definition, header, props, i, row)
+            if kind:
+                slots = len(labels)
+                counts["connector_match"] += 1
+                counts[kind] += 1
+                counts["contact_descriptions"] += int(bool(props.get("description")))
+                counts["slots_label"] += slots
+                counts["slots_desc"] += slots
+                symbol = row.get("symbolName")
+        elif plug and raw in ("", "."):
             expected = {"300/4/1": "网络电缆连接点/总线电缆连接点, 常规", "1302/1/1": "设备连接点，常规"}
             if (row.get("plugLocationAuto") == plug and row.get("linkPointIndex") is None
                     and (dual or (leaf and expected.get(definition) == leaf))):
@@ -699,6 +743,7 @@ def compare(path, output, check_earth=False):
         variants = part.findall("variant")
         ids = [v.get("P_ARTICLE_VARIANT", "").strip() for v in variants]
         siblings = len(ids) > 1 and all(ids) and len(set(ids)) == len(ids)
+        plug_family = any(t.get("functiondefcategory") == "103" for t in part.iter("functiontemplate"))
         if siblings:
             total["multi_variant_parts"] += 1
             total["sibling_variants"] += len(ids)
@@ -725,7 +770,11 @@ def compare(path, output, check_earth=False):
             templates = variant.findall("functiontemplate") if variant is not None else []
             paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
-            functions(templates or part.findall("functiontemplate"), other, boxes, detail, objects)
+            effective = templates or part.findall("functiontemplate")
+            functions(effective, other, boxes, detail, objects)
+            if counts["connector_templates"] or (siblings and plug_family and not effective):
+                if material.get("macroRefKey") or len(other.get("features", [])) != len(effective):
+                    counts["quality_mismatch"] += 1
             if earth is not None:
                 earth_checks(article, paths, earth, detail)
             catalog(part, variant, src, material, definitions, detail)
@@ -762,6 +811,8 @@ if __name__ == "__main__":
                         help="Require PE/FE cases with matching physical pins, multiline and overview, and check details")
     parser.add_argument("--require-variants", action="store_true",
                         help="Require sibling part variants in the input set and check the catalog")
+    parser.add_argument("--require-connectors", action="store_true",
+                        help="Require plug definitions and contacts, and check all native function rows")
     parser.add_argument("--require-quantities", action="store_true",
                         help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
@@ -787,8 +838,8 @@ if __name__ == "__main__":
                 raise ValueError(f"Function details: {c['detail_match']}/{c['detail_expected']} matched, "
                                  f"{c['unexpected_details']} extra, {c['missing_review_warning']} warnings missing, "
                                  f"{c['quality_mismatch']} flags incorrect")
-            if args.check_functions and (c["unmatched"] or c["approx"] or c["quality_mismatch"]
-                                         or c["slots"] != c["slots_native"]):
+            if (args.check_functions or args.require_connectors) and (
+                    c["unmatched"] or c["approx"] or c["quality_mismatch"] or c["slots"] != c["slots_native"]):
                 raise ValueError(f"Function mismatch: {c['unmatched']} missing, {c['approx']} approximate, "
                                  f"{c['quality_mismatch']} flags, {c['slots_native']}/{c['slots']} slots")
             verified.update(c)
@@ -798,6 +849,9 @@ if __name__ == "__main__":
         print(json.dumps(record), flush=True)
     if args.require_variants and not verified["multi_variant_parts"]:
         print("No verified part with distinct sibling variants in this set", file=sys.stderr)
+        failed = True
+    if args.require_connectors and not (verified["connector"] and (verified["contact"] or verified["pe_contact"])):
+        print("No verified plug definition and contacts in this set", file=sys.stderr)
         failed = True
     if args.require_quantities and not verified["quantity_match"]:
         print("No verified component quantity in this set", file=sys.stderr)

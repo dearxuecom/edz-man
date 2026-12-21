@@ -35,7 +35,7 @@
  */
 
 import type { AdsMaterialFeatureItem } from './types/ads.js'
-import { isDevicePoint, isSourcePoint } from './device-points.js'
+import { isConnectorDefinition, isDevicePoint, isSourcePoint } from './device-points.js'
 import { MACRO_TARGETS, type MacroFeatureTarget, type MacroSymbolRef } from './macro-map-data.js'
 
 /* ------------------------------------------------------------------ *
@@ -476,6 +476,14 @@ export function planMacro(
       eligible: false,
       rows: [],
       blockers: [{ code: 'MACRO_DEVICE_POINTS', message: '保留设备连接点代号，跳过会覆盖功能行的合成宏' }],
+    }
+  }
+
+  if (featureRows.some(row => isConnectorDefinition(row.featureDefinition))) {
+    return {
+      eligible: false,
+      rows: [],
+      blockers: [{ code: 'MACRO_SOURCE_POINTS', message: '保留插头定义和插针代号，跳过会覆盖功能行的合成宏' }],
     }
   }
 

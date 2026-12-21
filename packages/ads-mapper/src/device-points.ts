@@ -16,6 +16,19 @@ const devices = new Map([
   ['3', leaf(3771, device, 'N 设备连接点')],
   ['4', leaf(3773, device, 'SH 设备连接点')],
 ])
+
+// The plug definition and its contacts form one group. A combined contact
+// describes both sides, but still has only one manufacturer designation.
+const plugPath = ['端子和插头', '插头定义', '插头定义']
+const contactPath = ['端子和插头', '插针', '插针，2个连接点']
+const connectors = new Map([
+  ['103/1/1', { main: leaf(3913, plugPath, '插头定义，公插针和母插针'),
+    contact: '101/2/1', symbol: 'XBS', earth: '101/2/2', pe: leaf(3861, contactPath, 'PE公插针和母插针') }],
+  ['103/1/2', { main: leaf(3912, plugPath, '插头定义，公插针'),
+    contact: '101/2/4', symbol: 'XSD', earth: '101/2/6', pe: leaf(3860, contactPath, 'PE公插针，2个连接点') }],
+  ['103/1/3', { main: leaf(3914, plugPath, '插头定义，母插针'),
+    contact: '101/2/5', symbol: 'XBD', earth: '101/2/7', pe: leaf(3862, contactPath, 'PE母插针，2个连接点') }],
+])
 const plc = ['PLC/总线', 'PLC连接点']
 const io = [...plc, 'PLC连接点，I/O，1连接']
 const card = [...plc, 'PLC连接点，卡电源，1个连接']
@@ -72,6 +85,10 @@ export function isDevicePoint(name: string | undefined): boolean {
   return [...devices.values()].some(t => t.featureDefinition === name)
 }
 
+export function isConnectorDefinition(name: string | undefined): boolean {
+  return !!name && [...connectors.values()].some(c => c.main.featureDefinition === name)
+}
+
 export function isSourcePoint(name: string | undefined): boolean {
   return [...plcTargets.values(), doublePlc, variablePlc, cardPe, supplyPe,
     specialNo, specialNc, delayedNo, delayedNc, mainNo].some(t => t.featureDefinition === name)
@@ -111,8 +128,50 @@ function fields(attrs: [string, string][]) {
   const get = (key: string) => props.get(key)?.trim() ?? ''
   const definition = ['category', 'group', 'id'].map(s => get('functiondef' + s))
   return { definition, position: get('pos'), plug: get('terminalnr'),
-    raw: props.get('connectiondesignation') ?? '', desc: get('connectiondescription'),
+    raw: props.get('connectiondesignation') ?? '', desc: get('connectiondescription'), description: get('description'),
     unique: props.size === attrs.length && !!get('pos'), forbidMain: get('notallowedasmainfunction') === '1' }
+}
+
+/** Recover only complete plug groups omitted by OpenECraft's designation
+ * filter. An empty result rejects a malformed group without name inference.
+ * Mixed or already normalized sets continue through the normal mapper. */
+export function connectorTemplates(part: Part) {
+  const source = sourceTemplates(part)
+  if (!source.length || source.some(t => !['101', '103'].includes(t.definition[0])) ||
+      part.features.some(f => f.feature_type === 'terminal' || f.feature_type === 'function-template')) return
+  const group = connectors.get(source[0].definition.join('/'))
+  if (!group || source[0].plug || source.length < 2) return []
+  const labels = new Set<string>()
+  const rows: { row: AdsMaterialFeatureItem; target?: FeatureTarget }[] = []
+  for (const [i, t] of source.entries()) {
+    if (!t.unique || t.raw.trim()) return []
+    const row: AdsMaterialFeatureItem = { id: i + 1, isMainFunction: i === 0 && !t.forbidMain, linkPointIndex: null }
+    if (t.description) row.featureDesc = t.description
+    if (t.desc) row.linkPointDesc = t.desc
+    if (i === 0) {
+      row.featureDefinition = group.main.featureDefinition
+      rows.push({ row, target: group.main })
+      continue
+    }
+    // In a 101 contact terminalNr identifies the contact itself, unlike
+    // the plug prefix attached to a PLC's connectionDesignation.
+    const label = t.plug
+    if (!label || labels.has(label.toUpperCase())) return []
+    labels.add(label.toUpperCase())
+    row.linkPointIndex = label
+    const code = t.definition.join('/')
+    if (code === group.earth && /^PE$/i.test(label)) {
+      row.featureDefinition = group.pe.featureDefinition
+      rows.push({ row, target: group.pe })
+    } else if (code === group.contact && /^\d+$/.test(label)) {
+      // Each ordinary contact name occurs twice in the ADS tree.
+      // Select the exact system symbol without exporting a duplicate name.
+      row.symbolLibraryName = 'IEC_SYS_Symbol'
+      row.symbolName = group.symbol
+      rows.push({ row })
+    } else return []
+  }
+  return rows
 }
 
 // The reader links numbered templates to their exact XML index. A position

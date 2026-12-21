@@ -816,6 +816,31 @@ var EdzMapper = (() => {
     ["3", leaf(3771, device, "N \u8BBE\u5907\u8FDE\u63A5\u70B9")],
     ["4", leaf(3773, device, "SH \u8BBE\u5907\u8FDE\u63A5\u70B9")]
   ]);
+  var plugPath = ["\u7AEF\u5B50\u548C\u63D2\u5934", "\u63D2\u5934\u5B9A\u4E49", "\u63D2\u5934\u5B9A\u4E49"];
+  var contactPath = ["\u7AEF\u5B50\u548C\u63D2\u5934", "\u63D2\u9488", "\u63D2\u9488\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"];
+  var connectors = /* @__PURE__ */ new Map([
+    ["103/1/1", {
+      main: leaf(3913, plugPath, "\u63D2\u5934\u5B9A\u4E49\uFF0C\u516C\u63D2\u9488\u548C\u6BCD\u63D2\u9488"),
+      contact: "101/2/1",
+      symbol: "XBS",
+      earth: "101/2/2",
+      pe: leaf(3861, contactPath, "PE\u516C\u63D2\u9488\u548C\u6BCD\u63D2\u9488")
+    }],
+    ["103/1/2", {
+      main: leaf(3912, plugPath, "\u63D2\u5934\u5B9A\u4E49\uFF0C\u516C\u63D2\u9488"),
+      contact: "101/2/4",
+      symbol: "XSD",
+      earth: "101/2/6",
+      pe: leaf(3860, contactPath, "PE\u516C\u63D2\u9488\uFF0C2\u4E2A\u8FDE\u63A5\u70B9")
+    }],
+    ["103/1/3", {
+      main: leaf(3914, plugPath, "\u63D2\u5934\u5B9A\u4E49\uFF0C\u6BCD\u63D2\u9488"),
+      contact: "101/2/5",
+      symbol: "XBD",
+      earth: "101/2/7",
+      pe: leaf(3862, contactPath, "PE\u6BCD\u63D2\u9488\uFF0C2\u4E2A\u8FDE\u63A5\u70B9")
+    }]
+  ]);
   var plc = ["PLC/\u603B\u7EBF", "PLC\u8FDE\u63A5\u70B9"];
   var io = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0CI/O\uFF0C1\u8FDE\u63A5"];
   var card = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u5361\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
@@ -876,6 +901,9 @@ var EdzMapper = (() => {
   function isDevicePoint(name) {
     return [...devices.values()].some((t) => t.featureDefinition === name);
   }
+  function isConnectorDefinition(name) {
+    return !!name && [...connectors.values()].some((c) => c.main.featureDefinition === name);
+  }
   function isSourcePoint(name) {
     return [
       ...plcTargets.values(),
@@ -916,9 +944,50 @@ var EdzMapper = (() => {
       plug: get("terminalnr"),
       raw: props.get("connectiondesignation") ?? "",
       desc: get("connectiondescription"),
+      description: get("description"),
       unique: props.size === attrs.length && !!get("pos"),
       forbidMain: get("notallowedasmainfunction") === "1"
     };
+  }
+  function connectorTemplates(part) {
+    const source = sourceTemplates(part);
+    if (!source.length || source.some((t) => !["101", "103"].includes(t.definition[0])) || part.features.some((f) => f.feature_type === "terminal" || f.feature_type === "function-template"))
+      return;
+    const group = connectors.get(source[0].definition.join("/"));
+    if (!group || source[0].plug || source.length < 2)
+      return [];
+    const labels = /* @__PURE__ */ new Set();
+    const rows = [];
+    for (const [i, t] of source.entries()) {
+      if (!t.unique || t.raw.trim())
+        return [];
+      const row2 = { id: i + 1, isMainFunction: i === 0 && !t.forbidMain, linkPointIndex: null };
+      if (t.description)
+        row2.featureDesc = t.description;
+      if (t.desc)
+        row2.linkPointDesc = t.desc;
+      if (i === 0) {
+        row2.featureDefinition = group.main.featureDefinition;
+        rows.push({ row: row2, target: group.main });
+        continue;
+      }
+      const label2 = t.plug;
+      if (!label2 || labels.has(label2.toUpperCase()))
+        return [];
+      labels.add(label2.toUpperCase());
+      row2.linkPointIndex = label2;
+      const code = t.definition.join("/");
+      if (code === group.earth && /^PE$/i.test(label2)) {
+        row2.featureDefinition = group.pe.featureDefinition;
+        rows.push({ row: row2, target: group.pe });
+      } else if (code === group.contact && /^\d+$/.test(label2)) {
+        row2.symbolLibraryName = "IEC_SYS_Symbol";
+        row2.symbolName = group.symbol;
+        rows.push({ row: row2 });
+      } else
+        return [];
+    }
+    return rows;
   }
   function verified(f, index, t) {
     return t.unique && f.properties.sourceTemplateIndex === String(index) && f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join("/");
@@ -11474,6 +11543,13 @@ var EdzMapper = (() => {
         eligible: false,
         rows: [],
         blockers: [{ code: "MACRO_DEVICE_POINTS", message: "\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\u4EE3\u53F7\uFF0C\u8DF3\u8FC7\u4F1A\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
+      };
+    }
+    if (featureRows.some((row2) => isConnectorDefinition(row2.featureDefinition))) {
+      return {
+        eligible: false,
+        rows: [],
+        blockers: [{ code: "MACRO_SOURCE_POINTS", message: "\u4FDD\u7559\u63D2\u5934\u5B9A\u4E49\u548C\u63D2\u9488\u4EE3\u53F7\uFF0C\u8DF3\u8FC7\u4F1A\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
       };
     }
     if (featureRows.some((row2) => !row2.symbolName && isSourcePoint(row2.featureDefinition))) {
@@ -28006,7 +28082,7 @@ var EdzMapper = (() => {
         }
       }
       out.ema = emaConnections(part, rows, device2?.linkWindow, dual, plc2, groups);
-      out.additionalTemplates = pending.filter((p) => !p.parsed).length;
+      out.additionalTemplates = (out.additionalTemplates ?? 0) + pending.filter((p) => !p.parsed).length;
       const nativePlc = out.ema.some((v) => v.plcFrames?.some((f) => f.native));
       const drawn = /* @__PURE__ */ new Set();
       if (out.deviceBox?.views)
@@ -28668,6 +28744,24 @@ var EdzMapper = (() => {
       const rows = [];
       const text = [part.name, part.description, part.type_number, part.part_number].filter(Boolean).join(" ");
       if (!templates.length) {
+        const connector = connectorTemplates(part);
+        if (connector) {
+          if (!connector.length) {
+            this.push("warning", "FEATURE_UNMAPPED", `\u90E8\u4EF6 ${part.part_number} \u7684\u63D2\u5934\u5B9A\u4E49\u548C\u63D2\u9488\u6A21\u677F\u7F3A\u5931\u6216\u4E0D\u4E00\u81F4\uFF0C\u672A\u63A8\u65AD\u529F\u80FD\u884C`, { partNumber: part.part_number, variant: variantId(part) });
+            return [];
+          }
+          refs.additionalTemplates = connector.length;
+          refs.templateRows = connector.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }));
+          for (const { row: row2, target } of connector) {
+            if (target)
+              this.registerFeature(target);
+            rows.push(row2);
+          }
+          return rows;
+        }
+        const source = part.eplan_source;
+        if (this.siblingVariants.has(part) && source?.variant && !source.variant.function_templates.length && !source.part.function_templates.length && this.partsById.get(part.id)?.some((p) => connectorTemplates(p)?.length))
+          return [];
         const synthesized = this.synthesizeFeatures(part, text);
         if (synthesized.length) {
           this.push("info", "FEATURE_SYNTHESIZED", `\u90E8\u4EF6 ${part.part_number} \u65E0\u529F\u80FD\u6A21\u677F\uFF0C\u6309\u540D\u79F0\u58F0\u660E\u8865 ${synthesized.length} \u6761\u529F\u80FD\u884C`, { partNumber: part.part_number, rows: synthesized.length });

@@ -1,12 +1,18 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 12 · Connector contact identity
+
+[The 135-part conversion](phase12.md) uses six unique definition names and three IEC system symbols. The existing ADS format can represent these cases. Three ordinary contact names each occur twice in the catalog. Name-only lookup is ambiguous, so the converter uses the library and symbol pair for 724 rows.
+
+A future ADS reader could accept a stable, library-independent function key for contacts. Test the proposal by reopening HIR.14640 and HIR.931434001 after a symbol-library change. The reader should retain combined, male, female and PE roles, the supplied labels and the empty NFD variant. A missing symbol should identify the affected material and row explicitly. The current file checks do not establish how a live reader behaves.
 
 ## Phase 11 · Stable variant identity and empty templates
 

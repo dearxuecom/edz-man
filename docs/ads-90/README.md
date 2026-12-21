@@ -2,7 +2,9 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
-**[Phase 11 · Hirschmann variants and Siemens earth pins](phase11.md)** · [474 files](phase11-files.csv) · [13 terminal checks](phase11-earth.csv). All 405 sibling records kept their identities. Their 1,258 connector templates remain in source metadata only. No manufacturer assembly quantities were found. All 13 conflicting signals were located at X80.2 and still require classification.
+**[Phase 12 · Native Hirschmann connector rows](phase12.md)** · [405 variants](phase12-variants.csv). All 1,258 affected templates now map to native ADS rows, including 264 PE contacts. All 988 labels survive with remarks disabled. Across the complete split catalog, 2,464 templates remain unmatched.
+
+**[Phase 11 · Hirschmann variants and Siemens earth pins](phase11.md)** · [474 files](phase11-files.csv) · [13 terminal checks](phase11-earth.csv). All 405 sibling records kept their identities. At this baseline, 1,258 connector templates remained in source metadata only. No manufacturer assembly quantities were found. All 13 conflicting signals were located at X80.2 and still require classification.
 
 **[Phase 10 · Function roles and manufacturer evidence](phase10.md)** · [19 function details](phase10-functions.csv) · [14 earth checks](phase10-earth.csv) · [Per-file results](phase10-files.csv). The optional extension now carries structured roles and connection counts. One Siemens table confirms the FE label. Ten diagrams show GND and three cases lack a pin table. The 23 original exports still lack sibling variants and assembly quantities.
 

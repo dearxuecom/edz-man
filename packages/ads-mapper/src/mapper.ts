@@ -79,7 +79,7 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { templateTargets, unnumberedTemplates } from './device-points.js'
+import { connectorTemplates, templateTargets, unnumberedTemplates } from './device-points.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
@@ -715,7 +715,7 @@ export class AdsMapper {
     out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups)
     // Match electrical geometry against numbered rows first. Inserting
     // anonymous functions earlier would shift row ids or create false pins.
-    out.additionalTemplates = pending.filter(p => !p.parsed).length
+    out.additionalTemplates = (out.additionalTemplates ?? 0) + pending.filter(p => !p.parsed).length
     const nativePlc = out.ema.some(v => v.plcFrames?.some(f => f.native))
     const drawn = new Set<string>()
     if (out.deviceBox?.views) drawn.add('DC')
@@ -1429,6 +1429,27 @@ export class AdsMapper {
       .join(' ')
 
     if (!templates.length) {
+      const connector = connectorTemplates(part)
+      if (connector) {
+        if (!connector.length) {
+          this.push('warning', 'FEATURE_UNMAPPED',
+            `部件 ${part.part_number} 的插头定义和插针模板缺失或不一致，未推断功能行`,
+            { partNumber: part.part_number, variant: variantId(part) })
+          return []
+        }
+        refs.additionalTemplates = connector.length
+        refs.templateRows = connector.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }))
+        for (const { row, target } of connector) {
+          if (target) this.registerFeature(target)
+          rows.push(row)
+        }
+        return rows
+      }
+      // An explicitly empty sibling (e.g. NFD) shares the product name
+      // with populated variants. That name is not a source of templates.
+      const source = part.eplan_source
+      if (this.siblingVariants.has(part) && source?.variant && !source.variant.function_templates.length &&
+          !source.part.function_templates.length && this.partsById.get(part.id)?.some(p => connectorTemplates(p)?.length)) return []
       // EDZ 里附件（信号触点 / 脱扣器 / 母排 / 机械件）常无功能模板。
       // 名称里的 `nNO+mNC` 是厂商明示构成，据此补功能行；否则只记诊断。
       const synthesized = this.synthesizeFeatures(part, text)
