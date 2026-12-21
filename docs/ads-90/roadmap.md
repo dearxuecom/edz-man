@@ -13,9 +13,13 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 13 findings
+
+[Phase 13](phase13.md) recovered 1,712 switch ports. Retain the [174-part regression set](phase13-files.csv) and the [19 cases without an exact drawing match](phase13-review.csv). The same 98 files each have three unmatched `4/1/4` templates and one unmatched `400/1/1`. Together they account for 392 of the 752 remaining gaps. Verify their definitions and label semantics before emitting any new rows. Check `300/2/7` separately (215 unmatched). Track the 293 approximate templates independently.
+
 ## Phase 12 findings
 
-[Phase 12](phase12.md) verifies all 1,258 connector templates on the 135 affected parts. Keep the [405 variant records](phase12-variants.csv) as a regression set. Of the remaining 2,464 unmatched templates, 1,712 have code `300/4/5`. Check those source records against the available network and bus definitions before choosing an ADS mapping. Assess the 293 approximate cases separately.
+[Phase 12](phase12.md) verifies all 1,258 connector templates on the 135 affected parts. Keep the [405 variant records](phase12-variants.csv) as a regression set. At that point 1,712 of 2,464 unmatched templates had code `300/4/5`, addressed in Phase 13.
 
 ## Phase 11 findings
 

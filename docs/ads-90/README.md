@@ -2,7 +2,9 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
-**[Phase 12 · Native Hirschmann connector rows](phase12.md)** · [405 variants](phase12-variants.csv). All 1,258 affected templates now map to native ADS rows, including 264 PE contacts. All 988 labels survive with remarks disabled. Across the complete split catalog, 2,464 templates remain unmatched.
+**[Phase 13 · Native Hirschmann switch ports](phase13.md)** · [174 affected files](phase13-files.csv) · [19 drawing exceptions](phase13-review.csv). All 1,712 `300/4/5` ports now have native rows. The 101 plug-only rows keep a null pin. Across 474 files, 3,473 of 4,518 templates have native candidates, 293 remain approximate and 752 remain unmatched.
+
+**[Phase 12 · Native Hirschmann connector rows](phase12.md)** · [405 variants](phase12-variants.csv). All 1,258 affected templates now map to native ADS rows, including 264 PE contacts. All 988 labels survive with remarks disabled. At this baseline, 2,464 templates remained unmatched across the split catalog.
 
 **[Phase 11 · Hirschmann variants and Siemens earth pins](phase11.md)** · [474 files](phase11-files.csv) · [13 terminal checks](phase11-earth.csv). All 405 sibling records kept their identities. At this baseline, 1,258 connector templates remained in source metadata only. No manufacturer assembly quantities were found. All 13 conflicting signals were located at X80.2 and still require classification.
 

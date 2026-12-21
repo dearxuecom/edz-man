@@ -1137,6 +1137,60 @@ describe('EPLAN 源模板与窗口宏', () => {
     }
   })
 
+  it('300/4/5 保留原始端口顺序，范围和串口信号不拆分，空代号不从图形补号', () => {
+    const p = linked([
+      ['301/1/1', ''], ['300/4/5', '1-8', 'Ethernet 1', 'X101'],
+      ['300/4/5', '', 'USB', 'X4'], ['300/4/5', 'CTS/RTS/GND/RXD/TXD', 'RS232', 'X5'],
+      ['300/4/5', '1-9', 'CH1', 'X6'], ['300/4/5', '', 'OPT_ENET 2', 'X102'],
+    ])
+    multiline(p, 0, [['300/4/5', '36', '1', 'X4', 'USB'], ['300/4/5', '36', '1-8', 'X101', 'Other']])
+    const { ads, rows, ext, facts } = convert(p)
+    const name = '网络电缆连接点/总线电缆连接点, 开关连接点'
+    const leaf = ads.resources.features.find(f => f.name === name)!
+    expect([...catalog.withSymbol, ...catalog.nameOnly].filter(f => f.name === name))
+      .toEqual([expect.objectContaining({ featureId: 3956, path: leaf.featurePath, leaf: true })])
+    expect(rows.slice(0, 5)).toEqual([
+      ['X101', 'X101.1-8', 'Ethernet 1'], ['X4', null, 'USB'], ['X5', 'X5.CTS/RTS/GND/RXD/TXD', 'RS232'],
+      ['X6', 'X6.1-9', 'CH1'], ['X102', null, 'OPT_ENET 2'],
+    ].map(([plugLocationAuto, linkPointIndex, linkPointDesc], i) => ({
+      id: i + 1, isMainFunction: false, featureDefinition: name, plugLocationAuto, linkPointIndex, linkPointDesc,
+    })))
+    expect(ext.templateRows).toEqual([1, 2, 3, 4, 5, 0].map((templateIndex, i) => ({ templateIndex, rowId: i + 1 })))
+    expect(ext.approximateRowIds).toBeUndefined()
+    expect(facts).toMatchObject({ sourceTemplateCount: 6, parsedTemplateCount: 6, mappedTemplateCount: 6 })
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    const plain = convert(p, false, false)
+    expect(plain.ext).toBeUndefined()
+    expect(plain.rows).toEqual(rows)
+  })
+
+  it('300/4/5 与常规网络点分开，只有插头的模板也能单独输出', () => {
+    const p = linked([['300/4/5', '', 'USB', 'X4']])
+    const { rows, facts } = convert(p)
+    expect(rows).toEqual([{ id: 1, linkPointIndex: null, linkPointDesc: 'USB', plugLocationAuto: 'X4',
+      featureDefinition: '网络电缆连接点/总线电缆连接点, 开关连接点', isMainFunction: false }])
+    expect(facts).toMatchObject({ parsedTemplateCount: 1, mappedTemplateCount: 1 })
+    const pair = linked([['300/4/5', '1', 'USB', 'X4'], ['300/4/1', '1', 'RxD', 'X2']])
+    const mixed = convert(pair)
+    expect(mixed.rows[0]).toEqual({ ...rows[0], linkPointIndex: 'X4.1' })
+    expect(mixed.rows[1].featureDefinition).toBe('网络电缆连接点/总线电缆连接点, 常规')
+    expect(mixed.ext.approximateRowIds).toEqual([2])
+    expect(mixed.ads.materials[0].macroRefKey).toBeUndefined()
+  })
+
+  it('300/4/5 缺失插头、源索引不符、位置冲突或多槽时不推断开关连接点', () => {
+    const p = linked([
+      ['300/4/5', '1'], ['300/4/5', '1', 'USB', 'X4'], ['300/4/5', '1\n2', '', 'X5'],
+      ['300/4/5', '1-8', '', 'X6'], ['300/4/5', '', 'CH2', 'X7'], ['300/4/5', '.', '', 'X8'],
+    ])
+    p.features[1].properties.sourceDefinition = '300/4/1'
+    const duplicate = p.eplan_source!.part.function_templates[4].find(([k]) => k === 'pos')!
+    duplicate[1] = '4'
+    const { rows, diagnostics } = convert(p)
+    expect(rows).toEqual([])
+    expect(diagnostics.some(d => d.code === 'FEATURE_UNMAPPED')).toBe(true)
+  })
+
   it('仅有插头或点号时不造端子号，禁用备注和宏也保留原生材料行', () => {
     const p = linked([
       ['301/1/1', ''], ['300/4/1', '', 'Ethernet', 'X150 P1'], ['300/4/1', '.', '', 'X2'],

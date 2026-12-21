@@ -74,6 +74,9 @@ def source_inventory(path, evidence=None, earth=None):
                             variants.append((ft, view))
                             if ft == 1:
                                 points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
+                            if ft == 4:
+                                points.extend(dict(o, variant=view, overview=True) for lib, o in objects
+                                              if libraries.get(lib) == "SPECIAL" and o["definition"] == "300/4/5")
                             if ft == 4 and earth is not None:
                                 overview.extend(dict(o, variant=view) for lib, o in objects
                                                 if libraries.get(lib) == "SPECIAL" and o["master"] == "13")
@@ -83,7 +86,7 @@ def source_inventory(path, evidence=None, earth=None):
                                 libraries[node.get("ID")] = node.get("Name")
                             elif node.tag == "P11":
                                 continue  # Keep the immediate child's plug and part reference until O17 closes.
-                            elif node.tag == "O17" and node.get("A1262") in ("0", "13", "22", "43"):
+                            elif node.tag == "O17" and node.get("A1262") in ("0", "13", "22", "34", "36", "43"):
                                 props = node.find("P11")
                                 attrs = props.attrib if props is not None else {}
                                 objects.append((node.get("A1261"), dict(
@@ -300,6 +303,21 @@ def connector_match(code, header, props, index, row):
             return "pe_contact"
 
 
+SWITCH_PORT = "网络电缆连接点/总线电缆连接点, 开关连接点"
+
+
+def switch_match(row, plug, designation, description):
+    # A switch socket is one port even for a range or a list of signal names.
+    if (not plug or re.search(r"[;¶\r\n]", plug + designation)
+            or re.fullmatch(r"\.+", plug) or re.fullmatch(r"\.+", designation)):
+        return False
+    pin = plug + "." + designation if designation else None
+    return (row.get("featureDefinition") == SWITCH_PORT and row.get("isMainFunction") is False
+            and row.get("plugLocationAuto") == plug and "linkPointIndex" in row and row["linkPointIndex"] == pin
+            and row.get("linkPointDesc", "") == (description or "")
+            and not any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "symbolName", "symbolLibraryName")))
+
+
 def function_evidence(code, template, row, pin, plug, desc, part, objects):
     raw = next((v for k, v in template.attrib.items() if k.lower() == "connectiondesignation"), "")
     labels = [s.strip() for s in re.split(r"\r?\n|¶", raw)]
@@ -325,7 +343,7 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
         if leaf or row.get("featureDesc") != DESCRIBED[code] or symbol != ("SPECIAL", "DC" if voltage else "DCP2"):
             return
         master = "0" if voltage else "22"
-    candidates = [o for o in objects if o["master"] == master and o["plug"] == plug
+    candidates = [o for o in objects if not o.get("overview") and o["master"] == master and o["plug"] == plug
                   and o["designation"].partition(";")[0] == labels[0]
                   and (code != "300/99/0" or o["variant"] == 0)]
     if len(candidates) != 1 or candidates[0]["definition"] != code:
@@ -381,6 +399,8 @@ def functions(templates, other, boxes, detail, objects):
         references[i] = by_id[rid]
         used.add(rid)
     header = None
+    switch_ids = []
+    positions = Counter(t.get("pos", "").strip() for t in templates)
     for i, template in enumerate(templates):
         props = {k.lower(): v.strip() for k, v in template.attrib.items()}
         definition = "/".join(props.get("functiondef" + k, "?") for k in ("category", "group", "id"))
@@ -404,7 +424,27 @@ def functions(templates, other, boxes, detail, objects):
         leaf = row.get("featureDefinition")
         desc = props.get("connectiondescription")
         desc_ok = not desc or desc == (row.get("linkPointDesc") or "").strip()
-        if definition in PLUG or definition in PIN or definition in PE_PIN:
+        proof = None
+        if definition == "300/4/5":
+            counts["switch_templates"] += 1
+            # Drawings may omit or contradict the part designation. Report
+            # agreement separately, never promote a drawing to a source pin.
+            proof = {"plcbussystem": props.get("plcbussystem")}
+            for view in ("multiline", "overview"):
+                hits = [o for o in objects if bool(o.get("overview")) == (view == "overview")
+                        and o["definition"] == definition and o["plug"] == plug and o["designation"] == raw
+                        and o["description"] == (desc or "")]
+                proof[view] = hits[0]["object"] if len(hits) == 1 else None
+                counts["switch_" + view] += int(bool(proof[view]))
+            if (indexed and props.get("pos") and positions[props["pos"]] == 1
+                    and switch_match(row, plug, raw, desc) and row["id"] not in approx):
+                switch_ids.append(row["id"])
+                kind, slots = "switch_port", 1
+                counts["switch_match"] += 1
+                counts["switch_numbered" if raw else "switch_plug_only"] += 1
+                counts["slots_label" if raw else "slots_plug"] += 1
+                counts["slots_desc"] += 1
+        elif definition in PLUG or definition in PIN or definition in PE_PIN:
             counts["connector_templates"] += 1
             if indexed and i < len(by_id) and other["features"][i] is row:
                 kind = connector_match(definition, header, props, i, row)
@@ -442,7 +482,6 @@ def functions(templates, other, boxes, detail, objects):
                 counts[kind] += 1
         if row and kind:
             status = "approx" if row["id"] in approx else "candidate"
-        proof = None
         if definition in PLC or definition in CONTACT or definition in DESCRIBED:
             proof = function_evidence(definition, template, row, pin, plug, desc, detail["part"], objects)
             if proof:
@@ -476,6 +515,9 @@ def functions(templates, other, boxes, detail, objects):
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
                             target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
                             evidence=proof, slots=len(labels), matched=slots))
+    saved_ports = [r["id"] for r in other.get("features", []) if r.get("featureDefinition") == SWITCH_PORT]
+    if saved_ports != switch_ids or switch_ids != sorted(switch_ids):
+        counts["switch_mismatch"] += 1
     counts["unexpected_details"] += sum(details.values())
     for key, ids in quality_rows.items():
         if sorted(ext.get(key, [])) != sorted(ids):
@@ -772,6 +814,11 @@ def compare(path, output, check_earth=False):
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             effective = templates or part.findall("functiontemplate")
             functions(effective, other, boxes, detail, objects)
+            if counts["switch_templates"]:
+                saved = src.get("variant" if templates else "part", {}).get("function_templates")
+                expected = [[list(pair) for pair in node.items()] for node in effective]
+                if material.get("macroRefKey") or saved != expected:
+                    counts["switch_mismatch"] += 1
             if counts["connector_templates"] or (siblings and plug_family and not effective):
                 if material.get("macroRefKey") or len(other.get("features", [])) != len(effective):
                     counts["quality_mismatch"] += 1
@@ -813,6 +860,8 @@ if __name__ == "__main__":
                         help="Require sibling part variants in the input set and check the catalog")
     parser.add_argument("--require-connectors", action="store_true",
                         help="Require plug definitions and contacts, and check all native function rows")
+    parser.add_argument("--require-switch-ports", action="store_true",
+                        help="Require 300/4/5 templates and verify each native switch port independently of other families")
     parser.add_argument("--require-quantities", action="store_true",
                         help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
@@ -832,6 +881,9 @@ if __name__ == "__main__":
                 check_catalog(c)
             if args.check_earth and c["earth_verified"] != c["earth_pins"]:
                 raise ValueError(f"Earth evidence: {c['earth_verified']}/{c['earth_pins']} verified")
+            if args.require_switch_ports and (c["switch_match"] != c["switch_templates"] or c["switch_mismatch"]):
+                raise ValueError(f"Switch ports: {c['switch_match']}/{c['switch_templates']} verified, "
+                                 f"{c['switch_mismatch']} order, source or binding errors")
             if (args.check_details or args.check_earth) and (
                     c["detail_match"] != c["detail_expected"] or c["unexpected_details"]
                     or c["missing_review_warning"] or c["quality_mismatch"]):
@@ -839,9 +891,11 @@ if __name__ == "__main__":
                                  f"{c['unexpected_details']} extra, {c['missing_review_warning']} warnings missing, "
                                  f"{c['quality_mismatch']} flags incorrect")
             if (args.check_functions or args.require_connectors) and (
-                    c["unmatched"] or c["approx"] or c["quality_mismatch"] or c["slots"] != c["slots_native"]):
+                    c["unmatched"] or c["approx"] or c["quality_mismatch"] or c["switch_mismatch"]
+                    or c["slots"] != c["slots_native"]):
                 raise ValueError(f"Function mismatch: {c['unmatched']} missing, {c['approx']} approximate, "
-                                 f"{c['quality_mismatch']} flags, {c['slots_native']}/{c['slots']} slots")
+                                 f"{c['quality_mismatch']} flags, {c['switch_mismatch']} switch port errors, "
+                                 f"{c['slots_native']}/{c['slots']} slots")
             verified.update(c)
         except Exception as exc:
             record["failure"] = str(exc)
@@ -852,6 +906,9 @@ if __name__ == "__main__":
         failed = True
     if args.require_connectors and not (verified["connector"] and (verified["contact"] or verified["pe_contact"])):
         print("No verified plug definition and contacts in this set", file=sys.stderr)
+        failed = True
+    if args.require_switch_ports and not verified["switch_match"]:
+        print("No verified 300/4/5 switch ports in this set", file=sys.stderr)
         failed = True
     if args.require_quantities and not verified["quantity_match"]:
         print("No verified component quantity in this set", file=sys.stderr)

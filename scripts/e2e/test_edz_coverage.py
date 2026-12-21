@@ -1,7 +1,7 @@
 """Offline regression checks for the EDZ coverage verifier. No manufacturer data needed."""
 import runpy
 import unittest
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
@@ -9,6 +9,34 @@ audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 
 
 class CoverageTest(unittest.TestCase):
+    def test_switch_ports_preserve_designation_and_plug_only_rows(self):
+        check = audit["switch_match"]
+        port = dict(id=1, featureDefinition="网络电缆连接点/总线电缆连接点, 开关连接点", isMainFunction=False,
+                    plugLocationAuto="X101", linkPointIndex="X101.1-8", linkPointDesc="Ethernet 1")
+        self.assertTrue(check(port, "X101", "1-8", "Ethernet 1"))
+        for field, value in (("plugLocationAuto", "X102"), ("linkPointDesc", ""), ("linkPointIndex", "X101.1"),
+                             ("featureDefinition", "网络电缆连接点/总线电缆连接点, 常规"), ("isMainFunction", True),
+                             ("symbolName", "NWB1CPPOJIC"), ("featureId", 3956)):
+            with self.subTest(field=field):
+                self.assertFalse(check({**port, field: value}, "X101", "1-8", "Ethernet 1"))
+        usb = dict(port, id=2, plugLocationAuto="X4", linkPointIndex=None, linkPointDesc="USB")
+        self.assertTrue(check(usb, "X4", "", "USB"))
+        self.assertFalse(check(dict(usb, linkPointIndex="X4.1"), "X4", "", "USB"))
+        self.assertFalse(check(dict(usb, linkPointIndex="X4."), "X4", ".", "USB"))
+
+        templates = fromstring('<part><functiontemplate functiondefcategory="300" functiondefgroup="4" '
+                               'functiondefid="5" pos="1" terminalNr="X101" connectionDesignation="1-8" '
+                               'connectiondescription="Ethernet 1"/><functiontemplate functiondefcategory="300" '
+                               'functiondefgroup="4" functiondefid="5" pos="2" terminalNr="X4" '
+                               'connectiondescription="USB"/></part>')
+        links = [dict(templateIndex=i, rowId=i + 1) for i in range(2)]
+        for rows, errors in (([port, usb], 0), ([usb, port], 1), ([port, usb, dict(usb, id=3)], 1)):
+            other = dict(features=rows, edzImport=dict(templateRows=links))
+            detail = dict(counts=Counter(), definitions=defaultdict(Counter))
+            audit["functions"](templates, other, [], detail, [])
+            self.assertEqual(detail["counts"]["switch_match"], 2)
+            self.assertEqual(detail["counts"]["switch_mismatch"], errors)
+
     def test_connector_needs_exact_native_fields_and_parent_definition(self):
         check = audit["connector_match"]
         main = dict(id=1, isMainFunction=True, linkPointIndex=None, featureDefinition="插头定义，母插针")

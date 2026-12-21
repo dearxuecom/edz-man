@@ -1,0 +1,20 @@
+file,source_position,ads_row,plug,designation,description,ads_pin,review_reason
+HIR.942141020.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141024.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141025.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141026.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141027.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141028.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141029.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141030.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.942141031.edz,8,5,X4,,USB,,"USB label 1 in drawing, no designation on part"
+HIR.RS20-2400M4M4TDAEHH.edz,9,6,X4,1,USB,X4.1,No matching USB or RJ11 port in these views
+HIR.RS20-2400M4M4TDAEHH.edz,10,7,X5,1-8,RJ11,X5.1-8,No matching USB or RJ11 port in these views
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,13,10,X201,1-8,Ethernet 3,X201.1-8,Drawing uses X103 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,14,11,X202,1-8,Ethernet 4,X202.1-8,Drawing uses X104 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,15,12,X203,1-8,Ethernet 5,X203.1-8,Drawing uses X105 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,16,13,X204,1-8,Ethernet 6,X204.1-8,Drawing uses X106 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,17,14,X205,1-8,PoEthernet 7,X205.1-8,Drawing uses X107 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,18,15,X206,1-8,PoEthernet 8,X206.1-8,Drawing uses X108 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,19,16,X207,1-8,PoEthernet 9,X207.1-8,Drawing uses X109 for this description
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,20,17,X208,1-8,PoEthernet 10,X208.1-8,Drawing uses X110 for this description

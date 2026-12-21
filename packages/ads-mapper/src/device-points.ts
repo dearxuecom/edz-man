@@ -34,7 +34,9 @@ const io = [...plc, 'PLC连接点，I/O，1连接']
 const card = [...plc, 'PLC连接点，卡电源，1个连接']
 const supply = [...plc, 'PLC连接点，电源，1个连接']
 const regular = leaf(3488, io, 'PLC 连接点, 常规')
-const network = leaf(3496, [...plc, 'PLC连接点，网络/总线电缆'], '网络电缆连接点/总线电缆连接点, 常规')
+const networkPath = [...plc, 'PLC连接点，网络/总线电缆']
+const network = leaf(3496, networkPath, '网络电缆连接点/总线电缆连接点, 常规')
+export const switchPort = leaf(3956, networkPath, '网络电缆连接点/总线电缆连接点, 开关连接点')
 const doublePlc = leaf(3936, [...plc, 'PLC连接点，2个连接点'], 'PLC 连接点，常规，2个连接点')
 const variablePlc = leaf(3949, [...plc, 'PLC连接点，可变'], 'PLC 连接点，常规，可变')
 const cardPe = leaf(3943, card, 'PLC 连接点, PLC卡电源(PE)')
@@ -90,7 +92,7 @@ export function isConnectorDefinition(name: string | undefined): boolean {
 }
 
 export function isSourcePoint(name: string | undefined): boolean {
-  return [...plcTargets.values(), doublePlc, variablePlc, cardPe, supplyPe,
+  return [...plcTargets.values(), switchPort, doublePlc, variablePlc, cardPe, supplyPe,
     specialNo, specialNc, delayedNo, delayedNc, mainNo].some(t => t.featureDefinition === name)
 }
 
@@ -181,6 +183,13 @@ function verified(f: Feature, index: number, t: ReturnType<typeof fields>) {
     f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join('/')
 }
 
+// A switch port is one logical socket. "1-8" and "CTS/RTS/GND/RXD/TXD"
+// are literal designations. An absent designation leaves only the plug.
+function validSwitchPort(t: ReturnType<typeof fields>) {
+  return t.unique && !!t.plug && !/[;¶\r\n]/.test(t.plug + t.raw) &&
+    !/^\.+$/.test(t.plug) && !/^\.+$/.test(t.raw.trim())
+}
+
 // Check the owner's multiline O17 objects independently of drawing export.
 // Variable PLC points use the primary view. A power pin can occur only in
 // another representation. Reject ambiguous objects before comparing codes.
@@ -237,7 +246,8 @@ export function unnumberedTemplates(part: Part, points: ReturnType<typeof templa
     if (t.plug) {
       if (/[\r\n¶]/.test(t.plug) || /^\.+$/.test(t.plug)) continue
       row.plugLocationAuto = t.plug
-      const target = definition === '300/4/1' ? network :
+      const target = definition === '300/4/5' && validSwitchPort(t) ? switchPort :
+        definition === '300/4/1' ? network :
         definition === '1302/1/1' ? devices.get('1') : undefined
       if (target) row.featureDefinition = target.featureDefinition
       else if (definition === '1302/2/1') Object.assign(row, { symbolLibraryName: 'SPECIAL', symbolName: 'DCP2' })
@@ -292,7 +302,12 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
     if (linked) indices?.set(f, sourceIndex)
     const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
     const labels = slots.filter(Boolean).map(s => terminal ? terminal + '.' + s : s)
-    if (connection && /^\.+$/.test(designation)) {
+    if (category === '300' && key === '4/5') {
+      // Keep the part template authoritative even if a drawing uses a
+      // different port label. Never substitute the general 4/1 symbol.
+      if (linked && validSwitchPort(t)) match(switchPort, false, { labels, plug: terminal })
+      else match(null)
+    } else if (connection && /^\.+$/.test(designation)) {
       // Keep the source plug, but never make the dot an electrical pin.
       match(null, false, { placeholder: linked && designation === '.' && !!terminal &&
         !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal) &&

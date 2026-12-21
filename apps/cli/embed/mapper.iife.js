@@ -846,7 +846,9 @@ var EdzMapper = (() => {
   var card = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u5361\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
   var supply = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7535\u6E90\uFF0C1\u4E2A\u8FDE\u63A5"];
   var regular = leaf(3488, io, "PLC \u8FDE\u63A5\u70B9, \u5E38\u89C4");
-  var network = leaf(3496, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"], "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4");
+  var networkPath = [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"];
+  var network = leaf(3496, networkPath, "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4");
+  var switchPort = leaf(3956, networkPath, "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5F00\u5173\u8FDE\u63A5\u70B9");
   var doublePlc = leaf(3936, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"], "PLC \u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4\uFF0C2\u4E2A\u8FDE\u63A5\u70B9");
   var variablePlc = leaf(3949, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u53EF\u53D8"], "PLC \u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4\uFF0C\u53EF\u53D8");
   var cardPe = leaf(3943, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(PE)");
@@ -907,6 +909,7 @@ var EdzMapper = (() => {
   function isSourcePoint(name) {
     return [
       ...plcTargets.values(),
+      switchPort,
       doublePlc,
       variablePlc,
       cardPe,
@@ -992,6 +995,9 @@ var EdzMapper = (() => {
   function verified(f, index, t) {
     return t.unique && f.properties.sourceTemplateIndex === String(index) && f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join("/");
   }
+  function validSwitchPort(t) {
+    return t.unique && !!t.plug && !/[;¶\r\n]/.test(t.plug + t.raw) && !/^\.+$/.test(t.plug) && !/^\.+$/.test(t.raw.trim());
+  }
   function evidence(part, t, master) {
     const slots = t.raw.split(/\r?\n|¶/).map((s) => s.trim());
     const [category, group] = t.definition;
@@ -1031,7 +1037,7 @@ var EdzMapper = (() => {
         if (/[\r\n¶]/.test(t.plug) || /^\.+$/.test(t.plug))
           continue;
         row2.plugLocationAuto = t.plug;
-        const target = definition === "300/4/1" ? network : definition === "1302/1/1" ? devices.get("1") : void 0;
+        const target = definition === "300/4/5" && validSwitchPort(t) ? switchPort : definition === "300/4/1" ? network : definition === "1302/1/1" ? devices.get("1") : void 0;
         if (target)
           row2.featureDefinition = target.featureDefinition;
         else if (definition === "1302/2/1")
@@ -1097,7 +1103,12 @@ var EdzMapper = (() => {
         indices?.set(f, sourceIndex);
       const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
       const labels = slots.filter(Boolean).map((s) => terminal ? terminal + "." + s : s);
-      if (connection && /^\.+$/.test(designation)) {
+      if (category === "300" && key3 === "4/5") {
+        if (linked && validSwitchPort(t))
+          match(switchPort, false, { labels, plug: terminal });
+        else
+          match(null);
+      } else if (connection && /^\.+$/.test(designation)) {
         match(null, false, { placeholder: linked && designation === "." && !!terminal && !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal) && ["1302/1/1", "1302/2/1", "300/4/1"].includes(t.definition.join("/")) });
       } else if (category === "1302" && f.properties.kind === "Generic") {
         const target = devices.get(id);
@@ -27999,8 +28010,10 @@ var EdzMapper = (() => {
       }
       const indices = /* @__PURE__ */ new Map();
       const points = templateTargets(part, indices);
-      const pending = this.standalone ? [] : unnumberedTemplates(part, points);
-      const featureRows = pending.length && !part.features.some((f) => f.feature_type === "function-template") ? [] : this.buildFeatures(part, out, points, indices);
+      const unnumbered = this.standalone ? [] : unnumberedTemplates(part, points);
+      const pending = unnumbered.filter((p) => p.target !== switchPort);
+      const ports = unnumbered.filter((p) => p.target === switchPort);
+      const featureRows = pending.length && !ports.length && !part.features.some((f) => f.feature_type === "function-template") ? [] : this.buildFeatures(part, out, points, indices, ports);
       out.emaDescriptionCount = applyEmaDescriptions(part, featureRows);
       const override = applyNameOverride(part, featureRows, this.standalone ? "off" : this.opts.nameOverride);
       const rows = override.rows;
@@ -28082,7 +28095,7 @@ var EdzMapper = (() => {
         }
       }
       out.ema = emaConnections(part, rows, device2?.linkWindow, dual, plc2, groups);
-      out.additionalTemplates = (out.additionalTemplates ?? 0) + pending.filter((p) => !p.parsed).length;
+      out.additionalTemplates = (out.additionalTemplates ?? 0) + unnumbered.filter((p) => !p.parsed).length;
       const nativePlc = out.ema.some((v) => v.plcFrames?.some((f) => f.native));
       const drawn = /* @__PURE__ */ new Set();
       if (out.deviceBox?.views)
@@ -28737,13 +28750,13 @@ var EdzMapper = (() => {
      *
      * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
      */
-    buildFeatures(part, refs = {}, points = templateTargets(part), indices) {
+    buildFeatures(part, refs = {}, points = templateTargets(part), indices, ports = []) {
       if (this.standalone)
         return [];
       const templates = part.features.filter((f) => f.feature_type === "function-template");
       const rows = [];
       const text = [part.name, part.description, part.type_number, part.part_number].filter(Boolean).join(" ");
-      if (!templates.length) {
+      if (!templates.length && !ports.length) {
         const connector = connectorTemplates(part);
         if (connector) {
           if (!connector.length) {
@@ -28770,7 +28783,20 @@ var EdzMapper = (() => {
         this.push("info", "NO_FEATURE_TEMPLATE", `\u90E8\u4EF6 ${part.part_number} \u65E0\u529F\u80FD\u6A21\u677F\u4E14\u540D\u79F0\u65E0\u89E6\u70B9\u58F0\u660E\uFF0C\u672A\u4EA7\u529F\u80FD\u884C`);
         return rows;
       }
+      let nextPort = 0;
+      const insertPortsBefore = (index) => {
+        while (nextPort < ports.length && ports[nextPort].index < index) {
+          const port = ports[nextPort++];
+          this.registerFeature(switchPort);
+          const rowId = rows.length + 1;
+          rows.push({ ...port.row, id: rowId });
+          (refs.templateRows ?? (refs.templateRows = [])).push({ templateIndex: port.index, rowId });
+        }
+      };
       templates.forEach((f, i) => {
+        const templateIndex = indices?.get(f);
+        if (templateIndex != null)
+          insertPortsBefore(templateIndex);
         const point = points.get(f);
         if (point?.placeholder)
           return;
@@ -28825,7 +28851,6 @@ var EdzMapper = (() => {
             row2[k] = String(v);
           }
         }
-        const templateIndex = indices?.get(f);
         if (templateIndex != null) {
           const link = { templateIndex, rowId: rows.length + 1 };
           (refs.templateRows ?? (refs.templateRows = [])).push(link);
@@ -28834,6 +28859,7 @@ var EdzMapper = (() => {
         }
         rows.push(row2);
       });
+      insertPortsBefore(Infinity);
       return rows;
     }
     pinsFromProperties(f) {

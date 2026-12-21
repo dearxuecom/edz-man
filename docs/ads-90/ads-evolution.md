@@ -1,12 +1,18 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 13 · Bus codes and ports without pin numbers
+
+[The switch port checks](phase13.md) show that ADS 1.0 can carry the switch definition, plug, literal designation and description. The EDZ `plcbussystem` codes `0`, `4`, `9`, `24` and `26` only survive in the optional source templates. A future ADS revision could add a namespaced bus system field with a separate source value, including an explicit zero. Keep the protocol independent of the port role and of human-readable labels such as `USB`. No undocumented schema fields are emitted today.
+
+An importer should retain `plugLocationAuto` on all 101 rows whose `linkPointIndex` is null. Test an export and reimport of HIR.942014002 with the part values kept authoritative. X101 and X102 should remain distinct unnumbered optical sockets, and X5 should retain the literal `1-8`. In HIR.942141020, a drawing shows USB pin 1 while the part supplies only X4. Preserve both representations and flag the discrepancy for review.
 
 ## Phase 12 · Connector contact identity
 

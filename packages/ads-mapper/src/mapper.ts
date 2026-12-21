@@ -79,7 +79,7 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { connectorTemplates, templateTargets, unnumberedTemplates } from './device-points.js'
+import { connectorTemplates, switchPort, templateTargets, unnumberedTemplates } from './device-points.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
@@ -616,9 +616,11 @@ export class AdsMapper {
     // templates whose leaf is selected by the normal feature inference.
     const indices = new Map<Feature, number>()
     const points = templateTargets(part, indices)
-    const pending = this.standalone ? [] : unnumberedTemplates(part, points)
-    const featureRows = pending.length && !part.features.some(f => f.feature_type === 'function-template')
-      ? [] : this.buildFeatures(part, out, points, indices)
+    const unnumbered = this.standalone ? [] : unnumberedTemplates(part, points)
+    const pending = unnumbered.filter(p => p.target !== switchPort)
+    const ports = unnumbered.filter(p => p.target === switchPort)
+    const featureRows = pending.length && !ports.length && !part.features.some(f => f.feature_type === 'function-template')
+      ? [] : this.buildFeatures(part, out, points, indices, ports)
     out.emaDescriptionCount = applyEmaDescriptions(part, featureRows)
     const override = applyNameOverride(part, featureRows, this.standalone ? 'off' : this.opts.nameOverride)
     const rows = override.rows
@@ -715,7 +717,7 @@ export class AdsMapper {
     out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups)
     // Match electrical geometry against numbered rows first. Inserting
     // anonymous functions earlier would shift row ids or create false pins.
-    out.additionalTemplates = (out.additionalTemplates ?? 0) + pending.filter(p => !p.parsed).length
+    out.additionalTemplates = (out.additionalTemplates ?? 0) + unnumbered.filter(p => !p.parsed).length
     const nativePlc = out.ema.some(v => v.plcFrames?.some(f => f.native))
     const drawn = new Set<string>()
     if (out.deviceBox?.views) drawn.add('DC')
@@ -1420,7 +1422,7 @@ export class AdsMapper {
    * `linkPointIndex` 用 pins 串（空格分隔），对齐网格「连接点代号」列。
    */
   private buildFeatures(part: Part, refs: BuiltRefs = {}, points = templateTargets(part),
-    indices?: Map<Feature, number>): AdsMaterialFeatureItem[] {
+    indices?: Map<Feature, number>, ports: ReturnType<typeof unnumberedTemplates> = []): AdsMaterialFeatureItem[] {
     if (this.standalone) return []
     const templates = part.features.filter((f) => f.feature_type === 'function-template')
     const rows: AdsMaterialFeatureItem[] = []
@@ -1428,7 +1430,7 @@ export class AdsMapper {
       .filter(Boolean)
       .join(' ')
 
-    if (!templates.length) {
+    if (!templates.length && !ports.length) {
       const connector = connectorTemplates(part)
       if (connector) {
         if (!connector.length) {
@@ -1466,7 +1468,21 @@ export class AdsMapper {
       return rows
     }
 
+    // Optical and USB sockets may omit the designation between numbered
+    // ports. Insert them in XML order before assigning row IDs and links.
+    let nextPort = 0
+    const insertPortsBefore = (index: number) => {
+      while (nextPort < ports.length && ports[nextPort].index < index) {
+        const port = ports[nextPort++]
+        this.registerFeature(switchPort)
+        const rowId = rows.length + 1
+        rows.push({ ...port.row, id: rowId })
+        ;(refs.templateRows ??= []).push({ templateIndex: port.index, rowId })
+      }
+    }
     templates.forEach((f, i) => {
+      const templateIndex = indices?.get(f)
+      if (templateIndex != null) insertPortsBefore(templateIndex)
       const point = points.get(f)
       if (point?.placeholder) return
       const pins = point?.labels ??
@@ -1530,7 +1546,6 @@ export class AdsMapper {
           ;(row as Record<string, unknown>)[k] = String(v)
         }
       }
-      const templateIndex = indices?.get(f)
       if (templateIndex != null) {
         const link = { templateIndex, rowId: rows.length + 1 }
         ;(refs.templateRows ??= []).push(link)
@@ -1538,6 +1553,7 @@ export class AdsMapper {
       }
       rows.push(row)
     })
+    insertPortsBefore(Infinity)
     return rows
   }
 
