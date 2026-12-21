@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Phase 9 · Function template review](phase9.md)** · [70 rows](phase9-rows.csv) · [Per-file results](phase9-files.csv). All 2,054 original templates have a corresponding row or box. Of the 70 reviewed, 37 use matching definitions, 19 use a native symbol and a description, and 14 retain a conflict between the PE definition and FE signal. The [ADS proposals](ads-evolution.md) address these distinctions.
+
 **[Phase 8 · Part variants, quantities and multilingual text](phase8.md)** · [Per-file results](phase8-files.csv) · [OpenECraft model](openecraft.md). The 23 original exports contain 98 matched materials, 24 nested properties and 803 language entries. The assembly and sibling variant results come from separate controls. Independent manufacturer validation remains open.
 
 **[Phase 7 · Variant properties, photos and accessories](phase7.md)** · [Per-file results](phase7-files.csv). The saved ADS files contain 299/299 nonzero variant values in labeled text, 94/94 original product photos and 6/6 external accessory targets. The optional metadata preserves each position and required flag. See the [ADS proposals](ads-evolution.md) for the remaining format limitations.

@@ -823,6 +823,9 @@ var EdzMapper = (() => {
   var regular = leaf(3488, io, "PLC \u8FDE\u63A5\u70B9, \u5E38\u89C4");
   var network = leaf(3496, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u7F51\u7EDC/\u603B\u7EBF\u7535\u7F06"], "\u7F51\u7EDC\u7535\u7F06\u8FDE\u63A5\u70B9/\u603B\u7EBF\u7535\u7F06\u8FDE\u63A5\u70B9, \u5E38\u89C4");
   var doublePlc = leaf(3936, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C2\u4E2A\u8FDE\u63A5\u70B9"], "PLC \u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4\uFF0C2\u4E2A\u8FDE\u63A5\u70B9");
+  var variablePlc = leaf(3949, [...plc, "PLC\u8FDE\u63A5\u70B9\uFF0C\u53EF\u53D8"], "PLC \u8FDE\u63A5\u70B9\uFF0C\u5E38\u89C4\uFF0C\u53EF\u53D8");
+  var cardPe = leaf(3943, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(PE)");
+  var supplyPe = leaf(3954, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(PE)");
   var cardL = leaf(3940, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(L)");
   var supplyL = leaf(3952, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(L)");
   var plcTargets = /* @__PURE__ */ new Map([
@@ -849,6 +852,23 @@ var EdzMapper = (() => {
   var specialNo = leaf(3534, no, "\u5E38\u5F00\u89E6\u70B9,\u5E38\u89C4");
   var specialNc = leaf(3557, nc, "\u5E38\u95ED\u89E6\u70B9,\u5E38\u89C4");
   var mainNo = leaf(3437, no, "\u5E38\u5F00\u89E6\u70B9,\u4E3B\u89E6\u70B9");
+  var delayedNo = {
+    ...leaf(3536, no, "\u5E38\u5F00\u89E6\u70B9,\u65AD\u5F00\u5EF6\u65F6"),
+    symbolName: "SOV",
+    symbolId: 402,
+    symbolLibraryName: "IEC_SYS_Symbol"
+  };
+  var delayedNc = {
+    ...leaf(3559, nc, "\u5E38\u95ED\u89E6\u70B9,\u65AD\u5F00\u5EF6\u65F6"),
+    symbolName: "OOV",
+    symbolId: 424,
+    symbolLibraryName: "IEC_SYS_Symbol"
+  };
+  function dualDescription(id) {
+    const role = devices.get(id);
+    if (role && id !== "1")
+      return role.featureDefinition + ",2 \u4E2A\u8FDE\u63A5\u70B9";
+  }
   function devicePointName([category, group, id]) {
     if (category === "1302" && group === "1")
       return devices.get(id)?.featureDefinition;
@@ -857,7 +877,18 @@ var EdzMapper = (() => {
     return [...devices.values()].some((t) => t.featureDefinition === name);
   }
   function isSourcePoint(name) {
-    return [...plcTargets.values(), doublePlc, specialNo, specialNc, mainNo].some((t) => t.featureDefinition === name);
+    return [
+      ...plcTargets.values(),
+      doublePlc,
+      variablePlc,
+      cardPe,
+      supplyPe,
+      specialNo,
+      specialNc,
+      delayedNo,
+      delayedNc,
+      mainNo
+    ].some((t) => t.featureDefinition === name);
   }
   function sourceTemplates(part) {
     const source = part.eplan_source;
@@ -892,6 +923,23 @@ var EdzMapper = (() => {
   function verified(f, index, t) {
     return t.unique && f.properties.sourceTemplateIndex === String(index) && f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join("/");
   }
+  function corroborated(part, t, master) {
+    const slots = t.raw.split(/\r?\n|¶/).map((s) => s.trim());
+    const [category, group] = t.definition;
+    const objects = (part.variants ?? []).filter((v) => v.function_type === 1 && (category !== "300" || group !== "99" || v.variant_id === 0)).flatMap((v) => v.ema_functions ?? []).filter((o2) => o2.special && o2.master === master && o2.plug === t.plug && o2.designation.split(";", 1)[0].trim() === slots[0]);
+    if (objects.length !== 1)
+      return false;
+    const [o] = objects;
+    if (o.definition.join("/") !== t.definition.join("/"))
+      return false;
+    if (master === "0")
+      return !o.designation && !!part.source_number && o.part_reference === part.source_number;
+    const labels = o.designation.split(";").map((s) => s.trim());
+    if (master === "22") {
+      return labels.length === 2 && labels[1] === (slots[1] ?? slots[0]);
+    }
+    return slots.join(";") === labels.join(";") && t.desc.replace(/\r?\n|¶/g, ";") === o.description;
+  }
   function unnumberedTemplates(part, points) {
     const pending = [];
     const source = sourceTemplates(part);
@@ -916,6 +964,16 @@ var EdzMapper = (() => {
         else
           continue;
         pending.push({ index, row: row2, target, parsed: dot });
+      } else if (definition === "700/99/1") {
+        if (index !== 0 || t.forbidMain || part.eplan_source?.device_boxes?.length || source.some((s, i) => i > 0 && s.definition.join("/") === definition) || !corroborated(part, t, "0"))
+          continue;
+        pending.push({ index, parsed: false, row: {
+          ...row2,
+          isMainFunction: true,
+          symbolLibraryName: "SPECIAL",
+          symbolName: "DC",
+          featureDesc: "\u7535\u538B\u6E90,\u53EF\u53D8"
+        } });
       } else {
         const symbol = definition === "1303/1/1" ? "DC" : definition === "301/1/1" ? "PLCC" : definition === "1302/2/1" ? "DCP2" : void 0;
         if (!symbol)
@@ -973,20 +1031,27 @@ var EdzMapper = (() => {
         } else if (group === "1" && slots.length === 1 && explicitPlug) {
           match(target, false, { labels, plug: terminal });
         } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first || numberedPair)) {
-          match(target, id !== "1", { dualSymbol: id === "1", labels, plug: terminal });
+          const featureDesc = id !== "1" && corroborated(part, t, "22") ? dualDescription(id) : void 0;
+          const dualSymbol = id === "1" || !!featureDesc;
+          match(target, !dualSymbol, { dualSymbol, featureDesc, labels, plug: terminal });
         } else if (group === "2" && !terminal && id !== "4" && (slots.length === 2 && (!slots[1] || slots[1] === first) || slots.length === 1 && physical.has(first))) {
           match(target, true);
         } else
           match(null);
       } else if (category === "300" && linked && key3 === "99/0" && slots.length === 2 && slots[0] && slots[0] === slots[1]) {
-        match(doublePlc, true, { labels, plug: terminal });
+        const confirmed = corroborated(part, t, "43");
+        match(confirmed ? variablePlc : doublePlc, !confirmed, { labels, plug: terminal });
       } else if (category === "300" && !/[\s¶]/.test(pin)) {
         const target = plcTargets.get(key3);
         if (!target)
           continue;
         const power = group === "2" || group === "3";
         const concordant = id === "3" ? /^N$/i.test(description) : id === "6" ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description);
-        if (power && (id === "4" || !concordant)) {
+        if (linked && key3 === "99/0" && corroborated(part, t, "13")) {
+          match(variablePlc, false, { plug: terminal });
+        } else if (linked && power && id === "4" && /^(PE|FE)$/.test(description) && corroborated(part, t, "13")) {
+          match(group === "2" ? cardPe : supplyPe, false, { plug: terminal, signalConflict: description === "FE" });
+        } else if (power && (id === "4" || !concordant)) {
           match(plcTargets.get(group + "/4"), true);
         } else if (group === "4") {
           match(target, !(linked && terminal && physical.has(pin)), { plug: terminal });
@@ -995,7 +1060,10 @@ var EdzMapper = (() => {
       } else if (key3 === "1/6" && (category === "201" || category === "202")) {
         const [a, b] = f.pins;
         const valid = f.pins.length === 2 && (category === "201" ? /^\d+7$/ : /^\d+5$/).test(a) && String(Number(a) + 1) === b;
-        match(valid ? category === "201" ? specialNo : specialNc : null, true);
+        if (valid && linked)
+          match(category === "201" ? delayedNo : delayedNc);
+        else
+          match(valid ? category === "201" ? specialNo : specialNc : null, true);
       } else if (!category && /^(1¶2|3¶4|5¶6)$/.test(pin) && /\bcontactor\b/i.test(part.name ?? "")) {
         match(mainNo, true);
       }
@@ -11595,7 +11663,7 @@ var EdzMapper = (() => {
         unique(objects, label2, f.object);
         const index = slots.filter(Boolean).join(" ");
         const row2 = byLabel.get(index);
-        const dual = group === "2" && id === "1" && row2?.symbolLibraryName === "SPECIAL" && row2.symbolName === "DCP2";
+        const dual = group === "2" && row2?.symbolLibraryName === "SPECIAL" && row2.symbolName === "DCP2" && (id === "1" ? !row2.featureDesc : !!row2.featureDesc && row2.featureDesc === dualDescription(id));
         if (targets.get(index) === f.definition.join("/") && row2?.id != null && (dual || row2.featureDefinition === devicePointName([category, "1", id])))
           matches.set(f.object, row2.id);
       }
@@ -13390,6 +13458,8 @@ var EdzMapper = (() => {
       declaredPictures: 0,
       mappedTemplates: 0,
       approximateTemplates: 0,
+      describedTemplates: 0,
+      signalConflicts: 0,
       schematicViews: 0,
       windowViews: 0,
       graphicOnlyViews: 0,
@@ -13442,6 +13512,8 @@ var EdzMapper = (() => {
         counts.parsedTemplates += f.parsedTemplateCount ?? 0;
         counts.mappedTemplates += f.mappedTemplateCount ?? 0;
         counts.approximateTemplates += f.approximateRowCount ?? 0;
+        counts.describedTemplates += f.describedRowCount ?? 0;
+        counts.signalConflicts += f.signalConflictRowCount ?? 0;
       }
       counts.schematicViews += f.schematicViewCount ?? 0;
       counts.windowViews += f.windowMacroVariantCount ?? 0;
@@ -13483,7 +13555,7 @@ var EdzMapper = (() => {
       ...c.nestedProperties ? [`\u5D4C\u5957\u5C5E\u6027\u5199\u5165\u89C4\u683C ${ratio(c.propertyLabels, c.nestedProperties)}`] : [],
       ...c.descriptionEntries ? [`\u89E3\u6790\u63CF\u8FF0\u548C\u5907\u6CE8\u8BED\u8A00\u6761\u76EE ${c.descriptionEntries} \u6761\uFF08\u542B\u4E2D\u6027\u6587\u672C\uFF09`] : [],
       ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
-      `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C`,
+      `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C\uFF0C\u7B26\u53F7\u52A0\u8BF4\u660E ${c.describedTemplates} \u884C\uFF0C\u529F\u80FD\u4E0E\u4FE1\u53F7\u51B2\u7A81 ${c.signalConflicts} \u884C`,
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
       `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
       ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
@@ -27905,7 +27977,7 @@ var EdzMapper = (() => {
       if (nativePlc)
         drawn.add("PLCC");
       for (const { row: row2, index, target } of pending) {
-        if (row2.symbolName && drawn.delete(row2.symbolName))
+        if (!row2.featureDesc && row2.symbolName && drawn.delete(row2.symbolName))
           continue;
         if (target)
           this.registerFeature(target);
@@ -27915,6 +27987,9 @@ var EdzMapper = (() => {
         rows.push(row2);
         (out.templateRows ?? (out.templateRows = [])).push({ templateIndex: index, rowId: row2.id });
       }
+      const described = rows.flatMap((r) => r.featureDesc && r.symbolName && !r.featureDefinition && r.id ? [r.id] : []);
+      if (described.length)
+        out.describedRowIds = described;
       return out;
     }
     /**
@@ -28035,6 +28110,16 @@ var EdzMapper = (() => {
       const provenance = this.macroProvenanceNotes(part, !!refs.macroRefKey);
       if (refs.approximateRowIds?.length) {
         provenance.push({ code: "FEATURE_APPROX", message: `\u8FD1\u4F3C\u6620\u5C04\u529F\u80FD\u884C ${refs.approximateRowIds.join(", ")}\uFF0C\u8BF7\u6309\u539F\u6A21\u677F\u786E\u8BA4` });
+      }
+      if (refs.describedRowIds?.length) {
+        const message = `\u529F\u80FD\u884C ${refs.describedRowIds.join(", ")} \u7528\u539F\u751F\u7B26\u53F7\u548C\u529F\u80FD\u8BF4\u660E\u4FDD\u7559\u7C7B\u578B\uFF0CADS \u65E0\u5BF9\u5E94\u7684\u552F\u4E00\u529F\u80FD\u5B9A\u4E49`;
+        provenance.push({ code: "FEATURE_DESCRIBED", message });
+        this.push("info", "FEATURE_DESCRIBED", message, { partNumber: part.part_number });
+      }
+      if (refs.signalConflictRowIds?.length) {
+        const message = `\u529F\u80FD\u884C ${refs.signalConflictRowIds.join(", ")} \u7684\u6E90\u529F\u80FD\u5B9A\u4E49\u4E3A PE\uFF0C\u8FDE\u63A5\u70B9\u8BF4\u660E\u4E3A FE\u3002\u4E24\u8005\u5747\u4FDD\u7559\uFF0C\u8BF7\u6838\u5BF9\u63A5\u5730\u7528\u9014`;
+        provenance.push({ code: "FEATURE_SIGNAL_CONFLICT", message });
+        this.push("warning", "FEATURE_SIGNAL_CONFLICT", message, { partNumber: part.part_number });
       }
       const pending = refs.ema?.flatMap((v) => v.unresolved ?? []) ?? [];
       if (pending.length) {
@@ -28169,6 +28254,10 @@ var EdzMapper = (() => {
         });
         if (refs.approximateRowIds?.length)
           ext.approximateRowIds = refs.approximateRowIds;
+        if (refs.describedRowIds?.length)
+          ext.describedRowIds = refs.describedRowIds;
+        if (refs.signalConflictRowIds?.length)
+          ext.signalConflictRowIds = refs.signalConflictRowIds;
         if (refs.templateRows?.length)
           ext.templateRows = refs.templateRows;
         if (refs.accessoryRows?.length)
@@ -28402,6 +28491,8 @@ var EdzMapper = (() => {
           renderedPrimCount: refs.renderedPrimCount ?? 0,
           graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
           ...refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length },
+          ...refs.describedRowIds?.length && { describedRowCount: refs.describedRowIds.length },
+          ...refs.signalConflictRowIds?.length && { signalConflictRowCount: refs.signalConflictRowIds.length },
           ...refs.ema?.length && {
             emaDescriptionCount: refs.emaDescriptionCount,
             recoveredReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.libraryAnchors?.filter((a) => a.applied).length ?? 0), 0),
@@ -28575,6 +28666,10 @@ var EdzMapper = (() => {
         };
         if (point?.plug)
           row2.plugLocationAuto = point.plug;
+        if (point?.featureDesc)
+          row2.featureDesc = point.featureDesc;
+        if (point?.signalConflict)
+          (refs.signalConflictRowIds ?? (refs.signalConflictRowIds = [])).push(rows.length + 1);
         if (point?.dualSymbol) {
           row2.symbolLibraryName = "SPECIAL";
           row2.symbolName = "DCP2";

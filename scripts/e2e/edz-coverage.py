@@ -30,7 +30,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
          "componentposition": "componentGroupItems"}
 
 
-def source_inventory(path):
+def source_inventory(path, evidence=None):
     parts, photos, views = [], {}, {}
     tags = Counter()
     definitions = defaultdict(list)
@@ -60,15 +60,34 @@ def source_inventory(path):
                             definitions[node.get("identname")].append(node.attrib)
                     parts.extend((p, root.attrib) for p in root.findall("part"))
             elif suffix == ".ema":
-                variants = []
+                variants, objects, libraries, points = [], [], {}, []
                 try:
                     for _, node in ET.iterparse(BytesIO(data)):
                         if node.tag == "MacroVariant":
-                            variants.append((int(node.get("MacroFuncType")), int(node.get("VariantId"))))
+                            ft, view = int(node.get("MacroFuncType")), int(node.get("VariantId"))
+                            variants.append((ft, view))
+                            if ft == 1:
+                                points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
+                            objects, libraries = [], {}
+                        elif evidence is not None:
+                            if node.tag == "ESymLib":
+                                libraries[node.get("ID")] = node.get("Name")
+                            elif node.tag == "P11":
+                                continue  # Keep the immediate child's plug and part reference until O17 closes.
+                            elif node.tag == "O17" and node.get("A1262") in ("0", "13", "22", "43"):
+                                props = node.find("P11")
+                                attrs = props.attrib if props is not None else {}
+                                objects.append((node.get("A1261"), dict(
+                                    object=node.get("A1"), master=node.get("A1262"),
+                                    definition="/".join(node.get("A" + str(i), "") for i in (1381, 1382, 1383)),
+                                    plug=attrs.get("P20406") or node.get("A194", ""), owner=attrs.get("P20100_1"),
+                                    designation=node.get("A185", ""), description=node.get("A186", ""))))
                         node.clear()
                 except ET.ParseError:
                     variants = None
                 views[name] = variants
+                if evidence is not None and variants:
+                    evidence[name] = points
             else:
                 photos[name] = hashlib.sha256(data).hexdigest()
     if not parts:
@@ -232,7 +251,60 @@ def resources(article, material, other, index, photos, views, detail):
             and g.get("fields", {}).get("mainFunction")}
 
 
-def functions(templates, other, boxes, detail):
+# Independent expectations for the nine codes reviewed in Phase 9. Test
+# the reopened row itself before looking at any mapper quality annotations.
+PLC = {"300/99/0": "PLC 连接点，常规，可变", "300/2/4": "PLC 连接点, PLC卡电源(PE)",
+       "300/3/4": "PLC 连接点, PLC电源(PE)"}
+CONTACT = {"201/1/6": ("常开触点,断开延时", "SOV", "7"), "202/1/6": ("常闭触点,断开延时", "OOV", "5")}
+DESCRIBED = {"1302/2/2": "PE 设备连接点,2 个连接点", "1302/2/3": "N 设备连接点,2 个连接点",
+             "1302/2/4": "SH 设备连接点,2 个连接点", "700/99/1": "电压源,可变"}
+
+
+def function_evidence(code, template, row, pin, plug, desc, part, objects):
+    raw = next((v for k, v in template.attrib.items() if k.lower() == "connectiondesignation"), "")
+    labels = [s.strip() for s in re.split(r"\r?\n|¶", raw)]
+    if (not row or "featureId" in row or row.get("linkPointIndex") != (pin or None)
+            or (row.get("plugLocationAuto") or "") != plug or desc and row.get("linkPointDesc") != desc):
+        return
+    symbol = row.get("symbolLibraryName"), row.get("symbolName")
+    leaf = row.get("featureDefinition")
+    if code in CONTACT:
+        name, target, suffix = CONTACT[code]
+        if (leaf == name and symbol == ("IEC_SYS_Symbol", target) and len(labels) == 2
+                and re.fullmatch(r"\d+" + suffix, labels[0]) and str(int(labels[0]) + 1) == labels[1]):
+            return dict(pair=labels)
+        return
+    voltage = code == "700/99/1"
+    if row.get("isMainFunction") is not voltage:
+        return
+    if code in PLC:
+        if leaf != PLC[code] or symbol != (None, None):
+            return
+        master = "43" if len(labels) == 2 else "13"
+    else:
+        if leaf or row.get("featureDesc") != DESCRIBED[code] or symbol != ("SPECIAL", "DC" if voltage else "DCP2"):
+            return
+        master = "0" if voltage else "22"
+    candidates = [o for o in objects if o["master"] == master and o["plug"] == plug
+                  and o["designation"].partition(";")[0] == labels[0]
+                  and (code != "300/99/0" or o["variant"] == 0)]
+    if len(candidates) != 1 or candidates[0]["definition"] != code:
+        return
+    o = candidates[0]
+    if voltage:
+        if pin or o["owner"] != part or o["designation"]:
+            return
+    else:
+        if master == "22" and len(labels) == 1:
+            labels *= 2
+        if o["designation"] != ";".join(labels):
+            return
+        if code in PLC and o["description"] != re.sub(r"\r?\n|¶", ";", desc or ""):
+            return
+    return o
+
+
+def functions(templates, other, boxes, detail, objects):
     counts = detail["counts"]
     matches = detail["function_matches"] = []
     by_pin, by_id = defaultdict(list), {}
@@ -243,6 +315,7 @@ def functions(templates, other, boxes, detail):
         by_id[row["id"]] = row
     ext = other.get("edzImport", {})
     approx = set(ext.get("approximateRowIds", []))
+    quality_rows = {"describedRowIds": [], "signalConflictRowIds": []}
     # Use the index only as a locator. Verify the actual native fields below.
     indexed = "templateRows" in ext
     references, used = {}, set()
@@ -299,12 +372,35 @@ def functions(templates, other, boxes, detail):
                 counts[kind] += 1
         if row and kind:
             status = "approx" if row["id"] in approx else "candidate"
+        proof = None
+        if definition in PLC or definition in CONTACT or definition in DESCRIBED:
+            proof = function_evidence(definition, template, row, pin, plug, desc, detail["part"], objects)
+            if proof:
+                if definition in DESCRIBED:
+                    status = "described"
+                    kind = "voltage_source" if definition == "700/99/1" else "numbered"
+                    quality_rows["describedRowIds"].append(row["id"])
+                elif definition in ("300/2/4", "300/3/4") and desc == "FE":
+                    status = "signal_conflict"
+                    quality_rows["signalConflictRowIds"].append(row["id"])
+                else:
+                    counts["verified_leaf"] += 1
+                if row["id"] in approx:
+                    counts["quality_mismatch"] += 1
+            elif status != "approx":
+                status = "unmatched"
         counts["slots_native"] += slots
         counts[status] += 1
         detail["definitions"][definition][status] += 1
         matches.append(dict(index=i, position=props.get("pos"), definition=definition, status=status,
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
-                            target=leaf or symbol, slots=len(labels), matched=slots))
+                            target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
+                            evidence=proof, slots=len(labels), matched=slots))
+    for key, ids in quality_rows.items():
+        if sorted(ext.get(key, [])) != sorted(ids):
+            counts["quality_mismatch"] += 1
+    if approx - used or len(approx) != len(ext.get("approximateRowIds", [])):
+        counts["quality_mismatch"] += 1
 
 
 TEXT_FIELDS = ("P_ARTICLE_DESCR1", "P_ARTICLE_DESCR2", "P_ARTICLE_DESCR3", "P_ARTICLE_NOTE")
@@ -482,7 +578,8 @@ def relationships(part, variant, material, other, src, detail, targets):
 
 
 def compare(path, output):
-    parts, photos, views, tags, definitions = source_inventory(path)
+    evidence = {}
+    parts, photos, views, tags, definitions = source_inventory(path, evidence)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
@@ -521,7 +618,9 @@ def compare(path, output):
             article = {**part.attrib, **(variant.attrib if variant is not None else {})}
             boxes = resources(article, material, other, index, photos, views, detail)
             templates = variant.findall("functiontemplate") if variant is not None else []
-            functions(templates or part.findall("functiontemplate"), other, boxes, detail)
+            paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
+            objects = [o for locator in paths for o in resolve(evidence, locator) or []]
+            functions(templates or part.findall("functiontemplate"), other, boxes, detail, objects)
             catalog(part, variant, src, material, definitions, detail)
             relationships(part, variant, material, other, src, detail, targets)
             total.update(counts)
@@ -546,6 +645,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-catalog", action="store_true",
                         help="Fail on lost properties, translations, relationship qualifiers or quantities")
+    parser.add_argument("--check-functions", action="store_true",
+                        help="Require complete template and terminal matches, including Phase 9 evidence and flags")
     parser.add_argument("ads_dir", type=Path)
     parser.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
@@ -560,6 +661,10 @@ if __name__ == "__main__":
                 raise ValueError("Missing, extra or ambiguous material/variant")
             if args.check_catalog:
                 check_catalog(c)
+            if args.check_functions and (c["unmatched"] or c["approx"] or c["quality_mismatch"]
+                                         or c["slots"] != c["slots_native"]):
+                raise ValueError(f"Function mismatch: {c['unmatched']} missing, {c['approx']} approximate, "
+                                 f"{c['quality_mismatch']} flags, {c['slots_native']}/{c['slots']} slots")
         except Exception as exc:
             record["failure"] = str(exc)
             failed = True

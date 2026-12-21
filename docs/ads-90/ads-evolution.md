@@ -1,12 +1,24 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 9 proposals for function roles
+
+[The row review](phase9-rows.csv) found 33 cases where a consumer needs more than a single system definition. The following proposals require reader and writer support. The current converter keeps the ADS 1.0 schema.
+
+| Priority | Current behavior | Proposed ADS change and acceptance test |
+|---|---|---|
+| 1. Distinguish declared function from signal | The code identifies PE in 14 rows while the source explicitly says FE. A consumer using only the function name misses the conflict. | Store the declared function code, signal text and a review status independently. Re-export F06, F10, F11 and F15 with the exact PE subtype, FE signal and all 14 unresolved warnings. Require an explicit decision to change either field. |
+| 2. Separate role from slot count | DCP2 models two slots. The PE, N or SH role lives in `featureDesc` for 15 rows. The catalog lacks an unambiguous definition for each combination. | Add a typed role and ordered slots with nullable designations. Round-trip ten PE, three N and two SH roles. Keep `PE;` distinct from `PE;PE`. A single supplied label must remain single. |
+| 3. Identify the function inside a box | Four pinless voltage sources use a DC box symbol with `电压源,可变` in the description. A generic box cannot answer a voltage-source query. | Add a stable voltage-source definition with variable connections, independent of the box placement. Require four searchable main rows after removing the drawing or reordering rows. Preserve null designations and the original part identity. |
+
+The other 37 cases use existing definitions for variable PLC points and delayed-opening contacts. They require no schema change. Test that an importer retains both `X8.6` slots and the opening-delay direction on both contact types.
 
 ## Phase 8 proposals for components, properties and languages
 
@@ -37,10 +49,10 @@ The [Phase 6 comparison](phase6.md) exposes three issues in the file and importe
 | Priority | Evidence | Proposed change and acceptance check |
 |---|---|---|
 | 1. Preserve plugs on material rows | 53 slots have a plug without a terminal number. The existing [import notes](../development.md) describe an importer path that reads attribute 3316 from a graph and ignores the row’s `plugLocationAuto`. | Read the row value for a material-supplied feature even with a null `linkPointIndex`. Keep the graph value on the occurrence if it differs and report the conflict. Import and re-export all 53, including the 13 source dots, with extensions disabled. Expect the original plug, a null number and no invented pin. |
-| 2. Preserve slot order and role independently | Flat strings can contain spaces, repeated names or an empty end. Fifteen two-ended PE, N or SH points currently retain their role in a single-ended leaf. Fourteen FE points retain their label on a power function with unspecified subtype. | Allow an ordered slot list on a feature with an explicit ordinal, optional plug, nullable designation and description. Store the electrical role separately from the slot count. Validate the slot count against the symbol where available. Test two `X6.STO+` labels, one blank end, `0V (1)` and separate FE and PE values through re-export. Preserve an unknown role. |
+| 2. Preserve slot order and role independently | Flat strings can contain spaces, repeated names or an empty end. In Phase 6, fifteen two-ended PE, N or SH points used a single-ended leaf and fourteen FE points used an unspecified subtype. Phase 9 records the current representation above. | Allow an ordered slot list on a feature with an explicit ordinal, optional plug, nullable designation and description. Store the electrical role separately from the slot count. Validate the slot count against the symbol where available. Test two `X6.STO+` labels, one blank end, `0V (1)` and separate FE and PE values through re-export. Preserve an unknown role. |
 | 3. Distinguish box definitions from placements | 30 templates map to material rows for boxes without a matching native main box. A further 55 map through a main box already in a drawing. | Use the proposed stable feature key for both the box and its drawing occurrences. Changing or removing a view must preserve a pinless box definition. After row reordering and re-export expect 85 distinct box definitions, including the 30 with no matching native main placement. |
 
-The converter’s optional `edzImport.templateRows` holds source indices and package-local row IDs for comparison. These IDs only identify a row within one material and one export. The proposed key must survive a fresh import. The other 37 approximations need better source evidence for PLC subtypes or contact behavior. A new ADS field alone cannot establish those meanings.
+The converter’s optional `edzImport.templateRows` holds source indices and package-local row IDs for comparison. These IDs only identify a row within one material and one export. The proposed key must survive a fresh import. Phase 9 used source codes and supporting evidence to resolve the other 37 approximations.
 
 ## What the evidence supports
 

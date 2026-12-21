@@ -9,15 +9,19 @@
 | Step | Work | Done when |
 |---|---|---|
 | 1. Account for the source | Inventory part numbers, variants, properties, effective templates, terminal slots, 2D views, images and relationships before mapping. Flag unreadable files or entries. | Every part and variant has a source record. Missing source counts are visible. |
-| 2. Improve the mapping | ACS510 now exports 19 series links, 95 ratings in specification text and 19 device boxes as native symbols. Review other files with approximate functions. | Each source item has a matching ADS field or resource, or a specific reason for a fallback. No invented terminal numbers or merged duplicate labels. |
+| 2. Improve the mapping | ACS510 now exports 19 series links, 95 ratings in specification text and 19 device boxes as native symbols. Retain source conflicts and distinguish descriptive roles from dedicated definitions. | Each source item has a matching ADS field or resource, or a specific reason for a fallback. No invented terminal numbers or merged duplicate labels. |
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
+
+## Phase 9 findings
+
+[Phase 9](phase9.md) accounts for the 66 approximate and four unmatched templates in Phase 8. Keep the [14 PE/FE conflicts](phase9-rows.csv) visible pending manufacturer confirmation. Test the 19 symbols with described roles on a future ADS round trip. Track [format changes](ads-evolution.md) separately. The remaining manufacturer evidence gaps are sibling variants and assembly quantities. Validate each against an independent source export.
 
 ## Phase 8 findings
 
 [Phase 8](phase8.md) adds four original Phoenix Contact packages and a separately repacked Murrelektronik export. All 24 nested properties and 803 language entries matched across the 23 original EDZs. The assembly control retained nine occurrences and eight supplied quantities. The [OpenECraft comparison](openecraft.md) explains the source model and verified plug handling.
 
-Next, validate sibling variants and assembly quantities on independent manufacturer EDZ files. Compare the exact XML tags and quantity semantics before extending the mapping. Investigate the four pinless `700/99/1` templates and review the 66 approximate functions. Keep quantity, translation and property format proposals in [ADS evolution](ads-evolution.md).
+Next, validate sibling variants and assembly quantities on independent manufacturer EDZ files. Compare the exact XML tags and quantity semantics before extending the mapping. Phase 9 covers the four pinless `700/99/1` templates and the 66 approximate functions. Keep quantity, translation and property format proposals in [ADS evolution](ads-evolution.md).
 
 ## Phase 7 findings
 
@@ -25,7 +29,7 @@ Next, validate sibling variants and assembly quantities on independent manufactu
 
 ## Phase 6 findings
 
-[Phase 6](phase6.md) accounts for all 141 previously missing functions and 125 missing slots in the saved files. Review 66 approximate mappings. Prioritize F19 and F05, which contain 27 of the 66. Keep the other four files below 90% visible in the [per-file results](phase6-files.csv). An exact subtype requires a confirmed source definition and a corresponding ADS target. Check whether the importer preserves the 53 unnumbered plugs as proposed in [ADS evolution](ads-evolution.md).
+[Phase 6](phase6.md) accounts for all 141 previously missing functions and 125 missing slots in the saved files. The [baseline](phase6-files.csv) records 66 approximate mappings including 27 in F19 and F05. See [Phase 9](phase9.md) for the review. An exact subtype requires a confirmed source definition and a corresponding ADS target. Check whether the importer preserves the 53 unnumbered plugs as proposed in [ADS evolution](ads-evolution.md).
 
 ## Phase 5 findings
 

@@ -22,6 +22,9 @@ const supply = [...plc, 'PLC连接点，电源，1个连接']
 const regular = leaf(3488, io, 'PLC 连接点, 常规')
 const network = leaf(3496, [...plc, 'PLC连接点，网络/总线电缆'], '网络电缆连接点/总线电缆连接点, 常规')
 const doublePlc = leaf(3936, [...plc, 'PLC连接点，2个连接点'], 'PLC 连接点，常规，2个连接点')
+const variablePlc = leaf(3949, [...plc, 'PLC连接点，可变'], 'PLC 连接点，常规，可变')
+const cardPe = leaf(3943, card, 'PLC 连接点, PLC卡电源(PE)')
+const supplyPe = leaf(3954, supply, 'PLC 连接点, PLC电源(PE)')
 const cardL = leaf(3940, card, 'PLC 连接点, PLC卡电源(L)')
 const supplyL = leaf(3952, supply, 'PLC 连接点, PLC电源(L)')
 const plcTargets = new Map([
@@ -48,6 +51,17 @@ const nc = ['线圈，触点和保护电路', '常闭触点', '常闭触点，2�
 const specialNo = leaf(3534, no, '常开触点,常规')
 const specialNc = leaf(3557, nc, '常闭触点,常规')
 const mainNo = leaf(3437, no, '常开触点,主触点')
+const delayedNo = { ...leaf(3536, no, '常开触点,断开延时'),
+  symbolName: 'SOV', symbolId: 402, symbolLibraryName: 'IEC_SYS_Symbol' }
+const delayedNc = { ...leaf(3559, nc, '常闭触点,断开延时'),
+  symbolName: 'OOV', symbolId: 424, symbolLibraryName: 'IEC_SYS_Symbol' }
+
+// SPECIAL/22 carries the two slots. ADS lacks a unique typed two-slot
+// leaf, so the role travels in the native function description.
+export function dualDescription(id: string) {
+  const role = devices.get(id)
+  if (role && id !== '1') return role.featureDefinition + ',2 个连接点'
+}
 
 export function devicePointName([category, group, id]: string[]): string | undefined {
   if (category === '1302' && group === '1') return devices.get(id)?.featureDefinition
@@ -58,7 +72,8 @@ export function isDevicePoint(name: string | undefined): boolean {
 }
 
 export function isSourcePoint(name: string | undefined): boolean {
-  return [...plcTargets.values(), doublePlc, specialNo, specialNc, mainNo].some(t => t.featureDefinition === name)
+  return [...plcTargets.values(), doublePlc, variablePlc, cardPe, supplyPe,
+    specialNo, specialNc, delayedNo, delayedNc, mainNo].some(t => t.featureDefinition === name)
 }
 
 interface TemplateMatch {
@@ -68,6 +83,8 @@ interface TemplateMatch {
   definition: string
   description: string
   dualSymbol?: boolean
+  featureDesc?: string
+  signalConflict?: boolean
   labels?: string[]
   plug?: string
   placeholder?: boolean
@@ -104,6 +121,30 @@ function verified(f: Feature, index: number, t: ReturnType<typeof fields>) {
     f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join('/')
 }
 
+// Check the owner's multiline O17 objects independently of drawing export.
+// Variable PLC points use the primary view. A power pin can occur only in
+// another representation. Reject ambiguous objects before comparing codes.
+function corroborated(part: Part, t: ReturnType<typeof fields>, master: string) {
+  const slots = t.raw.split(/\r?\n|¶/).map(s => s.trim())
+  const [category, group] = t.definition
+  const objects = (part.variants ?? [])
+    .filter(v => v.function_type === 1 && (category !== '300' || group !== '99' || v.variant_id === 0))
+    .flatMap(v => v.ema_functions ?? [])
+    .filter(o => o.special && o.master === master && o.plug === t.plug &&
+      o.designation.split(';', 1)[0].trim() === slots[0])
+  if (objects.length !== 1) return false
+  const [o] = objects
+  if (o.definition.join('/') !== t.definition.join('/')) return false
+  if (master === '0') return !o.designation && !!part.source_number && o.part_reference === part.source_number
+  const labels = o.designation.split(';').map(s => s.trim())
+  if (master === '22') {
+    // A single XML designation can name both ends. An explicit blank
+    // second slot must stay blank. Never copy an extra pin into the row.
+    return labels.length === 2 && labels[1] === (slots[1] ?? slots[0])
+  }
+  return slots.join(';') === labels.join(';') && t.desc.replace(/\r?\n|¶/g, ';') === o.description
+}
+
 type Unnumbered = {
   index: number
   row: AdsMaterialFeatureItem
@@ -135,6 +176,12 @@ export function unnumberedTemplates(part: Part, points: ReturnType<typeof templa
       else if (definition === '1302/2/1') Object.assign(row, { symbolLibraryName: 'SPECIAL', symbolName: 'DCP2' })
       else continue
       pending.push({ index, row, target, parsed: dot })
+    } else if (definition === '700/99/1') {
+      if (index !== 0 || t.forbidMain || part.eplan_source?.device_boxes?.length ||
+          source.some((s, i) => i > 0 && s.definition.join('/') === definition) ||
+          !corroborated(part, t, '0')) continue
+      pending.push({ index, parsed: false, row: { ...row, isMainFunction: true,
+        symbolLibraryName: 'SPECIAL', symbolName: 'DC', featureDesc: '电压源,可变' } })
     } else {
       const symbol = definition === '1303/1/1' ? 'DC' : definition === '301/1/1' ? 'PLCC' :
         definition === '1302/2/1' ? 'DCP2' : undefined
@@ -169,7 +216,7 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
     const description = desc.includes('@') ? f.name : desc
     const connection = category === '1302' || category === '300'
     const match = (target: FeatureTarget | null, approximate = false,
-      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder'>) =>
+      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'signalConflict'>) =>
       matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
     const linked = verified(f, sourceIndex, t)
     if (linked) indices?.set(f, sourceIndex)
@@ -198,10 +245,9 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
         // A space inside a plug or designation is not another XML slot.
         match(target, false, { labels, plug: terminal })
       } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first || numberedPair)) {
-        // SPECIAL/DCP2 resolves by library and symbol. Never send the
-        // ambiguous two-connection name for name-only lookup. For PE/N/SH
-        // retain the typed leaf and explicitly flag the arity loss.
-        match(target, id !== '1', { dualSymbol: id === '1', labels, plug: terminal })
+        const featureDesc = id !== '1' && corroborated(part, t, '22') ? dualDescription(id) : undefined
+        const dualSymbol = id === '1' || !!featureDesc
+        match(target, !dualSymbol, { dualSymbol, featureDesc, labels, plug: terminal })
       } else if (group === '2' && !terminal && id !== '4' && (
         (slots.length === 2 && (!slots[1] || slots[1] === first)) ||
         (slots.length === 1 && physical.has(first))
@@ -212,25 +258,32 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       } else match(null)
     } else if (category === '300' && linked && key === '99/0' && slots.length === 2 &&
         slots[0] && slots[0] === slots[1]) {
-      match(doublePlc, true, { labels, plug: terminal })
+      const confirmed = corroborated(part, t, '43')
+      match(confirmed ? variablePlc : doublePlc, !confirmed, { labels, plug: terminal })
     } else if (category === '300' && !/[\s¶]/.test(pin)) {
       const target = plcTargets.get(key)
       if (!target) continue
       const power = group === '2' || group === '3'
       const concordant = id === '3' ? /^N$/i.test(description) :
         id === '6' ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description)
-      if (power && (id === '4' || !concordant)) {
-        // FE does not establish PE. Do not infer power polarity from an id alone.
+      if (linked && key === '99/0' && corroborated(part, t, '13')) {
+        match(variablePlc, false, { plug: terminal })
+      } else if (linked && power && id === '4' && /^(PE|FE)$/.test(description) && corroborated(part, t, '13')) {
+        // The tuple defines the function. FE remains the signal, never a PE alias.
+        match(group === '2' ? cardPe : supplyPe, false, { plug: terminal, signalConflict: description === 'FE' })
+      } else if (power && (id === '4' || !concordant)) {
         match(plcTargets.get(group + '/4')!, true)
       } else if (group === '4') {
         match(target, !(linked && terminal && physical.has(pin)), { plug: terminal })
       } else match(target, group === '99')
     } else if (key === '1/6' && (category === '201' || category === '202')) {
-      // IEC special contacts x7/x8 and x5/x6. The delay mode is unknown.
+      // The linked 1/6 code distinguishes delayed opening from 1/5.
+      // The terminal pair alone establishes only a special contact.
       const [a, b] = f.pins
       const valid = f.pins.length === 2 && (category === '201' ? /^\d+7$/ : /^\d+5$/).test(a) &&
         String(Number(a) + 1) === b
-      match(valid ? (category === '201' ? specialNo : specialNc) : null, true)
+      if (valid && linked) match(category === '201' ? delayedNo : delayedNc)
+      else match(valid ? (category === '201' ? specialNo : specialNc) : null, true)
     } else if (!category && /^(1¶2|3¶4|5¶6)$/.test(pin) && /\bcontactor\b/i.test(part.name ?? '')) {
       match(mainNo, true)
     }

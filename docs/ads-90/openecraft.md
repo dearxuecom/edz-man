@@ -1,6 +1,6 @@
 # How the converter uses OpenECraft
 
-[Phase 8 verification](phase8.md) · [Implementation guide](../development.md) · [ADS proposals](ads-evolution.md)
+[Phase 9 verification](phase9.md) · [Phase 8 verification](phase8.md) · [Implementation guide](../development.md) · [ADS proposals](ads-evolution.md)
 
 The local converter runs the vendored OpenECraft crates. For this comparison we also read upstream revision [1910168](https://github.com/nilres/OpenECraft/tree/191016867cb7c662f3f1713fef2a37aae14604a1/crates). The two revisions differ. Phase 8 keeps the vendored code unchanged.
 
@@ -17,6 +17,12 @@ The local converter runs the vendored OpenECraft crates. For this comparison we 
 | `description`, `note` | Use the primary description and selected technical labels. | Keep DESCR1–3 and NOTE distinct, including both scopes and all translations. Use [OpenECraft language helpers](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-parts/src/eplan.rs#L40-L77) for locale order and preferred text. Preserve user and free property rows and their uniquely matched definitions separately. |
 | `functions`, `connection_points` | Map verified templates to native function rows and supported symbols. | Keep source position, definition and actual line boundaries. Upstream [qualifies each designation with the plug](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-parts/src/eplan.rs#L166-L176). In F73, `1.` and `1` on X3 become `X3.1.` and `X3.1`. For F71 the single label `DC OK` on `OUT DC` retains both spaces. |
 | `accessories`, `fits`, `components` | Distinguish accessories, reverse compatibility and assembly members. Each component has a number and a floating-point quantity. | Preserve XML position, variant, raw quantity spelling and missing or conflicting attributes. The upstream [configurator package reader](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-edz/src/package.rs#L285-L300) builds components from a separate bill of materials. It provides no manufacturer EDZ evidence for the two position tags tested in D02. |
+
+## Function templates and pinless sources
+
+The [parts reader](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-parts/src/eplan.rs#L360-L365) takes the variant template list when present and falls back to the part list. [Building a normalized function](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-parts/src/eplan.rs#L166-L175) requires a connection designation. The [collection step](https://github.com/nilres/OpenECraft/blob/191016867cb7c662f3f1713fef2a37aae14604a1/crates/openecraft-parts/src/eplan.rs#L540) therefore omits the four Phoenix Contact pinless voltage sources. A normalized feature ordinal can diverge from its XML index.
+
+The adapter retains [source templates](../../crates/edz-worker/src/source_xml.rs) and [O17 fields](../../crates/edz-worker/src/ema.rs) for the macros resolved by `openecraft-edz`. [The mapper](../../packages/ads-mapper/src/device-points.ts) checks the original index, position and definition for each numbered row. It recovers a pinless voltage source only when its main template and a unique multiline box agree, including the drawing's part number. Use F69–F72 as positive cases and D02 as the missing-owner control. No vendor change is needed.
 
 ## Three meanings of variant
 

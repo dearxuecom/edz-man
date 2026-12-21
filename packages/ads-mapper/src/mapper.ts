@@ -174,6 +174,8 @@ const DEFAULT_ROOT = 'EDZ 导入'
 interface BuiltRefs {
   symbolCount?: number
   approximateRowIds?: number[]
+  describedRowIds?: number[]
+  signalConflictRowIds?: number[]
   templateRows?: EdzImportExtension['templateRows']
   additionalTemplates?: number
   ema?: ReturnType<typeof emaConnections>
@@ -718,13 +720,15 @@ export class AdsMapper {
     if (out.deviceBox?.views) drawn.add('DC')
     if (nativePlc) drawn.add('PLCC')
     for (const { row, index, target } of pending) {
-      if (row.symbolName && drawn.delete(row.symbolName)) continue
+      if (!row.featureDesc && row.symbolName && drawn.delete(row.symbolName)) continue
       if (target) this.registerFeature(target)
       if (row.isMainFunction && rows.some(r => r.isMainFunction)) row.isMainFunction = false
       row.id = rows.length + 1
       rows.push(row)
       ;(out.templateRows ??= []).push({ templateIndex: index, rowId: row.id })
     }
+    const described = rows.flatMap(r => r.featureDesc && r.symbolName && !r.featureDefinition && r.id ? [r.id] : [])
+    if (described.length) out.describedRowIds = described
     return out
   }
 
@@ -876,6 +880,16 @@ export class AdsMapper {
     if (refs.approximateRowIds?.length) {
       provenance.push({ code: 'FEATURE_APPROX', message: `近似映射功能行 ${refs.approximateRowIds.join(', ')}，请按原模板确认` })
     }
+    if (refs.describedRowIds?.length) {
+      const message = `功能行 ${refs.describedRowIds.join(', ')} 用原生符号和功能说明保留类型，ADS 无对应的唯一功能定义`
+      provenance.push({ code: 'FEATURE_DESCRIBED', message })
+      this.push('info', 'FEATURE_DESCRIBED', message, { partNumber: part.part_number })
+    }
+    if (refs.signalConflictRowIds?.length) {
+      const message = `功能行 ${refs.signalConflictRowIds.join(', ')} 的源功能定义为 PE，连接点说明为 FE。两者均保留，请核对接地用途`
+      provenance.push({ code: 'FEATURE_SIGNAL_CONFLICT', message })
+      this.push('warning', 'FEATURE_SIGNAL_CONFLICT', message, { partNumber: part.part_number })
+    }
     const pending = refs.ema?.flatMap(v => v.unresolved ?? []) ?? []
     if (pending.length) {
       const message = `仍有 ${pending.length} 条库引用未确定端点关系，未生成对应的接线`
@@ -1016,6 +1030,8 @@ export class AdsMapper {
         ],
       })
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
+      if (refs.describedRowIds?.length) ext.describedRowIds = refs.describedRowIds
+      if (refs.signalConflictRowIds?.length) ext.signalConflictRowIds = refs.signalConflictRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows
       if (refs.accessoryRows?.length) ext.accessoryRows = refs.accessoryRows
       if (refs.componentRows?.length) ext.componentRows = refs.componentRows
@@ -1267,6 +1283,8 @@ export class AdsMapper {
         renderedPrimCount: refs.renderedPrimCount ?? 0,
         graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
         ...(refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length }),
+        ...(refs.describedRowIds?.length && { describedRowCount: refs.describedRowIds.length }),
+        ...(refs.signalConflictRowIds?.length && { signalConflictRowCount: refs.signalConflictRowIds.length }),
         ...(refs.ema?.length && {
           emaDescriptionCount: refs.emaDescriptionCount,
           recoveredReferenceCount: refs.ema.reduce((n, v) => n + (v.libraryAnchors?.filter(a => a.applied).length ?? 0), 0),
@@ -1466,6 +1484,8 @@ export class AdsMapper {
         isMainFunction: !point?.connection && (f.is_main === true || (i === 0 && !templates.some((x) => x.is_main))),
       }
       if (point?.plug) row.plugLocationAuto = point.plug
+      if (point?.featureDesc) row.featureDesc = point.featureDesc
+      if (point?.signalConflict) (refs.signalConflictRowIds ??= []).push(rows.length + 1)
       if (point?.dualSymbol) {
         row.symbolLibraryName = 'SPECIAL'
         row.symbolName = 'DCP2'

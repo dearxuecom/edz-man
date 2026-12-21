@@ -18,7 +18,7 @@ import { assetBytes, symbolVariant, toDataUrl } from './content.js'
 import { pinSemantics, declaredContacts, auxPinGroups } from './pin-codes.js'
 import { fitSymbol, prim2dBounds, symbolToEaShapes } from './geometry.js'
 import { inferFeature, FN_KIND_TARGETS, KEYWORD_RULES } from './feature-map.js'
-import type { IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
+import type { EmaFunction, IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
 
 /* ------------------------------------------------------------------ *
  * 夹具
@@ -877,12 +877,13 @@ describe('EPLAN 源模板与窗口宏', () => {
     })
   }
 
-  function convert(p: Part, emitMacros = true) {
-    const mapper = new AdsMapper({ emitMacros })
+  function convert(p: Part, emitMacros = true, emitExtensionRemark = true) {
+    const mapper = new AdsMapper({ emitMacros, emitExtensionRemark })
     const ads = mapper.mapToAds(pkg({ parts: [p] }))
     expect(validateAds(ads).errors).toEqual([])
     const other = JSON.parse(ads.materials[0].otherAttributes!)
-    return { ads, rows: other.features, ext: other.edzImport, facts: mapper.getReport()!.parts[0].facts }
+    return { ads, rows: other.features, ext: other.edzImport, facts: mapper.getReport()!.parts[0].facts,
+      diagnostics: mapper.getDiagnostics() }
   }
 
   function linked(list: [string, string, string?, string?][]) {
@@ -900,6 +901,93 @@ describe('EPLAN 源模板与窗口宏', () => {
     p.features.forEach((f, i) => { f.index = i })
     return p
   }
+
+  function multiline(p: Part, variant_id: number, data: [string, string, string, string?, string?, string?][]) {
+    const ema_functions: EmaFunction[] = data.map(([code, master, designation, plug = '', description = '', part_reference], i) =>
+      ({ object: '17/' + i, definition: code.split('/') as EmaFunction['definition'], special: true, master,
+        orientation: '0', plug, designation, description, part_reference }))
+    p.variants = [{ variant_id, function_type: 1, description: '', symbol: symbol10x20(), ema_functions }]
+    return ema_functions
+  }
+
+  it('可变 PLC 点按主视图保留重复槽，卡电源和电源分别保留源 PE 定义和 FE 信号', () => {
+    const p = linked([
+      ['300/99/0', '6\n6', 'DI_COM\nDI_COM', 'X8'], ['300/99/0', '9', '+24 V OUT', 'X1'],
+      ['300/2/4', '3', 'FE', 'X1'], ['300/3/4', '2', 'FE', 'X80'],
+    ])
+    multiline(p, 8, [['300/2/4', '13', '3', 'X1', 'FE'], ['300/3/4', '13', '2', 'X80', 'FE']])
+    const power = p.variants![0]
+    const objects = multiline(p, 0, [['300/99/0', '43', '6;6', 'X8', 'DI_COM;DI_COM'],
+      ['300/99/0', '13', '9', 'X1', '+24 V OUT']])
+    p.variants!.push(power)
+    const { rows, ext, ads, facts, diagnostics } = convert(p, false)
+    expect(rows).toMatchObject([
+      { featureDefinition: 'PLC 连接点，常规，可变', linkPointIndex: 'X8.6 X8.6', plugLocationAuto: 'X8' },
+      { featureDefinition: 'PLC 连接点，常规，可变', linkPointDesc: '+24 V OUT' },
+      { featureDefinition: 'PLC 连接点, PLC卡电源(PE)', linkPointDesc: 'FE', plugLocationAuto: 'X1' },
+      { featureDefinition: 'PLC 连接点, PLC电源(PE)', linkPointDesc: 'FE', plugLocationAuto: 'X80' },
+    ])
+    expect(ext.approximateRowIds).toBeUndefined()
+    expect(ext.signalConflictRowIds).toEqual([3, 4])
+    expect(facts.signalConflictRowCount).toBe(2)
+    expect(diagnostics.some(d => d.code === 'FEATURE_SIGNAL_CONFLICT')).toBe(true)
+    for (const f of ads.resources.features) {
+      expect([...catalog.withSymbol, ...catalog.nameOnly].filter(x => x.name === f.name))
+        .toEqual([expect.objectContaining({ path: f.featurePath, leaf: true })])
+    }
+    objects[0].definition[2] = '1'
+    objects[1].plug = 'X2'
+    power.ema_functions![0].description = 'PE'
+    power.ema_functions!.push({ ...power.ema_functions![1], object: '17/9' })
+    const fallback = convert(p, false)
+    expect(fallback.ext.approximateRowIds).toEqual([1, 2, 3, 4])
+    expect(fallback.ext.signalConflictRowIds).toBeUndefined()
+  })
+
+  it('断开延时须源索引和触点对一致，核对系统库的符号与叶名', () => {
+    const p = linked([['201/1/6', '37\n38'], ['202/1/6', '45\n46'], ['201/1/6', '27\n29'], ['201/1/6', '17\n18']])
+    delete p.features[3].properties.sourceTemplateIndex
+    const { rows, ext, ads } = convert(p, false)
+    expect(rows).toHaveLength(3)
+    expect(ext.approximateRowIds).toEqual([3])
+    for (const [i, name, id] of [[0, 'SOV', 3536], [1, 'OOV', 3559]] as const) {
+      const leaf = catalog.withSymbol.find(x => x.featureId === id)!
+      expect(rows[i]).toMatchObject({ featureDefinition: leaf.name, symbolLibraryName: 'IEC_SYS_Symbol', symbolName: name })
+      expect(rows[i].featureId).toBeUndefined()
+      expect(ads.resources.features.find(f => f.name === leaf.name)?.featurePath).toEqual(leaf.path)
+      expect(SYMBOL_NUMBER_ENTRIES.filter(s => s.symbolLibraryName === 'IEC_SYS_Symbol' && s.symbolName === name))
+        .toEqual([expect.objectContaining({ featureId: id, featureName: leaf.name, symbolId: leaf.symbols[0].id })])
+    }
+  })
+
+  it('双端 PE/N/SH 用符号加说明，无号电压源必须属于当前部件，关闭备注仍可读', () => {
+    const p = linked([['700/99/1', ''], ['1302/2/2', 'PE\n'], ['1302/2/3', 'N/-'], ['1302/2/4', 'SH1\nSH1']])
+    p.source_number = 'P.123'
+    const objects = multiline(p, 0, [['700/99/1', '0', '', '', '', 'P.123'], ['1302/2/2', '22', 'PE;'],
+      ['1302/2/3', '22', 'N/-;N/-'], ['1302/2/4', '22', 'SH1;SH1']])
+    const { rows, ext, facts } = convert(p, false)
+    expect(rows).toMatchObject([
+      { symbolName: 'DCP2', featureDesc: 'PE 设备连接点,2 个连接点', linkPointIndex: 'PE' },
+      { symbolName: 'DCP2', featureDesc: 'N 设备连接点,2 个连接点', linkPointIndex: 'N/-' },
+      { symbolName: 'DCP2', featureDesc: 'SH 设备连接点,2 个连接点', linkPointIndex: 'SH1 SH1' },
+      { symbolName: 'DC', featureDesc: '电压源,可变', isMainFunction: true, linkPointIndex: null },
+    ])
+    for (const r of rows) {
+      expect(r.symbolLibraryName).toBe('SPECIAL')
+      expect(r.featureDefinition).toBeUndefined()
+    }
+    expect(ext.describedRowIds).toEqual([1, 2, 3, 4])
+    expect(facts).toMatchObject({ describedRowCount: 4, parsedTemplateCount: 4, mappedTemplateCount: 4 })
+    expect(convert(p, false, false).rows).toEqual(rows)
+    objects[0].part_reference = 'P.999'
+    objects[1].designation = 'PE;PE'
+    objects[2].master = '17'
+    objects[3].definition[2] = '2'
+    const fallback = convert(p, false)
+    expect(fallback.rows).toHaveLength(3)
+    expect(fallback.ext.approximateRowIds).toEqual([1, 2, 3])
+    expect(fallback.ext.describedRowIds).toBeUndefined()
+  })
 
   it('真实插头含空格时保留整行，双端点号与第二个端子分别加插头', () => {
     const p = linked([

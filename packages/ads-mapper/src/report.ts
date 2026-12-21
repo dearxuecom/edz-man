@@ -132,6 +132,8 @@ export interface EdzImportExtension {
   windowMacroRefKey?: string
   emaConnections?: ReturnType<typeof emaConnections>
   approximateRowIds?: number[]
+  describedRowIds?: number[]
+  signalConflictRowIds?: number[]
   /** Zero-based source indices and material-local ADS feature ids. */
   templateRows?: { templateIndex: number; rowId: number }[]
   version: number
@@ -276,6 +278,8 @@ export interface PartFacts {
   macroRowCount: number
   windowMacroVariantCount?: number
   approximateRowCount?: number
+  describedRowCount?: number
+  signalConflictRowCount?: number
   emaDescriptionCount?: number
   recoveredReferenceCount?: number
   unresolvedReferenceCount?: number
@@ -386,7 +390,8 @@ function summarizeCoverage(parts: PartReport[]) {
     components: 0, componentQuantities: 0, unresolvedComponents: 0,
     nestedProperties: 0, propertyLabels: 0, descriptionEntries: 0,
     accessoryPositions: 0, externalAccessories: 0, originalPictures: 0, declaredPictures: 0,
-    mappedTemplates: 0, approximateTemplates: 0, schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
+    mappedTemplates: 0, approximateTemplates: 0, describedTemplates: 0, signalConflicts: 0,
+    schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
     multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
     source3DViews: 0, layouts: 0, layoutVariants: 0, pictures: 0,
     plcBoxes: 0,
@@ -421,6 +426,8 @@ function summarizeCoverage(parts: PartReport[]) {
       counts.parsedTemplates += f.parsedTemplateCount ?? 0
       counts.mappedTemplates += f.mappedTemplateCount ?? 0
       counts.approximateTemplates += f.approximateRowCount ?? 0
+      counts.describedTemplates += f.describedRowCount ?? 0
+      counts.signalConflicts += f.signalConflictRowCount ?? 0
     }
     counts.schematicViews += f.schematicViewCount ?? 0
     counts.windowViews += f.windowMacroVariantCount ?? 0
@@ -462,7 +469,7 @@ export function coverageLines(summary: ConvertReport['summary']): string[] {
     ...(c.nestedProperties ? [`嵌套属性写入规格 ${ratio(c.propertyLabels, c.nestedProperties)}`] : []),
     ...(c.descriptionEntries ? [`解析描述和备注语言条目 ${c.descriptionEntries} 条（含中性文本）`] : []),
     ...(c.deviceBoxTemplates ? [`主视图原生设备盒 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}｜含原生设备盒的视图 ${c.nativeDeviceBoxViews} 个（不新增端子）`] : []),
-    `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行`,
+    `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行，符号加说明 ${c.describedTemplates} 行，功能与信号冲突 ${c.signalConflicts} 行`,
     `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中纯图形 ${c.graphicOnlyViews} 个`,
     `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts} 个资源 / ${c.layoutVariants} 个变体｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
     ...(c.plcViews ? [`PLC 原生盒子 ${c.plcNativeBoxes}/${c.plcBoxes}｜转为 DCP 的端点 ${c.plcAdaptedBases}｜带通道号的端点 ${c.plcChannels}｜原生属性 / 已写入地址 ${c.plcNativeAddresses}/${c.plcAddresses}｜地址冲突 ${c.plcAddressConflicts}`] : []),

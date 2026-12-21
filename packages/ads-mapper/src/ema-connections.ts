@@ -3,7 +3,7 @@ import type { PlcLink, plcWindows } from './ema-plc.js'
 import type { DualWindow } from './ema-dual.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { EplanVariant, Part, UserSymbol } from './types/intermediate.js'
-import { devicePointName, templateTargets } from './device-points.js'
+import { devicePointName, dualDescription, templateTargets } from './device-points.js'
 import { devicePins, matchingRows, type windowPinLinks } from './ema-window.js'
 
 function pinGraph(symbol: UserSymbol, matched?: ReturnType<typeof devicePins>, topology?: EplanVariant['topology'],
@@ -104,7 +104,8 @@ function routeRowLookup(part: Part, rows: AdsMaterialFeatureItem[]) {
       unique(objects, label, f.object)
       const index = slots.filter(Boolean).join(' ')
       const row = byLabel.get(index)
-      const dual = group === '2' && id === '1' && row?.symbolLibraryName === 'SPECIAL' && row.symbolName === 'DCP2'
+      const dual = group === '2' && row?.symbolLibraryName === 'SPECIAL' && row.symbolName === 'DCP2' &&
+        (id === '1' ? !row.featureDesc : !!row.featureDesc && row.featureDesc === dualDescription(id))
       if (targets.get(index) === f.definition.join('/') && row?.id != null &&
           (dual || row.featureDefinition === devicePointName([category, '1', id]))) matches.set(f.object, row.id)
     }
