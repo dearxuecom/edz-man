@@ -44,11 +44,15 @@ A fresh local conversion of the supplied ABB ACS510 EDZ using the [CLI](../../ap
 | Rating values in material specification text | 95 / 95 | Input voltage, rated power, output current, phase count and protection rating share one `specification` string per drive. The original labels and units survive. ADS 1.0 has no separate typed fields for these five values in the documented material schema. |
 | Schematic views written | 57 / 57 | This checks the count. Compare geometry and labels separately. |
 | Panel placement objects retained | 19 / 19 | The layout graphics already existed. Each layout now retains its source placement record in `edzImport.sourceViews`. |
-| Drawn terminal occurrences with a unique feature link | 1,520 / 1,596 | Repeated PE labels account for 76 ambiguous occurrences. The same physical terminal can appear in several views. |
+| Drawn terminal occurrences with a unique feature link | 1,596 / 1,596 | The original 1,520 links are unchanged. Matching the phase groups resolved 76 occurrences of 38 protective earth terminals in views A and B. |
 
 For `ACS510-01-012A-4`, the series is `ACS510` and the material specification reads `输入电压: 380...480 volts · 额定容量: 5.5 kW, 7.5 hp · 输出电流: 11.9 amps · 相位: 3 · 防护等级: IP21`. These fields and the native boxes survive with extension remarks disabled.
 
 The boxes are part of independent window macros. Each connection point uses `boxGraph` to reference its box within the same view. Directly attaching a macro via `material.macroRefKey` would let the importer overwrite the material feature rows. The optional `edzImport.windowMacroRefKey` records the association. The 19 source macros still refer to ACS550 internally. The converter preserves these references and the ACS510 material numbers separately.
+
+The two terminals retain the label `PE`. For this sample the XML sequence `U1 V1 W1 PE` ends at position 5, which corresponds to material row 4. The sequence `U2 V2 W2 PE` ends at position 9, corresponding to row 8. The device box occupies XML position 1 and has no terminal row. These row numbers come from the converted material. The converter verifies the phase labels and positions in each drawing, independent of the order of objects in the EMA file. Incomplete or inconsistent groups remain unresolved.
+
+The mapping is inferred from source evidence. The EDZ contains no explicit cross-reference from a PE drawing object to a material row. Each affected ADS variant carries the converter's references in `content.extra.peRowLinks`, even when source remarks are disabled. The default remarks also include `windowPins[].featureRowId` and `peGroup` with the source position and phase labels. These are file-level associations. Eleace handling of this extension has not been verified.
 
 The supplier role (19 drives) and package quantity (21 materials) remain in source metadata. The separate ABB address record's class and modification stamp are outside the part and variant attribute count.
 

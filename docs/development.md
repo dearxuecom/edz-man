@@ -258,7 +258,11 @@ ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控�
 
 **几何筛选**按两轴分别排序，按 0.0001 mm 取整，仅保留同轴相向的相邻端点或节点。跳过重合端点、同一对象两端及距离不在 (0.01, 400] mm 内的组合。候选段默认仅供复核，始终与电位桥分开。报告汇总中 `candidateSegments` 和 `blockedSegments` 分开计数，`addressedTransfers` 只统计找到源和目标槽位的记录。
 
-**ACS510 回归**共 1,596 个窗口宏端点都可追溯到主视图，其中 1,520 个能唯一匹配材料行。另 76 个为 A 与 B 变体上下两个 PE 的重复出现。方向可以区分两个图元，无法唯一确定材料行，故保留两个端点并省略 `featureRowId`。本样本没有内部候选段。CLI 和 WASM 的材料、窗口宏与端点一致，部分面板布局图元坐标有低于 0.001 mm 的浮点差异。
+**ACS510 回归**共 1,596 个窗口宏端点都能追溯到主视图和材料行。原有 1,520 个关联不变。19 台变频器各有两个独立 PE，分别出现在 A、B 变体，共 76 处。C 变体没有 PE。本样本没有内部候选段。
+
+`pe-groups.ts` 仅处理可由三相端子组交叉验证的重复 PE。核对有效 XML 模板的连续位置、功能定义和最终材料行，再按同一设备盒边缘上的坐标检查等间距的 U、V、W、PE 四个端点。主视图和至少一个其他视图须一致，任一包含 PE 的视图证据不足或冲突时保留歧义。ACS510 的 U1/V1/W1 组对应 XML 位置 5、材料行 4，U2/V2/W2 组对应位置 9、行 8。程序不按图元出现顺序或上下方向分配行号。
+
+上述关联由源数据推断。窗口宏的 `content.extra.peRowLinks` 扩展保留 `graphId`、`materialRefKey` 和 `featureRowId`，关闭备注时仍可读取。默认备注中的 `windowPins[].peGroup` 另记 `sourcePosition` 和 `phases`，报告的 `peGroupMatches` 按视图出现次数统计。校验器重新检查图元与材料行，拒绝互换的 PE 引用。两个 PE 的原始代号均不变。该扩展尚未验证 Eleace 导入行为。
 
 ### 自动连接的端点路径
 
@@ -452,7 +456,7 @@ edz convert plc.edz --macros --keep-plc-symbols -o .scratch/original.ads
 ```bat
 pnpm test            REM = test:rust + test:mapper
 pnpm test:rust       REM cargo test（引擎 16 + 集成 8 + XML 留存 2）
-pnpm test:mapper     REM vitest run（389 用例 / 11 文件）
+pnpm test:mapper     REM vitest run（392 用例 / 11 文件）
 pnpm --filter @edz/web exec tsc --noEmit   REM web 类型检查
 ```
 

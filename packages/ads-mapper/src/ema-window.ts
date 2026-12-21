@@ -2,6 +2,8 @@ import type { AdsMacroGraphJson, AdsMacroVariant, AdsMaterialFeatureItem } from 
 import type { EmaFunction, EplanVariant, Part, Prim, XY } from './types/intermediate.js'
 import { escapeXml, matchesBoxBorder, symbolToEaShapes, type SymbolGeometry } from './geometry.js'
 import { devicePointName, isDevicePoint } from './device-points.js'
+import { resolvePeGroups, type PeMatch } from './pe-groups.js'
+import { materialKey } from './refkeys.js'
 
 /** One SPECIAL box and its single-ended contacts. Keep document order,
  * including duplicate designations. The box itself can occur anywhere. */
@@ -95,11 +97,8 @@ function pointId(variant: number, pin: number) {
   return String.fromCharCode(65 + variant) + 'p' + pin
 }
 
-/** Called only for accepted independent windows. Resolve contacts against
- * final material rows by name and definition. The primary drawing also has
- * orientation, so two PE points can be distinguished across drawings even
- * when the corresponding material rows remain indistinguishable. */
-export function windowPinLinks(part: Part, rows: AdsMaterialFeatureItem[]) {
+/** Only a verified phase group may narrow the two PE candidates. */
+export function windowPinLinks(part: Part, rows: AdsMaterialFeatureItem[], pe?: Map<string, PeMatch>) {
   const primary = part.variants!.find(v => v.function_type === 1 && v.variant_id === 0)!
   const rowKey = (label?: string | null, leaf?: string) => JSON.stringify([label, leaf])
   const byRow = new Map<string, (number | undefined)[]>()
@@ -126,10 +125,14 @@ export function windowPinLinks(part: Part, rows: AdsMaterialFeatureItem[]) {
       const ids = byRow.get(rowKey(label, devicePointName(r.definition))) ?? []
       const i = v === primary ? pin : indices.get(pointKey(label, r))
       const conflict = i !== undefined && r.description && full[i].description && r.description !== full[i].description
+      const graphId = pointId(v.variant_id, pin)
+      const match = pe?.get(graphId)
       return {
         ...(split && { qualifiedLabel: label, definitionConflict: split.conflicts[pin] }),
-        graphId: pointId(v.variant_id, pin), pin, primaryPin: conflict ? undefined : i,
-        featureRowId: ids.length === 1 ? ids[0] : undefined, matchingRowCount: ids.length,
+        graphId, pin, primaryPin: conflict ? undefined : i,
+        featureRowId: match?.featureRowId ?? (ids.length === 1 ? ids[0] : undefined),
+        matchingRowCount: match ? 1 : ids.length,
+        ...(match && { peGroup: { sourcePosition: match.sourcePosition, phases: match.phases } }),
       }
     })
   }
@@ -167,8 +170,7 @@ function replaceDeviceBorder(v: EplanVariant, prims: Prim[], geo: SymbolGeometry
   return true
 }
 
-function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalone: boolean,
-  deviceBox: boolean): { variant: AdsMacroVariant; nativeBox: boolean } | null {
+function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalone: boolean, deviceBox: boolean) {
   const records = devicePins(v)
   if (!records) return null
   rows = matchingRows(records, rows)
@@ -223,8 +225,7 @@ function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalo
   }
   const all = [...geo.shapes, ...graphs] as AdsMacroGraphJson[]
   const nativeBox = deviceBox && replaceDeviceBorder(v, prims, geo, all, name)
-  const content = JSON.stringify({ graphs: all, wires: [], linkInfos: [], defs: [] })
-  return { variant: { name, type: name, representationType: 'Multi-line', content }, nativeBox }
+  return { name, graphs: all, nativeBox }
 }
 
 /** Keep a full A variant and verified partial views from the same source.
@@ -237,7 +238,7 @@ export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], stand
       new Set(variants.map(v => v.variant_id)).size !== variants.length) return null
   const boxes = part.eplan_source?.device_boxes
   const deviceBox = !standalone && boxes?.length === 1 && boxes[0].definition.join('/') === '1303/1/1'
-  const result: AdsMacroVariant[] = []
+  const views = []
   const mapped = { primary: false, views: 0 }
   for (const v of variants) {
     if (v.macro_source?.path !== path) return null
@@ -247,7 +248,20 @@ export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], stand
       if (v.variant_id === 0) mapped.primary = true
       mapped.views++
     }
-    result.push(entry.variant)
+    views.push(entry)
   }
-  return { variants: result, deviceBox: deviceBox ? mapped : undefined }
+  const pe = deviceBox ? resolvePeGroups(part, rows, views) : undefined
+  const materialRefKey = materialKey(part.part_number, part.id)
+  const result = views.map(({ name, graphs }): AdsMacroVariant => {
+    // A row id is local to its material. Keep the reference with the graphic
+    // even if the caller omits source remarks. Preserve both printed PE labels.
+    const peRowLinks = pe && graphs.flatMap(({ id }) => {
+      const match = pe.get(id)
+      return match ? [{ graphId: id, materialRefKey, featureRowId: match.featureRowId }] : []
+    })
+    const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [],
+      ...(peRowLinks?.length && { extra: { peRowLinks } }) })
+    return { name, type: name, representationType: 'Multi-line', content }
+  })
+  return { variants: result, deviceBox: deviceBox ? mapped : undefined, linkWindow: windowPinLinks(part, rows, pe) }
 }

@@ -148,7 +148,9 @@ for (const material of materials) {
   assert.deepEqual(macro.variants.map(v => v.name), ['A', 'B', 'C'])
   for (const [i, variant] of macro.variants.entries()) {
     const view = part.variants.find(v => v.function_type === 1 && v.variant_id === i)
-    const { graphs, wires } = JSON.parse(variant.content)
+    const { graphs, wires, extra } = JSON.parse(variant.content)
+    const peLinks = extra?.peRowLinks ?? []
+    assert.equal(peLinks.length, i === 2 ? 0 : 2)
     assert.deepEqual(wires, [])
     assert.equal(new Set(graphs.map(g => g.id)).size, graphs.length)
     const ink = graphs.filter(g => g.svg)
@@ -214,6 +216,7 @@ for (const material of materials) {
     const primary = ext.emaConnections.find(v => v.functionType === 1 && v.variantId === 0)
     assert.equal(evidence.windowPins.length, contacts.length)
     const primaryIndices = new Set()
+    const rowIds = new Set()
     for (const [j, link] of evidence.windowPins.entries()) {
       assert.equal(link.pin, j)
       assert.equal(link.graphId, contacts[j].id)
@@ -225,19 +228,28 @@ for (const material of materials) {
       assert.equal(ref.label, pin.label)
       assert.equal(ref.direction, pin.direction)
       primaryIndices.add(link.primaryPin)
+      assert.equal(link.matchingRowCount, 1)
+      const row = features.find(f => f.id === link.featureRowId)
+      assert.equal(row.linkPointIndex, pin.label)
+      assert.equal(row.featureDefinition, contacts[j].fields.featureDefinition)
+      assert.equal(primary.windowPins[link.primaryPin].featureRowId, row.id)
+      rowIds.add(row.id)
+      counts.uniqueRows++
       if (pin.label === 'PE') {
-        assert.equal(link.matchingRowCount, 2)
-        assert.equal(link.featureRowId, undefined)
+        const input = pin.direction === 'Up'
+        const phases = input ? ['U1', 'V1', 'W1'] : ['U2', 'V2', 'W2']
+        const slot = input ? '5' : '9'
+        assert.equal(row.id, input ? 4 : 8)
+        assert.deepEqual(link.peGroup, { sourcePosition: slot, phases })
+        assert.deepEqual(raw.slice(Number(slot) - 4, Number(slot)).map(t => t.connectionDesignation), [...phases, 'PE'])
+        assert.deepEqual(peLinks.find(l => l.graphId === link.graphId), {
+          graphId: link.graphId, materialRefKey: material.refKey, featureRowId: row.id,
+        })
         counts.repeatedPE++
-      } else {
-        assert.equal(link.matchingRowCount, 1)
-        const row = features.find(f => f.id === link.featureRowId)
-        assert.equal(row.linkPointIndex, pin.label)
-        assert.equal(row.featureDefinition, contacts[j].fields.featureDefinition)
-        counts.uniqueRows++
-      }
+      } else assert.equal(link.peGroup, undefined)
     }
     assert.equal(primaryIndices.size, contacts.length)
+    assert.equal(rowIds.size, contacts.length)
     counts.breaks += (evidence.markers ?? []).filter(m => m.kind === 'autoconnect break point').length
     counts.points += contacts.length
     counts.variants++
@@ -246,11 +258,12 @@ for (const material of materials) {
 assert.equal(report.summary.standaloneWindowMacros, macros.size)
 assert.equal(report.summary.windowPins, counts.points)
 assert.equal(report.summary.windowPinsWithUniqueRow, counts.uniqueRows)
+assert.equal(report.summary.peGroupMatches, counts.repeatedPE)
 assert.equal(photoFiles.size, 7)
 assert.equal(dimensionsChecked, 82)
 assert.equal(photos.size, 21)
 console.log('Source: 49 files, 101 manifest references, 798 designated templates + 19 boxes, 114 note fields, 21 original photos placed.')
 console.log('ADS: 19 series links, 95 values in specification text, 19 native SPECIAL/DC boxes across 57 views.')
-assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1520, repeatedPE: 76 })
+assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1596, repeatedPE: 76 })
 assert.deepEqual(graphics, { dashed: 1482, rotated: 38, extraLines: 114, panels: 19 })
 console.log(counts, graphics)

@@ -26,6 +26,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 | `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
 | `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
 | `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE |
+| `pe-groups.ts` | 按连续模板位置与多视图三相组几何核对同名 PE 的材料行，证据冲突时不绑定 |
 | `ema-plc.ts` | PLC 视图按文件及表示类型分组，核对插头条上下方向、对象及位置 |
 | `ema-plc-address.ts` | 合并同一物料完整端子代号的地址，保留通道和数据类型，冲突不分配 |
 | `ema-plc-attribute.ts` | 由目标属性表或 PLCCP 变体解析唯一的可写 PLC 地址码，拒绝属性冲突 |
@@ -52,7 +53,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 ```bash
 pnpm --filter ads-mapper build   # tsc → dist/（apps 消费 dist，改源码必须 build）
-pnpm --filter ads-mapper test    # vitest run：389 用例 / 11 文件
+pnpm --filter ads-mapper test    # vitest run：392 用例 / 11 文件
 pnpm test:mapper                 # 根目录等价
 ```
 

@@ -4,7 +4,7 @@ import type { DualWindow } from './ema-dual.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { EplanVariant, Part, UserSymbol } from './types/intermediate.js'
 import { devicePointName, templateTargets } from './device-points.js'
-import { devicePins, matchingRows, windowPinLinks } from './ema-window.js'
+import { devicePins, matchingRows, type windowPinLinks } from './ema-window.js'
 
 function pinGraph(symbol: UserSymbol, matched?: ReturnType<typeof devicePins>, topology?: EplanVariant['topology'],
   routeRows?: Map<number, number>) {
@@ -131,13 +131,13 @@ interface WindowLink extends Partial<Omit<WindowPort, 'symbolName' | 'variant'>>
   primaryPin?: number
   featureRowId?: number
   matchingRowCount: number
+  peGroup?: { sourcePosition: string; phases: string[] }
 }
 
 /** Potential transfer is not evidence of a physical wire. Keep the raw marker
  * positions and native pin indices in the same local EMA coordinate frame. */
-export function emaConnections(part: Part, rows: AdsMaterialFeatureItem[], hasWindow: boolean,
+export function emaConnections(part: Part, rows: AdsMaterialFeatureItem[], linkWindow: ReturnType<typeof windowPinLinks> | undefined,
   dual?: DualWindow, plc?: ReturnType<typeof plcWindows>, ports = groupedPorts(part)) {
-  const linkWindow = hasWindow && !dual && !plc ? windowPinLinks(part, rows) : undefined
   const linkRoutes = dual || part.variants?.some(v => v.topology?.routes?.length) ? routeRowLookup(part, rows) : undefined
   return (part.variants ?? []).flatMap(v => {
     const { symbol, connection_markers: markers, transfers, connections, unresolved } = v

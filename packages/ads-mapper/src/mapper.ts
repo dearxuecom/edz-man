@@ -545,9 +545,9 @@ export class AdsMapper {
       ? dualWindow(part, rows, this.models) : undefined
     const groups = groupedPorts(part)
     const plc = this.opts.emitMacros && !dual && !plan.eligible ? plcWindows(part, rows, groups, this.models, this.plcTable, this.opts.keepPlcSymbols, this.plcCode) : undefined
+    const device = this.opts.emitMacros && !dual && !plc && (this.standalone || plan.blockers.some(b =>
+      b.code === 'MACRO_DEVICE_POINTS')) ? windowVariants(part, rows, this.standalone) : undefined
     if (this.opts.emitMacros) {
-      const device = !dual && !plc && (this.standalone || plan.blockers.some(b =>
-        b.code === 'MACRO_DEVICE_POINTS')) ? windowVariants(part, rows, this.standalone) : undefined
       const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : device?.variants
       out.deviceBox = device?.deviceBox
       const windows = native || (this.standalone && graphicWindows(part))
@@ -607,7 +607,7 @@ export class AdsMapper {
       }
     }
 
-    out.ema = emaConnections(part, rows, !!out.windowMacro && !out.windowMacro.graphicOnly, dual, plc, groups)
+    out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups)
     return out
   }
 
@@ -1135,6 +1135,7 @@ export class AdsMapper {
           windowPinCount: refs.ema.reduce((n, v) => n + (v.windowPins?.length ?? 0), 0),
           uniqueWindowRowCount: refs.ema.reduce((n, v) =>
             n + (v.windowPins?.filter(p => p.featureRowId !== undefined).length ?? 0), 0),
+          peGroupMatchCount: refs.ema.reduce((n, v) => n + (v.windowPins?.filter(p => p.peGroup).length ?? 0), 0),
           junctionCount: refs.ema.reduce((n, v) => n + (v.connections?.junctions?.length ?? 0), 0),
           bridgeCount: refs.ema.reduce((n, v) =>
             n + v.bridges.length + (v.devices?.reduce((m, d) => m + d.bridges.length, 0) ?? 0), 0),

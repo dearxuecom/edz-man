@@ -5,8 +5,11 @@
  */
 
 import { validPlcCode } from './ema-plc-attribute.js';
+import { pePairs } from './pe-groups.js'
 import * as pako from 'pako';
-import type { AdsPackage } from './types/ads.js';
+import type { AdsMacroGraphJson, AdsMaterialFeatureItem, AdsPackage } from './types/ads.js';
+
+type MaterialRows = Map<string, { rows: AdsMaterialFeatureItem[]; windowMacroRefKey?: string }>
 
 /**
  * UTF-8 编解码：**不依赖 Node `Buffer`**。
@@ -259,7 +262,6 @@ export class AdsPackager {
     checkResource(r.pictures as never, 'pictures', '11');
     checkResource(r.layouts as never, 'layouts', '10');
     checkResource(r.symbols as never, 'symbols', '1');
-    this.checkMacros(r.macros as never, errors, warnings);
 
     // 品牌 / 系列
     const brandKeys = new Set<string>();
@@ -289,6 +291,7 @@ export class AdsPackager {
     const layMap = new Map(r.layouts.map((l) => [l.refKey, l.name]));
     const macMap = new Map(r.macros.map((m) => [m.refKey, m.name]));
     const matKeys = new Set<string>();
+    const materialRows: MaterialRows = new Map()
     for (const [i, m] of (pkg.materials ?? []).entries()) {
       const at = `材料[${i}] ${m.materialNo || m.refKey}`;
       if (!m.refKey) errors.push(`${at} 缺少 refKey`);
@@ -316,7 +319,10 @@ export class AdsPackager {
         const feats = other.features;
         if (feats != null && !Array.isArray(feats)) {
           errors.push(`${at} otherAttributes.features 必须是数组`);
+          continue
         }
+        const ext = other.edzImport as { windowMacroRefKey?: string } | undefined
+        if (Array.isArray(feats)) materialRows.set(m.refKey, { rows: feats, windowMacroRefKey: ext?.windowMacroRefKey })
         for (const [j, f] of ((feats as Array<Record<string, unknown>>) ?? []).entries()) {
           const fa = `${at} 功能行[${j}]`;
           const lib = String(f.symbolLibraryName ?? '').trim();
@@ -334,6 +340,7 @@ export class AdsPackager {
       }
     }
 
+    this.checkMacros(r.macros as never, errors, warnings, materialRows)
     return { valid: errors.length === 0, errors, warnings };
   }
 
@@ -361,6 +368,7 @@ export class AdsPackager {
     }>,
     errors: string[],
     warnings: string[],
+    materialRows: MaterialRows,
   ): void {
     const REP_OK = new Set(['Multi-line', 'Single-line', 'Overview', 'D2_layout']);
     const CAT_OK = new Set(['WINDOW_MACRO', 'SYMBOL_MACRO', 'PAGE_MACRO']);
@@ -392,6 +400,7 @@ export class AdsPackager {
       }
 
       let multiLine = 0;
+      let peMaterial: string | undefined
       for (const [vi, v] of m.variants.entries()) {
         const va = `${at}/${v.name ?? String.fromCharCode(65 + vi)}`;
         if (!v.name?.trim()) errors.push(`${va} 缺少变体名`);
@@ -473,6 +482,22 @@ export class AdsPackager {
         }
         if (Array.isArray(c.wires) && c.wires.length) checkWires(c.graphs, c.wires, va, errors);
         if (c.extra) checkPlcBindings(c.graphs, c.extra, va, errors)
+        const links = (c.extra as { peRowLinks?: unknown } | undefined)?.peRowLinks
+        if (links !== undefined) {
+          // Recheck the actual material and graph positions, including the
+          // case where two otherwise valid PE row IDs have been exchanged.
+          const key = Array.isArray(links) ? links[0]?.materialRefKey : undefined
+          const material = materialRows.get(key)
+          const pairs = material && pePairs(material.rows, c.graphs as AdsMacroGraphJson[])
+          if (!Array.isArray(links) || links.length !== 2 || !pairs ||
+              (peMaterial && peMaterial !== key) ||
+              (material?.windowMacroRefKey && material.windowMacroRefKey !== m.refKey) ||
+              !pairs.every(p => links.some(l => l?.graphId === p.graphId &&
+                l.materialRefKey === key && l.featureRowId === p.featureRowId))) {
+            errors.push(`${va} peRowLinks 与材料行或三相端子组不一致`)
+          }
+          peMaterial = key
+        }
         if (boxes.includes('PLCC') || boxes.includes('DC')) checkBoxFrames(c.graphs, c.wires, va, errors)
         if (boxes.length && !dcps.length) {
           errors.push(`${va} 含盒子符号 ${boxes.join('/')} 但无 DCP/PCP，sHe 会 throw「宏盒子无连接点，无法定基准点」`);

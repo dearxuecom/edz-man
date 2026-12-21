@@ -276,6 +276,7 @@ export interface PartFacts {
   nativeWireCount?: number
   windowPinCount?: number
   uniqueWindowRowCount?: number
+  peGroupMatchCount?: number
   junctionCount?: number
   groupedPortCount?: number
   bridgeCount?: number
@@ -334,6 +335,7 @@ export interface ConvertReport {
     nativeWires?: number
     windowPins?: number
     windowPinsWithUniqueRow?: number
+    peGroupMatches?: number
     recoveredReferences?: number
     unresolvedReferences?: number
     unnamedAnchors?: number
@@ -472,6 +474,7 @@ export function buildReport(input: BuildReportInput): ConvertReport {
       nativeWires: input.parts.reduce((n, p) => n + (p.facts.nativeWireCount ?? 0), 0),
       windowPins: input.parts.reduce((n, p) => n + (p.facts.windowPinCount ?? 0), 0),
       windowPinsWithUniqueRow: input.parts.reduce((n, p) => n + (p.facts.uniqueWindowRowCount ?? 0), 0),
+      peGroupMatches: input.parts.reduce((n, p) => n + (p.facts.peGroupMatchCount ?? 0), 0),
       recoveredReferences: input.parts.reduce((n, p) => n + (p.facts.recoveredReferenceCount ?? 0), 0),
       unresolvedReferences: input.parts.reduce((n, p) => n + (p.facts.unresolvedReferenceCount ?? 0), 0),
       unnamedAnchors: input.parts.reduce((n, p) => n + (p.facts.unnamedAnchorCount ?? 0), 0),
@@ -503,6 +506,7 @@ export function reportToText(report: ConvertReport, maxParts = 20): string {
   }
   if (s.windowPins) {
     L.push(`窗口宏端点 ${s.windowPins}｜唯一匹配材料行 ${s.windowPinsWithUniqueRow ?? 0}`)
+    if (s.peGroupMatches) L.push(`其中 ${s.peGroupMatches} 个 PE 端点按连续模板位置和多个视图中的三相端子组匹配`)
   }
   if (s.logicRows || s.addressedTransfers || s.candidateSegments || s.blockedSegments) {
     L.push(`端子逻辑行 ${s.logicRows ?? 0}｜已定位传递记录 ${s.addressedTransfers ?? 0}｜候选连接段 ${s.candidateSegments ?? 0}｜断点阻止 ${s.blockedSegments ?? 0}${s.nativeWires ? '' : '（未生成导线）'}`)

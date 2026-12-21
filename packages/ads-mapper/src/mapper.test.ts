@@ -1670,6 +1670,108 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(convert(p).facts.groupedPortCount).toBe(0)
   })
 
+  function phaseDrive() {
+    // XML lists group 2 first. The drawing places group 1 on top and
+    // variant B enumerates all objects in the opposite order.
+    const labels = ['U2', 'V2', 'W2', 'PE', 'U1', 'V1', 'W1', 'PE']
+    const p = fromTemplates(labels.map(label => [label === 'PE' ? '1302/1/2' : '1302/1/1', label]))
+    const src = p.eplan_source!
+    const templates = src.part.function_templates
+    templates.forEach((t, i) => {
+      t.push(['pos', String(11 + i)])
+      Object.assign(p.features[i].properties, { sourcePosition: String(11 + i), sourceTemplateIndex: String(i + 1),
+        sourceDefinition: labels[i] === 'PE' ? '1302/1/2' : '1302/1/1' })
+    })
+    templates.unshift([['pos', '10'], ['functiondefcategory', '1303'], ['functiondefgroup', '1'], ['functiondefid', '1']])
+    src.device_boxes = [{ template_index: 0, position: '10', definition: ['1303', '1', '1'] }]
+    p.variants = [0, 1].map(variant_id => {
+      const symbol = symbol10x20()
+      symbol.prims = [{ Poly: { closed: true, fill: false, pts: [
+        { x: 0, y: 20 }, { x: 28, y: 20 }, { x: 28, y: 0 }, { x: 0, y: 0 },
+      ] } }]
+      const order = variant_id ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7]
+      symbol.pins = order.map(i => {
+        const x = 4 + 6 * (i % 4), y = i < 4 ? 20 : 0, d = y ? -1 : 1
+        symbol.prims.push(
+          { Circle: { c: { x, y: y + 4*d }, r: 1, color: [255, 0, 255], fill: false } },
+          { Path: { pts: [{ x, y: y + 3*d }, { x, y }], closed: false, fill: false, dashed: false,
+            width: 0.25, color: [255, 0, 255] } },
+        )
+        return { label: labels[i], pos: { x, y } }
+      })
+      return { function_type: 1, variant_id, description: '', symbol, macro_source: { path: 'drive.ema' },
+        ema_functions: [...order, 8].map(i => ({
+          object: '17/' + i, special: true, plug: '', master: i === 8 ? '0' : '17',
+          orientation: i < 4 ? '2' : '0', description: '', designation: labels[i] ?? '',
+          definition: [i === 8 ? '1303' : '1302', '1', labels[i] === 'PE' ? '2' : '1'],
+          ...(i === 8 && { device_frame: { x: 0, y: 0, width: 28, height: 20, mark: 'U' } }),
+        })) }
+    })
+    return p
+  }
+
+  it('按三相端子组匹配 PE，模板组顺序与图元枚举顺序均不决定归属', () => {
+    const p = phaseDrive()
+    const { ads, rows, ext, facts } = convert(p)
+    expect(facts).toMatchObject({ windowPinCount: 16, uniqueWindowRowCount: 16, peGroupMatchCount: 4 })
+    expect(rows.map((r: {linkPointIndex: string}) => r.linkPointIndex)).toEqual(['U2','V2','W2','PE','U1','V1','W1','PE'])
+    const [a, b] = ext.emaConnections
+    expect(a.windowPins[3]).toMatchObject({ featureRowId: 4, matchingRowCount: 1,
+      peGroup: { sourcePosition: '14', phases: ['U2', 'V2', 'W2'] } })
+    expect(b.windowPins[0]).toMatchObject({ featureRowId: 8, primaryPin: 7, matchingRowCount: 1,
+      peGroup: { sourcePosition: '18', phases: ['U1', 'V1', 'W1'] } })
+    expect(b.windowPins[4]).toMatchObject({ featureRowId: 4, primaryPin: 3 })
+    const plain = new AdsMapper({ emitMacros: true, emitExtensionRemark: false }).mapToAds(pkg({parts:[p]}))
+    expect(plain.resources.macros).toEqual(ads.resources.macros)
+    expect(validateAds(plain).errors).toEqual([])
+    expect(convert(p, false).ext.emaConnections[0].windowPins).toBeUndefined()
+  })
+
+  it('模板位置重复、缺少佐证视图或三相端子顺序冲突时不分配 PE 行', () => {
+    for (const cause of ['position', 'source', 'single', 'phase', 'conflict', 'description']) {
+      const p = phaseDrive()
+      const views = p.variants!
+      if (cause === 'position') p.eplan_source!.part.function_templates[4].at(-1)![1] = '13'
+      if (cause === 'source') delete p.features[3].properties.sourcePosition
+      if (cause === 'description') views[1].ema_functions![0].description = 'other'
+      const pins = views[1].symbol.pins
+      if (cause === 'single') views.pop()
+      if (cause === 'phase') [pins[1].pos, pins[2].pos] = [pins[2].pos, pins[1].pos]
+      if (cause === 'conflict') {
+        for (let i = 0; i < 4; i++) {
+          const j = i + 4
+          ;[pins[i].pos, pins[j].pos] = [pins[j].pos, pins[i].pos]
+          views[1].ema_functions![i].orientation = '2'
+          views[1].ema_functions![j].orientation = '0'
+        }
+      }
+      const { ads, ext, facts } = convert(p)
+      expect(facts.peGroupMatchCount, cause).toBe(0)
+      for (const view of ext.emaConnections) {
+        const repeated = view.windowPins.filter((l: {matchingRowCount: number}) => l.matchingRowCount === 2)
+        expect(repeated, cause).toHaveLength(2)
+        for (const link of repeated) expect(link.featureRowId, cause).toBeUndefined()
+      }
+      for (const v of ads.resources.macros[0].variants) expect(JSON.parse(v.content!).extra?.peRowLinks).toBeUndefined()
+    }
+  })
+
+  it('ADS 校验拒绝 PE 引用互换、缺失或指向其他材料', () => {
+    const { ads } = convert(phaseDrive())
+    const v = ads.resources.macros[0].variants[0]
+    const original = v.content!
+    for (const cause of ['swap', 'missing', 'material', 'graph']) {
+      const c = JSON.parse(original)
+      const links = c.extra.peRowLinks
+      if (cause === 'swap') [links[0].featureRowId, links[1].featureRowId] = [links[1].featureRowId, links[0].featureRowId]
+      if (cause === 'missing') links.pop()
+      if (cause === 'material') for (const link of links) link.materialRefKey = 'mat::foreign'
+      if (cause === 'graph') links[0].graphId = 'foreign'
+      v.content = JSON.stringify(c)
+      expect(validateAds(ads).errors.join(), cause).toContain('peRowLinks')
+    }
+  })
+
   it('窗口宏跨视图按对象方向识别重复 PE，材料中两个 PE 不按出现顺序强行配对', () => {
     const p = drive()
     const b = structuredClone(p.variants![0])

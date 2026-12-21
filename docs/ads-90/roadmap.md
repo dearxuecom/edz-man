@@ -9,11 +9,13 @@
 | Step | Work | Done when |
 |---|---|---|
 | 1. Account for the source | Inventory part numbers, variants, properties, effective templates, terminal slots, 2D views, images and relationships before mapping. Flag unreadable files or entries. | Every part and variant has a source record. Missing source counts are visible. |
-| 2. Improve the mapping | ACS510 now exports 19 series links, 95 ratings in specification text and 19 device boxes as native symbols. Check repeated PE labels and review other files with approximate functions. | Each source item has a matching ADS field or resource, or a specific reason for a fallback. No invented terminal numbers or merged duplicate labels. |
+| 2. Improve the mapping | ACS510 now exports 19 series links, 95 ratings in specification text and 19 device boxes as native symbols. Review other files with approximate functions. | Each source item has a matching ADS field or resource, or a specific reason for a fallback. No invented terminal numbers or merged duplicate labels. |
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
 ## Run a local conversion
+
+For ACS510, the [source comparison](README.md#what-we-verified) now covers all 1,596 drawn terminal occurrences. The converter matches the 76 repeated PE occurrences by checking both the source template groups and their geometry across views.
 
 With the [CLI installed](../rust-usage.md), replace `input.edz` with your file. The first command records the source for comparison. The second includes supported 2D macros and original values in remarks. The last checks the output.
 
