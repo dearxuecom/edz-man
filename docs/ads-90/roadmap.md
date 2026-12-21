@@ -13,6 +13,10 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 7 findings
+
+[Phase 7](phase7.md) restores the five substituted images and all six external accessory references. All 299 nonzero variant values are readable in the specification. Use the [per-file results](phase7-files.csv) to check regressions. Keep typed properties, stable variant identity and accessory qualifiers in the [ADS evolution plan](ads-evolution.md).
+
 ## Phase 6 findings
 
 [Phase 6](phase6.md) accounts for all 141 previously missing functions and 125 missing slots in the saved files. Review 66 approximate mappings. Prioritize F19 and F05, which contain 27 of the 66. Keep the other four files below 90% visible in the [per-file results](phase6-files.csv). An exact subtype requires a confirmed source definition and a corresponding ADS target. Check whether the importer preserves the 53 unnumbered plugs as proposed in [ADS evolution](ads-evolution.md).
@@ -23,7 +27,7 @@ The [Phase 5 comparison](phase5.md) accounts for all 217 schematic and two panel
 
 ## Remaining source data
 
-Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
+Next, test real multi-variant exports and assemblies with quantities. Compare variant selection, shared order numbers and repeated relationships. Audit 16 nested user-property records, localized values and the 20 cases where the order number replaces the source part number. Repeat the six-group checks per file before claiming 90% coverage.
 
 ## Run a local conversion
 

@@ -81,6 +81,7 @@ export interface FeatureDefinition {
 export interface XmlScope {
   attributes: [string, string][]
   function_templates: [string, string][][]
+  accessory_positions?: [string, string][][]
 }
 
 export interface EplanSource {
@@ -107,6 +108,8 @@ export interface Part {
   features: Feature[]
   relationships: Relationship[]
   image_asset_ids: string[]
+  /** Part-local filename and effective asset id after byte deduplication. */
+  picture_files?: [string, string][]
   symbol_asset_ids: string[]
   macro_asset_ids: string[]
   diagnostics: Diagnostic[]

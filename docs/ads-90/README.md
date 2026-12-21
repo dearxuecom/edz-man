@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Phase 7 · Variant properties, photos and accessories](phase7.md)** · [Per-file results](phase7-files.csv). The saved ADS files contain 299/299 nonzero variant values in labeled text, 94/94 original product photos and 6/6 external accessory targets. The optional metadata preserves each position and required flag. See the [ADS proposals](ads-evolution.md) for the remaining format limitations.
+
 **[Phase 6 · Functions and terminals](phase6.md)** · [Per-file results](phase6-files.csv). The 19 manufacturer exports have 1,939 unflagged candidates and 66 approximate mappings across 2,005 templates. All 2,034 supplied slots are accounted for in ADS, including 53 with a plug and no terminal number. Six files still fall below 90% on function candidates. See [ADS evolution](ads-evolution.md) for the import risk with plug-only rows.
 
 **[Phase 5 · 2D macro results](phase5.md)** · [Per-file data](phase5-files.csv) · [ADS design proposals](ads-evolution.md). Across 19 manufacturer exports, 395/395 schematic variants and 86/86 panel variants have matching content. Of the schematics, 320 include symbols and 75 preserve graphics alone. The [Phase 4 baseline](phase4.md) and [source hashes](phase4-files.csv) keep 50 generated or demo controls separate.

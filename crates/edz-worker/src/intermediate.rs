@@ -151,6 +151,8 @@ pub struct ManifestItem {
 pub struct XmlScope {
     pub attributes: Vec<(String, String)>,
     pub function_templates: Vec<Vec<(String, String)>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accessory_positions: Vec<Vec<(String, String)>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,6 +171,9 @@ pub struct Part {
     pub features: Vec<Feature>,
     pub relationships: Vec<Relationship>,
     pub image_asset_ids: Vec<String>,
+    /// This owner's source filename and the effective asset after byte deduplication.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picture_files: Vec<(String, String)>,
     pub symbol_asset_ids: Vec<String>,
     pub macro_asset_ids: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,

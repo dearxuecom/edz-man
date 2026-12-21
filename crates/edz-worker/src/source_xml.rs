@@ -1,8 +1,9 @@
 //! OpenECraft exposes attachment references and designated functions. Recover the
 //! physical inventory and the XML source scopes independently of that projection.
 use crate::intermediate::{
-    ArchiveInventory, DeviceBoxTemplate, DiagnosticSeverity, EplanSource, FeatureType,
-    IntermediatePackage, ManifestCounts, ManifestItem, Part, XmlScope,
+    ArchiveInventory, DeviceBoxTemplate, Diagnostic, DiagnosticSeverity, EplanSource, FeatureType,
+    IntermediatePackage, ManifestCounts, ManifestItem, Part, Relationship, RelationshipType,
+    XmlScope,
 };
 use openecraft_parts::{
     language_text,
@@ -28,6 +29,10 @@ fn attr<'a>(attrs: &'a Pairs, key: &str) -> Option<&'a str> {
 fn scope(el: &Element) -> XmlScope {
     XmlScope {
         attributes: el.attributes.clone(),
+        accessory_positions: el
+            .all("accessoryposition")
+            .map(|t| t.attributes.clone())
+            .collect(),
         function_templates: el
             .all("functiontemplate")
             .map(|t| t.attributes.clone())
@@ -63,6 +68,75 @@ fn device_box(index: usize, row: &Pairs) -> Option<DeviceBoxTemplate> {
         position: attr(row, "pos").map(str::to_owned),
         definition,
     })
+}
+
+// The generic reader omits EPLAN accessoryposition rows. A reference can
+// survive without a local material, and repeated targets have distinct slots.
+fn link_accessories(parts: &mut [Part]) {
+    let mut counts = HashMap::new();
+    for part in parts.iter() {
+        let variant = part
+            .eplan_source
+            .as_ref()
+            .and_then(|s| s.variant.as_ref())
+            .and_then(|v| attr(&v.attributes, "P_ARTICLE_VARIANT"));
+        *counts
+            .entry((part.source_number.clone(), None))
+            .or_insert(0usize) += 1;
+        if let Some(v) = variant {
+            *counts
+                .entry((part.source_number.clone(), Some(v.to_string())))
+                .or_default() += 1;
+        }
+    }
+    for part in parts {
+        let Some(source) = &part.eplan_source else {
+            continue;
+        };
+        let mut rows = Vec::new();
+        for (scope, xml) in std::iter::once(("part", &source.part))
+            .chain(source.variant.iter().map(|v| ("variant", v)))
+        {
+            for (index, attrs) in xml.accessory_positions.iter().enumerate() {
+                let Some(number) = attr(attrs, "partnr") else {
+                    part.diagnostics.push(Diagnostic::new(
+                        DiagnosticSeverity::Warning,
+                        "ACCESSORY_NO_TARGET",
+                        format!("{scope} accessoryposition {} 缺部件号", index + 1),
+                    ));
+                    continue;
+                };
+                let variant = attr(attrs, "variant").map(str::to_owned);
+                let resolved = counts.get(&(number.to_owned(), variant.clone())) == Some(&1);
+                let mut properties = HashMap::from([
+                    ("partNumber".into(), number.to_owned()),
+                    ("source".into(), "accessoryposition".into()),
+                    ("scope".into(), scope.to_owned()),
+                    ("sourceIndex".into(), index.to_string()),
+                ]);
+                for key in ["variant", "pos", "necessary", "parttype", "quantity"] {
+                    if let Some(value) = attr(attrs, key) {
+                        properties.insert(key.into(), value.to_owned());
+                    }
+                }
+                rows.push(Relationship {
+                    relationship_type: RelationshipType::Accessory,
+                    target_part_id: format!("part::{number}"),
+                    properties,
+                    resolved,
+                });
+            }
+        }
+        if !rows.is_empty() {
+            let explicit: std::collections::HashSet<_> =
+                rows.iter().map(|r| &r.target_part_id).collect();
+            part.relationships.retain(|r| {
+                !matches!(r.relationship_type, RelationshipType::Accessory)
+                    || !explicit.contains(&r.target_part_id)
+            });
+            part.relationships.extend(rows);
+        }
+    }
 }
 
 fn link_features(part: &mut Part, source: &EplanSource) {
@@ -317,6 +391,7 @@ impl Collector {
             link_features(part, &source);
             part.eplan_source = Some(source);
         }
+        link_accessories(parts);
         Ok(())
     }
 }

@@ -13,7 +13,7 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |
-| `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒和备注字段 |
+| `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒、备注字段和分作用域附件引用 |
 | `src/intermediate.rs` | 中间模型数据结构（与 mapper `types/intermediate.ts` 契约对齐） |
 | `src/limits.rs` | 资源分档：wasm 512MB / native 2GB / meta 仅元数据；3D 独立子预算 |
 | `src/b64.rs` | 资产字节 base64 表示（**禁止 number[]**，4x 膨胀曾写爆磁盘） |
@@ -63,6 +63,7 @@ pnpm sync:wasm    # pkg → apps/extension/public/wasm（改 WASM 后必跑）
 | max_expanded_size | 512MB | 2GB | 解包红线（压缩炸弹防护，压缩比 ≤100:1） |
 | max_inline_asset_bytes | 48MB | 256MB | 内联总资产预算 |
 | max_inline_mesh_bytes | 24MB | 128MB | 3D 子预算 |
+| max_picture_bytes | 3 MiB | 8 MiB | 角色、类型、签名相符的 PNG 或 JPEG 产品图片，计入内联总量。去重后按部件保留文件名和生效资产 ID |
 | max_asset_bytes / max_mesh_bytes | 2/4MB | 8/24MB | 单文件上限 |
 
 - `wasm_with_expanded_mb(mb)` 只放宽解包档（硬顶 3072MB，wasm32 线性内存 4GB、JSON 峰值翻倍）；**内联 48MB 不随档变**。

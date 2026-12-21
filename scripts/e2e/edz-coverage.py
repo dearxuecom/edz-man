@@ -101,9 +101,23 @@ def matches_property(key, raw, material, attrs, units):
     return value == material.get({"ORDERNR": "orderNo", "TYPENR": "model"}[key])
 
 
-def properties(scope, xml, source, material, attrs, units, result):
+# Require a whole labelled field, including its unit and decimal spelling.
+# A raw "1" appearing in a part number or in the variant ID proves nothing.
+VARIANT_LABELS = {
+    "CHARACTERISTICS": "Characteristics", "POWERDISSIPATION": "Power dissipation",
+    "VOLTAGETYPE": "Voltage type", "VOLTAGE": "Voltage", "ELECTRICALCURRENT": "Current",
+    "CONNECTIONCROSSSECTION": "Connection cross-section", "PLCTYPE": "PLC type",
+    "PLCISCPU": "PLC CPU flag", "PLCISBUSCOUPLER": "PLC bus coupler flag",
+    "PLCOBJECT_DESCRIPTION": "PLC object description", "PLCSTATIONTYPE": "PLC station type",
+    "SYMBOLFILE": "Symbol file", "SYMBOLNUMBER": "Symbol number",
+}
+
+
+def properties(scope, xml, source, material, attrs, units, result, detail):
     counts = result["counts"]
     preserved = dict(source.get("attributes", []))
+    spec = (material.get("specification") or "").split(" · ")
+    variant = xml.get("P_ARTICLE_VARIANT")
     for name, raw in xml.attrib.items():
         key = name.removeprefix("P_ARTICLE_")
         counts["attributes"] += 1
@@ -124,19 +138,22 @@ def properties(scope, xml, source, material, attrs, units, result):
         elif scope == "variant" and key != "VARIANT":
             counts["variant_values"] += 1
             counts["variant_retained"] += retained
-            # Presence in remarks, or a substring of a free-text name, is not a typed field.
-            counts["variant_in_spec"] += raw.strip() in (material.get("specification") or "")
+            label = VARIANT_LABELS.get(key)
+            entry = f"{label}: {raw.strip()}"
+            matched = (label is not None and entry in spec
+                       and (not variant or f"Variant: {variant.strip()}" in spec))
+            counts["variant_in_spec"] += matched
+            field["matched"] += matched
+            detail["variant_fields"].append(dict(key=key, value=raw, label=label, matched=matched))
 
 
-def image_match(picture, original):
-    if not original:
-        return False
+def image_hashes(picture):
+    hashes = set()
     for view in picture.get("variants", []):
         svg = json.loads(view["content"]).get("symbol", "")
         for payload in re.findall(r"data:image/[^;]+;base64,([A-Za-z0-9+/=]+)", svg):
-            if hashlib.sha256(base64.b64decode(payload, validate=True)).hexdigest() == original:
-                return True
-    return False
+            hashes.add(hashlib.sha256(base64.b64decode(payload, validate=True)).hexdigest())
+    return sorted(hashes)
 
 
 def macro_content(v, bound):
@@ -168,7 +185,11 @@ def resources(article, material, other, index, photos, views, detail):
     if photo:
         counts["images"] += 1
         picture = index["pictures"].get(material.get("pictureRefKey"), {})
-        counts["originals"] += image_match(picture, resolve(photos, photo))
+        original = resolve(photos, photo)
+        hashes = image_hashes(picture)
+        matched = bool(original and hashes == [original])
+        counts["originals"] += matched
+        detail["picture"] = dict(locator=photo, original=original, saved=hashes, matched=matched)
     macros = {material.get("macroRefKey"), ext.get("windowMacroRefKey")} - {None}
     graphs = []
     present = defaultdict(list)
@@ -282,19 +303,62 @@ def functions(templates, other, boxes, detail):
                             target=leaf or symbol, slots=len(labels), matched=slots))
 
 
+def relationships(part, variant, other, src, detail, targets):
+    # A repeated target needs a distinct ADS row for each source position.
+    counts = detail["counts"]
+    remaining = {key: list(other.get(key, [])) for key in set(LINKS.values())}
+    refs = other.get("edzImport", {}).get("accessoryRows", [])
+    ids = [r.get("clientId") for r in remaining["accessoryItems"]]
+    if refs and (not all(ids) or len(ids) != len(set(ids))):
+        raise ValueError("Invalid accessory client IDs")
+    for scope, xml in (("part", part), ("variant", variant)):
+        if xml is None:
+            continue
+        positions = src.get(scope, {}).get("accessory_positions", [])
+        for tag, group in LINKS.items():
+            for i, link in enumerate(xml.findall(tag)):
+                counts["relationships"] += 1
+                number = link.get("partnr", "").strip()
+                target_variant = link.get("variant", "").strip()
+                options = [m for v, m in targets.get(number, []) if not target_variant or v == target_variant]
+                local = options[0] if len(options) == 1 else None
+                expected = local.get("materialNo") if local else number
+                pointers = [r for r in refs if r.get("scope") == scope and r.get("sourceIndex") == i]
+                ref = pointers[0] if len(pointers) == 1 and tag == "accessoryposition" else {}
+                rows = remaining[group]
+                match = next((r for r in rows if number and r.get("materialNo") == expected
+                              and (not ref or r.get("clientId") == ref.get("clientId"))), None)
+                if match is None:
+                    detail["missing_links"].append(link.attrib)
+                else:
+                    counts["target_match"] += 1
+                    rows.remove(match)
+                if tag != "accessoryposition":
+                    continue
+                counts["accessories"] += 1
+                qualified = bool(match and ref and i < len(positions) and dict(positions[i]) == link.attrib
+                                 and ref.get("resolved") is bool(local)
+                                 and ref.get("targetRefKey") == (local or {}).get("refKey")
+                                 and "id" not in match)
+                counts["accessory_qualified"] += qualified
+                detail["accessory_links"].append(dict(scope=scope, attrs=link.attrib, row=match,
+                                                      local=bool(local), qualified=qualified))
+
+
 def compare(path, output):
     parts, photos, views, tags = source_inventory(path)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
              for kind in ("pictures", "macros", "layouts")}
-    materials = defaultdict(list)
+    materials, targets = defaultdict(list), defaultdict(list)
     for material in ads["materials"]:
         other = json.loads(material.get("otherAttributes") or "{}")
         src = other.get("edzImport", {}).get("eplanSource", {})
         number = dict(src.get("part", {}).get("attributes", [])).get("P_ARTICLE_PARTNR")
         variant = dict(src.get("variant", {}).get("attributes", [])).get("P_ARTICLE_VARIANT")
         materials[number, variant].append((material, other, src))
+        targets[number].append((variant, material))
 
     total = Counter(parts=len(parts), materials=len(ads["materials"]), symbols=len(ads["resources"]["symbols"]))
     result = dict(counts=total, tags=tags, fields=defaultdict(Counter), details=[])
@@ -307,27 +371,19 @@ def compare(path, output):
             material, other, src = options.pop() if len(options) == 1 else ({}, {}, {})
             counts = Counter(expected=1, paired=int(bool(material)))
             detail = dict(part=number, variant=key, material=material.get("materialNo"), counts=counts,
-                          matched_views=[], unmatched_views=[], definitions=defaultdict(Counter), missing_links=[])
+                          variant_fields=[], accessory_links=[], matched_views=[], unmatched_views=[],
+                          definitions=defaultdict(Counter), missing_links=[])
             result["details"].append(detail)
             if i == 0:
-                properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, result)
+                properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, result, detail)
             if variant is not None:
                 properties("variant", variant, src.get("variant", {}), material,
-                           other.get("attributes", {}), units, result)
+                           other.get("attributes", {}), units, result, detail)
             article = {**part.attrib, **(variant.attrib if variant is not None else {})}
             boxes = resources(article, material, other, index, photos, views, detail)
             templates = variant.findall("functiontemplate") if variant is not None else []
             functions(templates or part.findall("functiontemplate"), other, boxes, detail)
-            for scope in ([part] if i == 0 else []) + ([variant] if variant is not None else []):
-                for link in scope:
-                    if link.tag not in LINKS:
-                        continue
-                    target = link.get("partnr")
-                    counts["relationships"] += 1
-                    if target and any(r.get("materialNo") == target for r in other.get(LINKS[link.tag], [])):
-                        counts["target_match"] += 1
-                    else:
-                        detail["missing_links"].append(link.attrib)
+            relationships(part, variant, other, src, detail, targets)
             total.update(counts)
     return result
 

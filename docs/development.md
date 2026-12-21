@@ -201,6 +201,14 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
 
+### 变体属性、清单图片与附件引用
+
+[第七阶段](ads-90/phase7.md) 按当前变体的 13 种已知 XML 属性扩充 `specification`，保留原始单位、小数和换行。空值、字面量 0、未知字段保留在原始作用域中。同源部件下多个变体编号明确且不重复时，材料键追加 `::variant::{编号}`，资源名追加变体编号，PE 引用使用同一材料键，物料号和订货号不变。
+
+- WASM 档在图片角色、类型和文件签名一致时允许单个 PNG 或 JPEG 原图至 3 MiB，其他普通附件仍为 2 MiB，内联总量仍为 48 MiB。按字节去重后 `picture_files` 保留本部件文件名和生效资产 ID。清单未唯一命中时报告 `PICTURE_FALLBACK`。
+- `source_xml.rs` 分别读取部件及变体下的 `accessoryposition`，同一目标的不同位置保留独立行。只有唯一的包内目标且变体匹配时才写本地物料号，否则 `accessoryItems` 写来源完整部件号，不造私库 ID。默认的 `edzImport.accessoryRows` 通过 `clientId` 关联 `eplanSource` 下的作用域和位置下标。关闭扩展备注后保留目标号，丢失位置、必选标记、目标变体等限定信息。
+- 汇总的 `specificationValues` 包括备注和变体规格，`variantValues` 仅计后者。图片计数反映清单选择，字节一致性另用独立核对脚本验证。
+
 ### 系列、规格与设备盒
 
 转换器从 `note_fields` 识别明确标注的产品系列，按品牌去重并同时写入 `seriesName`、`seriesRefKey` 和 `resources.brands[].series`。系列标签冲突时不猜。输入电压、额定容量、输出电流、相位和防护等级按原始顺序、语言与单位合并为材料 `specification` 文本。其他备注不自动转成规格。ACS510 的 19 个系列引用与 95 个规格值在关闭扩展备注时仍可用，五项额定值共用一个文本字段。
@@ -522,7 +530,7 @@ pnpm build           REM 全链串联：wasm → mapper → sync → web → ext
 3. **EA 精简图元**：`shapes[]` 内不可混用精简/产品格式；白名单 14 种；判据 `typeof svg === 'string'`。  
    |  |  |  |  
    | --- | --- | --- |
-4. **refKey 规则**：`::` 拼接、trim、空段丢弃；资源末段必须 `Number()` 可化；材料 `mat::{materialNo||id}`。改规则必须同步 `refkeys.ts` + 测试。
+4. **refKey 规则**：`::` 拼接、trim、空段丢弃；资源末段必须 `Number()` 可化；材料 `mat::{materialNo||id}`，同源多变体在编号唯一时追加 `::variant::{编号}`。改规则必须同步 `refkeys.ts` + 测试。
 5. **资产字节**：中间 JSON 里一律 base64 字符串（`b64.rs`），禁止 `number[]`（4x 膨胀曾写爆磁盘）。
 6. **浏览器内存红线**：WASM 档 512 MB 不放宽；大文件走 native。新增内联资产必须走 `AssetStore::register`，不要直接 push 到 `pkg.assets`（绕过去重与预算）。
 7. **资产去重是硬约束**：`by_content` 键为 `(len, fnv1a64)`，**命中后仍逐字节比对**才复用 id（防哈希碰撞误合并）；复用方在 `metadata.sharedBy` 追加归属。部件引用必须回填 `register` 返回的 **effective id**，否则产生悬空引用（集成测试有断言）。

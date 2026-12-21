@@ -158,3 +158,98 @@ fn variant_replaces_parent_templates_and_only_exact_pinless_boxes_are_recognised
         "1"
     );
 }
+
+#[test]
+fn accessory_positions_keep_scope_repeated_targets_and_variant_identity() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", b"<manifest/>");
+    zip.add(
+        "items/partxml/a.part.xml",
+        br#"<partsmanagement>
+        <part P_ARTICLE_PARTNR="SIE.R">
+          <accessoryposition partnr="SIE.X" pos="1" necessary="0" variant="1" parttype="1"/>
+          <accessoryposition partnr="SIE.X" pos="2" necessary="1" variant="2"/>
+          <variant P_ARTICLE_VARIANT="1">
+            <accessoryposition partnr="SIE.T" pos="3" variant="2" quantity="3" vendor="keep"/>
+            <accessoryposition partnr="SIE.T" pos="4" variant="3"/>
+            <accessoryposition pos="5"/>
+          </variant>
+          <variant P_ARTICLE_VARIANT="2"/>
+        </part>
+        <part P_ARTICLE_PARTNR="SIE.T">
+          <variant P_ARTICLE_VARIANT="1"/><variant P_ARTICLE_VARIANT="2"/>
+        </part>
+        </partsmanagement>"#,
+    );
+    let p = convert_bytes(&zip.finish(), "test.edz", &ResourceLimits::wasm()).unwrap();
+    assert_eq!(p.parts.len(), 4);
+    let a = &p.parts[0];
+    let rows = &a.relationships;
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].target_part_id, "part::SIE.X");
+    assert_eq!(rows[0].properties["necessary"], "0");
+    assert_eq!(rows[1].properties["pos"], "2");
+    assert_eq!(rows[1].properties["scope"], "part");
+    assert!(!rows[0].resolved && !rows[1].resolved);
+    assert!(rows[2].resolved && !rows[3].resolved);
+    assert_eq!(rows[2].properties["variant"], "2");
+    assert_eq!(rows[2].properties["quantity"], "3");
+    assert_eq!(rows[2].properties["sourceIndex"], "0");
+    assert_eq!(rows[2].properties["scope"], "variant");
+    let src = a.eplan_source.as_ref().unwrap();
+    let positions = &src.variant.as_ref().unwrap().accessory_positions;
+    assert!(positions[0].contains(&("vendor".into(), "keep".into())));
+    assert!(a
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "ACCESSORY_NO_TARGET"));
+    assert_eq!(p.parts[1].relationships.len(), 2);
+}
+
+#[test]
+fn picture_budget_and_owner_aliases_are_independent_of_other_attachments() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", br#"<manifest>
+        <package type="part" key="SIE.A"><item type="picture" name="picturefile" locator="a.png"/></package>
+        <package type="part" key="SIE.B"><item type="picture" name="picturefile" locator="b.png"/></package>
+        <package type="part" key="SIE.C"><item type="picture" name="picturefile" locator="c.png"/></package>
+        </manifest>"#);
+    zip.add("items/partxml/a.part.xml", br#"<partsmanagement>
+        <part P_ARTICLE_PARTNR="SIE.A"/><part P_ARTICLE_PARTNR="SIE.B"/><part P_ARTICLE_PARTNR="SIE.C"/>
+        </partsmanagement>"#);
+    // Minimal file signature is sufficient to test the attachment store.
+    let data = b"\x89PNG\r\n\x1a\n12345678";
+    zip.add("items/picture/a.png", data);
+    zip.add("items/picture/b.png", data);
+    zip.add("items/picture/c.png", b"not png data here");
+    let bytes = zip.finish();
+    let mut limits = ResourceLimits::wasm();
+    limits.max_asset_bytes = 8;
+    limits.max_picture_bytes = data.len();
+    limits.max_inline_asset_bytes = data.len();
+    let p = convert_bytes(&bytes, "test.edz", &limits).unwrap();
+    let a = &p.parts[0].picture_files[0];
+    let b = &p.parts[1].picture_files[0];
+    assert_eq!(a.0, "a.png");
+    assert_eq!(b.0, "b.png");
+    assert_eq!(a.1, b.1);
+    assert_eq!(p.assets.iter().filter(|a| !a.data.is_empty()).count(), 1);
+    assert!(p.parts[2].picture_files.is_empty());
+    assert_eq!(
+        p.assets
+            .iter()
+            .find(|a| a.filename == "c.png")
+            .unwrap()
+            .metadata["limit"],
+        8
+    );
+    limits.max_inline_asset_bytes -= 1;
+    let limited = convert_bytes(&bytes, "test.edz", &limits).unwrap();
+    assert!(limited.parts.iter().all(|p| p.picture_files.is_empty()));
+    assert!(limited.assets.iter().all(|a| a.data.is_empty()));
+    limits.max_inline_asset_bytes += 1;
+    limits.max_picture_bytes -= 1;
+    let capped = convert_bytes(&bytes, "test.edz", &limits).unwrap();
+    assert!(capped.assets.iter().all(|a| a.data.is_empty()));
+    assert_eq!(capped.assets[0].metadata["limit"], data.len() - 1);
+}

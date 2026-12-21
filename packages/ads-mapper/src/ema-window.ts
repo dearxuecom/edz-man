@@ -230,7 +230,7 @@ function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalo
 
 /** Keep a full A variant and verified partial views from the same source.
  * No material linkage: Kk replaces every feature when it sees macroRefKey. */
-export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], standalone = false) {
+export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], standalone = false, sibling?: string) {
   const variants = (part.variants ?? []).filter(v => v.function_type === 1).sort((a, b) => a.variant_id - b.variant_id)
   const path = variants[0]?.macro_source?.path
   if (!path?.toLowerCase().endsWith('.ema') || variants[0].variant_id !== 0 ||
@@ -251,7 +251,7 @@ export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], stand
     views.push(entry)
   }
   const pe = deviceBox ? resolvePeGroups(part, rows, views) : undefined
-  const materialRefKey = materialKey(part.part_number, part.id)
+  const materialRefKey = materialKey(part.part_number, part.id, sibling)
   const result = views.map(({ name, graphs }): AdsMacroVariant => {
     // A row id is local to its material. Keep the reference with the graphic
     // even if the caller omits source remarks. Preserve both printed PE labels.

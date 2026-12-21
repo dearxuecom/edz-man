@@ -57,8 +57,8 @@ const MANUFACTURERS: &[(&str, &str)] = &[
 /// 用户无法判断该调哪个参数）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Skip {
-    /// 单个文件超过 max_asset_bytes / max_mesh_bytes
-    TooLarge,
+    /// Effective per-file limit for this asset class.
+    TooLarge(usize),
     /// 总内联预算 max_inline_asset_bytes 放不下
     TotalBudget,
     /// 3D 子预算 max_inline_mesh_bytes 放不下
@@ -68,7 +68,7 @@ enum Skip {
 impl Skip {
     fn reason(self) -> &'static str {
         match self {
-            Skip::TooLarge => "single-file inline limit exceeded",
+            Skip::TooLarge(_) => "single-file inline limit exceeded",
             Skip::TotalBudget => "total inline budget exhausted",
             Skip::MeshBudget => "3d inline sub-budget exhausted",
         }
@@ -168,8 +168,18 @@ impl<'a> AssetStore<'a> {
 
         // ---- 预算 ----
         let is3d = matches!(asset_type, AssetType::Macro3d);
-        let single = if is3d { self.limits.max_mesh_bytes } else { self.limits.max_asset_bytes };
-        let verdict = if bytes.len() > single { Err(Skip::TooLarge) } else { self.allow(bytes.len(), is3d) };
+        let single = if is3d {
+            self.limits.max_mesh_bytes
+        } else if matches!(asset_type, AssetType::Image)
+            && md.get("role").and_then(|v| v.as_str()) == Some("picture")
+            && ((mime.as_deref() == Some("image/png") && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+                || (mime.as_deref() == Some("image/jpeg") && bytes.starts_with(&[0xff, 0xd8, 0xff])))
+        {
+            self.limits.max_picture_bytes
+        } else {
+            self.limits.max_asset_bytes
+        };
+        let verdict = if bytes.len() > single { Err(Skip::TooLarge(single)) } else { self.allow(bytes.len(), is3d) };
         let (data, skip) = match verdict {
             Ok(()) if !bytes.is_empty() => {
                 self.charge(bytes.len(), is3d);
@@ -203,10 +213,10 @@ impl<'a> AssetStore<'a> {
     }
 
     /// 跳过原因的人话解释（含具体阈值与当前用量，便于定位该调哪个参数）
-    fn explain(&self, name: &str, n: usize, single: usize, skip: Skip) -> String {
+    fn explain(&self, name: &str, n: usize, skip: Skip) -> String {
         match skip {
-            Skip::TooLarge => format!(
-                "{name} ({n} bytes) 超单文件内联上限 {single} bytes，仅登记元数据（调 max_asset_bytes / max_mesh_bytes）"
+            Skip::TooLarge(single) => format!(
+                "{name} ({n} bytes) 超单文件内联上限 {single} bytes，仅登记元数据（调 max_asset_bytes / max_picture_bytes / max_mesh_bytes）"
             ),
             Skip::TotalBudget => format!(
                 "{name} ({n} bytes) 未内联：总预算 {} bytes 已用 {}，放不下（调 max_inline_asset_bytes）",
@@ -348,7 +358,7 @@ pub(super) fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePa
                     part.diagnostics.push(Diagnostic::new(
                         DiagnosticSeverity::Warning,
                         "ASSET_SKIPPED",
-                        store.explain("缩略图", data.len(), limits.max_asset_bytes, s),
+                        store.explain("缩略图", data.len(), s),
                     ));
                 }
                 part.thumbnail_asset_id = Some(effective.clone());
@@ -428,7 +438,7 @@ pub(super) fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePa
                     part.diagnostics.push(Diagnostic::new(
                         DiagnosticSeverity::Warning,
                         "MESH_SKIPPED",
-                        store.explain("3D 网格", data.len(), limits.max_mesh_bytes, s),
+                        store.explain("3D 网格", data.len(), s),
                     ));
                 }
                 part.model_3d_asset_id = Some(effective);
@@ -787,6 +797,7 @@ fn map_part(
         features,
         relationships,
         image_asset_ids: Vec::new(),
+        picture_files: Vec::new(),
         symbol_asset_ids: Vec::new(),
         macro_asset_ids: Vec::new(),
         diagnostics: Vec::new(),
@@ -859,7 +870,6 @@ fn collect_asset(
     md.insert("role".into(), serde_json::json!(role));
     md.insert("attachmentKind".into(), serde_json::json!(format!("{:?}", f.kind)));
 
-    let single = if matches!(asset_type, AssetType::Macro3d) { store.limits.max_mesh_bytes } else { store.limits.max_asset_bytes };
     let mime = openecraft_parts::portal::content_type(&f.name).to_string();
     let (effective, skip) = store.register(
         pkg,
@@ -875,10 +885,13 @@ fn collect_asset(
         part.diagnostics.push(Diagnostic::new(
             DiagnosticSeverity::Warning,
             "ASSET_SKIPPED",
-            store.explain(&f.name, f.data.len(), single, s),
+            store.explain(&f.name, f.data.len(), s),
         ));
     }
 
+    if role == "picture" && skip.is_none() && !f.data.is_empty() {
+        part.picture_files.push((f.name.clone(), effective.clone()));
+    }
     match asset_type {
         AssetType::Image => push_unique(&mut part.image_asset_ids, effective),
         AssetType::Macro2d | AssetType::Macro3d => push_unique(&mut part.macro_asset_ids, effective),

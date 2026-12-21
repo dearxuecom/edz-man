@@ -1,12 +1,24 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 7 proposals for catalog data
+
+The [Phase 7 saved files](phase7.md) demonstrate what the current converter can preserve. These proposed changes address the remaining risks in ADS and importer behavior. The current writer emits ADS 1.0.
+
+| Priority | Limitation | Proposed change and acceptance test |
+|---|---|---|
+| 1. Accessory targets | All six F03 references fit in `accessoryItems`. The standard row cannot carry target variant, position or required status. These qualifiers currently depend on the optional source metadata. | Add optional target variant, source position, required status and quantity. Permit an external part number with no local database ID. Reopen F03 and verify six optional positions in order. Test repeated targets, absent quantity, explicit zero and a missing variant. Never silently choose another variant. |
+| 2. Typed properties | 299 values are now visible in labeled specification text. Consumers cannot reliably sort numeric values, compare units or distinguish a missing value from a zero using that string. | Add repeatable scoped properties with a source identifier, original text, optional parsed value, unit and language. Preserve `3,3 W` and `1,5 mm²` exactly. Verify round-trip for a multiline value, a translated value, a blank and an explicit zero. Continue emitting readable specification text for older readers. |
+| 3. Variant identity | A synthetic package preserves sibling variants using distinct package keys. An importer that merges by material number alone can collapse them. | Support an explicit source part and variant identity on materials and references. Reorder two variants sharing an order number, then re-export. Expect distinct specifications and the same target variant and terminal associations. Confirm with an independent manufacturer export. |
+
+All five picture substitutions were resolved in the converter. The existing ADS picture representation carries the exact original bytes. Keep the per-image and aggregate budget checks in the reader. A format change is unnecessary for these five cases.
 
 ## Phase 6 proposals for material functions
 
@@ -86,14 +98,14 @@ Move, resize, save and reopen the 31 measured frames. Compare bounds, captions a
 ## Priority 2 · Represent partial drawings and catalog values
 
 1. Add optional, per-view loss records for unresolved library objects and dynamic fields. Include a source object reference, original library name, insertion point and orientation when known. Keep the reference point and transform separate from visible geometry. Preserve recoverable text and strokes. Never create an electrical pin for an unknown reference. Test a missing master and a missing dynamic tag with F19.
-2. Check the existing material attributes against each measurable field first. Where a field is missing, allow a typed property with source identifier, part or variant scope, original text, parsed value, unit and optional language. Distinguish absent, blank and zero. The 299 nonzero variant values absent from specification text are an investigation set. Some may already be represented by other attributes. Check a voltage with units, a zero, a translation and two variants of one part before expanding the schema.
+2. Check the existing material attributes against each measurable field first. Where a field is missing, allow a typed property with source identifier, part or variant scope, original text, parsed value, unit and optional language. Distinguish absent, blank and zero. Phase 7 made all 299 nonzero values visible in specification text. Compare them against the proposed typed properties. Check a voltage with units, a zero, a translation and two variants of one part before expanding the schema.
 3. Preserve external relationships by part number and target variant even if the target has no local ID. Support an optional source position, required flag and quantity when supplied. Import the six F03 references without creating six dummy parts. Test quantity on a real assembly before defining merge or default behavior.
 
 ## Release and verification
 
 | Stage | Converter | ADS importer | Exit test |
 |---|---|---|---|
-| Current 1.0 | Use independent windows and the optional extension. Keep feature rows. | Existing behavior. | The Phase 5 view checks and Phase 6 row and slot checks pass. |
+| Current 1.0 | Use independent windows and the optional extension. Keep feature rows. | Existing behavior. | The Phase 5 view, Phase 6 function and Phase 7 catalog checks pass. |
 | Reader trial | Supply paired fixtures in the existing and proposed representations. | Accept both, validate keys, preserve unknown optional metadata and expose unsupported values. | Reopen and export again. Compare types, feature values, identities, variant selection and visible placement. Record importer version and any losses. |
 | Opt-in writer | Write new semantics only for a declared compatible target. Continue 1.0 export for older targets. | Reject unsupported required semantics before altering a material. | Old files still import identically. Downgrading produces the 1.0 safe path and lists lost capabilities. |
 

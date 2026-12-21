@@ -28,8 +28,9 @@ export function seriesKey(brandRefKey: string, seriesName: string): string {
   return joinKey('series', brandRefKey, seriesName)
 }
 
-export function materialKey(materialNo: string | undefined, fallback: string): string {
-  return joinKey('mat', materialNo || fallback)
+// Qualify only confirmed sibling variants. Preserve both source numbers.
+export function materialKey(materialNo: string | undefined, fallback: string, sibling?: string): string {
+  return joinKey('mat', materialNo || fallback, sibling ? 'variant' : undefined, sibling)
 }
 
 export function symbolKey(folderPath: string[], name: string, seq: number): string {

@@ -405,6 +405,95 @@ describe('几何：content.offset 与实际包围盒一致', () => {
  * 资产字节表示（base64 / 旧 number[]）
  * ------------------------------------------------------------------ */
 
+describe('EDZ 变体规格、原图和附件', () => {
+  function variant(id: string, voltage: string) {
+    return part({
+      id: 'part::SIE.X', source_number: 'SIE.X', part_number: 'X', order_number: 'X', features: [],
+      eplan_source: {
+        part: { attributes: [['P_ARTICLE_PARTNR', 'SIE.X'], ['P_ARTICLE_VOLTAGE', '999 V']], function_templates: [] },
+        variant: { attributes: [
+          ['P_ARTICLE_VARIANT', id], ['P_ARTICLE_VOLTAGE', voltage], ['P_ARTICLE_POWERDISSIPATION', '3,3 W'],
+          ['P_ARTICLE_CONNECTIONCROSSSECTION', '1,5 mm²'], ['P_ARTICLE_CHARACTERISTICS', 'A\nB'],
+          ['P_ARTICLE_PLCISCPU', '0'], ['P_ARTICLE_PLCTYPE', ' '], ['custom', 'private'],
+        ], function_templates: [] },
+        note_fields: [['Output current', '8 A']],
+      },
+    })
+  }
+
+  it('同一物料两个变体分别保留原单位、小数逗号和换行，关闭备注也能读取规格', () => {
+    const input = pkg({ parts: [variant('1', '24 V'), variant('2', '230 V')] })
+    const mapper = new AdsMapper({ emitExtensionRemark: false })
+    const ads = unpackAds(packAds(mapper.mapToAds(input)))
+    expect(validateAds(ads).errors).toEqual([])
+    expect(new Set(ads.materials.map(m => m.refKey)).size).toBe(2)
+    for (const [i, m] of ads.materials.entries()) {
+      expect(m.materialNo).toBe('X')
+      expect(JSON.parse(m.otherAttributes!).edzImport).toBeUndefined()
+      expect(m.specification).toBe('Output current: 8 A · Variant: ' + (i + 1) + ' · Voltage: ' +
+        (i ? '230 V' : '24 V') + ' · Power dissipation: 3,3 W · Connection cross-section: 1,5 mm² · Characteristics: A\nB')
+    }
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ specificationValues: 10, variantValues: 8 })
+    const plain = mapper.mapToAds(pkg({ parts: [input.parts[0]] }))
+    expect(plain.materials[0].refKey).toBe('mat::X')
+    expect(JSON.parse(new AdsMapper().mapToAds(input).materials[1].otherAttributes!).edzImport.eplanSource)
+      .toEqual(input.parts[1].eplan_source)
+  })
+
+  it('按本部件文件绑定找到去重原图，重名或非本部件的资产回退并报告', () => {
+    const p = variant('1', '24 V')
+    const photo = { kind: 'picture', role: 'picturefile', locator: 'SIE/B.jpg', resolved: true }
+    p.eplan_source!.manifest_items = [photo]
+    p.image_asset_ids = ['thumb', 'shared']
+    p.thumbnail_asset_id = 'thumb'
+    p.picture_files = [['B.jpg', 'shared']]
+    const a = { id: 'shared', asset_type: 'image' as const, filename: 'A.jpg',
+      mime_type: 'image/jpeg', data: '/9j/AA==', metadata: { role: 'picture' } }
+    const thumb = { ...a, id: 'thumb', data: '/9j/AQ==', metadata: { role: 'thumbnail' } }
+    const mapper = new AdsMapper({ emitExtensionRemark: false })
+    const image = () => {
+      const ads = mapper.mapToAds(pkg({ parts: [p], assets: [a, thumb, { ...a, id: 'foreign' }] }))
+      return JSON.parse(ads.resources.pictures[0].variants[0].content!).symbol
+    }
+    expect(image()).toContain(a.data)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 1, declaredPictures: 1 })
+    p.picture_files.push(['b.jpg', 'foreign'])
+    expect(image()).toContain(thumb.data)
+    p.picture_files = [['B.jpg', 'foreign']]
+    expect(image()).toContain(thumb.data)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 0, declaredPictures: 1 })
+  })
+
+  it('同一附件多个位置不合并，包内解析到指定变体，缺失的变体和包外目标保留原号', () => {
+    const host = part({ id: 'host', part_number: 'host', features: [] })
+    const records = [['SIE.X', '2'], ['SIE.X', '3'], ['SIE.Y', '1'], ['SIE.Y', '1']]
+    host.eplan_source = { part: { attributes: [], function_templates: [],
+      accessory_positions: records.map(([no, v], i) => [
+        ['partnr', no], ['variant', v], ['pos', String(i + 1)], ['necessary', String(i % 2)],
+      ]) } }
+    host.relationships = records.map(([no, v], i) => ({
+      relationship_type: 'accessory', target_part_id: 'part::' + no, resolved: i === 0,
+      properties: { partNumber: no, source: 'accessoryposition', scope: 'part', variant: v, sourceIndex: String(i) },
+    }))
+    const input = pkg({ parts: [host, variant('1', '24 V'), variant('2', '230 V')] })
+    const mapper = new AdsMapper()
+    const ads = unpackAds(packAds(mapper.mapToAds(input)))
+    expect(validateAds(ads).errors).toEqual([])
+    expect(ads.materials).toHaveLength(3)
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.accessoryItems).toEqual(['X', 'SIE.X', 'SIE.Y', 'SIE.Y'].map((materialNo, i) =>
+      ({ materialNo, clientId: 'accessory' + (i + 1) })))
+    expect(other.edzImport.accessoryRows).toEqual(records.map((_, i) => ({
+      scope: 'part', sourceIndex: i, clientId: 'accessory' + (i + 1), resolved: i === 0,
+      ...(i === 0 && { targetRefKey: ads.materials[2].refKey }),
+    })))
+    expect(other.edzImport.eplanSource).toEqual(host.eplan_source)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ accessoryPositions: 4, externalAccessories: 3 })
+    const plain = new AdsMapper({ emitExtensionRemark: false }).mapToAds(input)
+    expect(JSON.parse(plain.materials[0].otherAttributes!).accessoryItems).toEqual(other.accessoryItems)
+  })
+})
+
 describe('资产字节', () => {
   it('按唯一清单恢复原图，未解析、超预算或重名时保留缩略图', () => {
     const photo = { kind: 'picture', role: 'picturefile', locator: 'ABB\\part.jpg', resolved: true }
@@ -1915,6 +2004,24 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(plain.resources.macros).toEqual(ads.resources.macros)
     expect(validateAds(plain).errors).toEqual([])
     expect(convert(p, false).ext.emaConnections[0].windowPins).toBeUndefined()
+  })
+
+  it('同号变体的 PE 图元分别指向所属材料键', () => {
+    const parts = ['1', '2'].map(id => {
+      const p = phaseDrive()
+      p.eplan_source!.variant = { attributes: [['P_ARTICLE_VARIANT', id]], function_templates: [] }
+      return p
+    })
+    const ads = new AdsMapper({ emitMacros: true }).mapToAds(pkg({ parts }))
+    expect(validateAds(ads).errors).toEqual([])
+    for (const [i, m] of ads.materials.entries()) {
+      expect(m.refKey).toBe('mat::' + m.materialNo + '::variant::' + (i + 1))
+      const key = JSON.parse(m.otherAttributes!).edzImport.windowMacroRefKey
+      const macro = ads.resources.macros.find(item => item.refKey === key)!
+      const links = JSON.parse(macro.variants[0].content!).extra.peRowLinks
+      expect(links).toHaveLength(2)
+      for (const link of links) expect(link.materialRefKey).toBe(m.refKey)
+    }
   })
 
   it('模板位置重复、缺少佐证视图或三相端子顺序冲突时不分配 PE 行', () => {

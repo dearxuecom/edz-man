@@ -118,6 +118,8 @@ export interface EdzImportFeatureRemark {
 export interface EdzImportExtension {
   /** Original part and variant scopes and manifest evidence. */
   eplanSource?: EplanSource
+  /** Link the ADS row to its exact XML qualifiers, including repeated targets. */
+  accessoryRows?: { clientId: string; scope: 'part' | 'variant'; sourceIndex: number; resolved: boolean; targetRefKey?: string }[]
   sourceViews?: Array<NonNullable<EplanVariant['ema_view']> & {
     path?: string; functionType: number; variantId: EplanVariant['variant_id']
   }>
@@ -254,6 +256,10 @@ export interface PartFacts {
   noteFieldCount?: number
   seriesFromNoteCount?: number
   specificationValueCount?: number
+  variantValueCount?: number
+  accessoryPositionCount?: number
+  externalAccessoryCount?: number
+  originalPicture?: boolean
   sourcePreserved?: boolean
   macro: boolean
   macroRowCount: number
@@ -365,7 +371,8 @@ function summarizeCoverage(parts: PartReport[]) {
   const counts = {
     sourceAttributes: 0, preservedAttributes: 0, sourceTemplates: 0, parsedTemplates: 0,
     deviceBoxTemplates: 0, nativeDeviceBoxes: 0, nativeDeviceBoxViews: 0,
-    noteFields: 0, seriesFromNotes: 0, specificationValues: 0,
+    noteFields: 0, seriesFromNotes: 0, specificationValues: 0, variantValues: 0,
+    accessoryPositions: 0, externalAccessories: 0, originalPictures: 0, declaredPictures: 0,
     mappedTemplates: 0, approximateTemplates: 0, schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
     multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
     source3DViews: 0, layouts: 0, layoutVariants: 0, pictures: 0,
@@ -384,6 +391,11 @@ function summarizeCoverage(parts: PartReport[]) {
     counts.noteFields += f.noteFieldCount ?? 0
     counts.seriesFromNotes += f.seriesFromNoteCount ?? 0
     counts.specificationValues += f.specificationValueCount ?? 0
+    counts.variantValues += f.variantValueCount ?? 0
+    counts.accessoryPositions += f.accessoryPositionCount ?? 0
+    counts.externalAccessories += f.externalAccessoryCount ?? 0
+    if (f.originalPicture != null) counts.declaredPictures++
+    if (f.originalPicture) counts.originalPictures++
     if (f.sourcePreserved) counts.preservedAttributes += f.sourceAttributeCount ?? 0
     if (f.sourceTemplateCount) {
       counts.sourceTemplates += f.sourceTemplateCount
@@ -424,7 +436,9 @@ export function coverageLines(summary: ConvertReport['summary']): string[] {
   const ratio = (n: number, total: number) => total ? `${n}/${total}（${(100 * n / total).toFixed(1)}%）` : '—'
   return [
     `原始属性留存 ${ratio(c.preservedAttributes, c.sourceAttributes)}｜功能模板解析 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
-    ...(c.noteFields ? [`备注共 ${c.noteFields} 项｜写入系列 ${c.seriesFromNotes} 项｜写入规格文本 ${c.specificationValues} 项`] : []),
+    ...(c.noteFields || c.variantValues ? [`变体规格 ${c.variantValues} 项｜备注共 ${c.noteFields} 项｜写入系列 ${c.seriesFromNotes} 项｜写入规格文本 ${c.specificationValues} 项`] : []),
+    ...(c.declaredPictures ? [`清单原图 ${ratio(c.originalPictures, c.declaredPictures)}`] : []),
+    ...(c.accessoryPositions ? [`保留附件引用 ${c.accessoryPositions} 条｜其中无唯一包内目标 ${c.externalAccessories} 条`] : []),
     ...(c.deviceBoxTemplates ? [`主视图原生设备盒 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}｜含原生设备盒的视图 ${c.nativeDeviceBoxViews} 个（不新增端子）`] : []),
     `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行`,
     `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中纯图形 ${c.graphicOnlyViews} 个`,

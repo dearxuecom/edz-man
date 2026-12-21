@@ -28,6 +28,9 @@ pub struct ResourceLimits {
     /// 单个附件内联上限（字节）
     pub max_asset_bytes: usize,
 
+    /// Per-file limit for product PNG/JPEG images. The total inline budget still applies.
+    pub max_picture_bytes: usize,
+
     /// 单个 3D 网格内联上限（字节）
     pub max_mesh_bytes: usize,
 
@@ -71,6 +74,7 @@ impl ResourceLimits {
             max_memory: 1024 * 1024 * 1024,
             max_inline_asset_bytes: 48 * 1024 * 1024,
             max_asset_bytes: 2 * 1024 * 1024,
+            max_picture_bytes: 3 * 1024 * 1024,
             max_mesh_bytes: 4 * 1024 * 1024,
             max_inline_mesh_bytes: 24 * 1024 * 1024,
         }
@@ -108,6 +112,7 @@ impl ResourceLimits {
         Self {
             max_inline_asset_bytes: 1,
             max_asset_bytes: 1,
+            max_picture_bytes: 1,
             max_mesh_bytes: 1,
             max_inline_mesh_bytes: 1,
             ..Self::default()
@@ -125,6 +130,7 @@ impl Default for ResourceLimits {
             max_memory: 2 * 1024 * 1024 * 1024,
             max_inline_asset_bytes: 256 * 1024 * 1024,
             max_asset_bytes: 8 * 1024 * 1024,
+            max_picture_bytes: 8 * 1024 * 1024,
             max_mesh_bytes: 24 * 1024 * 1024,
             max_inline_mesh_bytes: 128 * 1024 * 1024,
         }

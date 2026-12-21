@@ -178,6 +178,8 @@ interface BuiltRefs {
   ema?: ReturnType<typeof emaConnections>
   emaDescriptionCount?: number
   pictureRefKey?: string
+  originalPicture?: boolean
+  accessoryRows?: EdzImportExtension['accessoryRows']
   layoutRefKey?: string
   layoutVariantCount?: number
   macroRefKey?: string
@@ -198,6 +200,28 @@ const RATING_LABELS = new Set([
   'input voltage', 'rated power', 'rated capacity', 'output current', 'phases', 'phase', 'ip rating',
 ])
 
+// Preserve the source text, including decimal commas, units and line breaks.
+// An opaque or zero-valued attribute stays in its original XML scope.
+const VARIANT_FIELDS = new Map([
+  ['P_ARTICLE_VOLTAGE', 'Voltage'],
+  ['P_ARTICLE_VOLTAGETYPE', 'Voltage type'],
+  ['P_ARTICLE_ELECTRICALCURRENT', 'Current'],
+  ['P_ARTICLE_POWERDISSIPATION', 'Power dissipation'],
+  ['P_ARTICLE_CONNECTIONCROSSSECTION', 'Connection cross-section'],
+  ['P_ARTICLE_CHARACTERISTICS', 'Characteristics'],
+  ['P_ARTICLE_PLCTYPE', 'PLC type'],
+  ['P_ARTICLE_PLCOBJECT_DESCRIPTION', 'PLC object description'],
+  ['P_ARTICLE_PLCSTATIONTYPE', 'PLC station type'],
+  ['P_ARTICLE_PLCISCPU', 'PLC CPU flag'],
+  ['P_ARTICLE_PLCISBUSCOUPLER', 'PLC bus coupler flag'],
+  ['P_ARTICLE_SYMBOLFILE', 'Symbol file'],
+  ['P_ARTICLE_SYMBOLNUMBER', 'Symbol number'],
+])
+
+function variantId(part: Part) {
+  return part.eplan_source?.variant?.attributes.find(([k]) => k === 'P_ARTICLE_VARIANT')?.[1].trim()
+}
+
 function catalogFields(part: Part, hasBrand: boolean) {
   const series = new Set<string>()
   const ratings: string[] = []
@@ -209,7 +233,13 @@ function catalogFields(part: Part, hasBrand: boolean) {
   }
   const [name] = series
   const seriesName = hasBrand && series.size === 1 && !name.includes('::') ? name : undefined
-  return { seriesName, hasSeriesLabel: series.size > 0, ratings }
+  const values = part.eplan_source?.variant?.attributes ?? []
+  const variantRatings: string[] = []
+  for (const [key, raw] of values) {
+    const label = VARIANT_FIELDS.get(key)
+    if (label && raw.trim() && raw.trim() !== '0') variantRatings.push(label + ': ' + raw.trim())
+  }
+  return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings }
 }
 
 /** camelCase 属性白名单（`wHe` 17 项，无 6114） */
@@ -248,7 +278,8 @@ export class AdsMapper {
   private brandById = new Map<string, Brand>()
   private categoryById = new Map<string, Category>()
   private assetById = new Map<string, Asset>()
-  private partById = new Map<string, Part>()
+  private partsById = new Map<string, Part[]>()
+  private siblingVariants = new Map<Part, string>()
   private seriesByBrand = new Map<string, Series[]>()
 
   /** 功能摘要去重：featurePath+name → AdsFeature */
@@ -297,7 +328,20 @@ export class AdsMapper {
     this.brandById = new Map(pkg.brands.map((b) => [b.id, b]))
     this.categoryById = new Map(pkg.categories.map((c) => [c.id, c]))
     this.assetById = new Map(pkg.assets.map((a) => [a.id, a]))
-    this.partById = new Map(pkg.parts.map((p) => [p.id, p]))
+    this.partsById.clear()
+    this.siblingVariants.clear()
+    for (const p of pkg.parts) {
+      const siblings = this.partsById.get(p.id) ?? []
+      siblings.push(p)
+      this.partsById.set(p.id, siblings)
+    }
+    for (const siblings of this.partsById.values()) {
+      if (siblings.length < 2) continue
+      const ids = siblings.map(variantId)
+      if (ids.every(Boolean) && new Set(ids).size === ids.length) {
+        siblings.forEach((p, i) => this.siblingVariants.set(p, ids[i]!))
+      }
+    }
     this.seriesByBrand = new Map()
     for (const s of pkg.series ?? []) {
       const list = this.seriesByBrand.get(s.brand_id) ?? []
@@ -449,12 +493,19 @@ export class AdsMapper {
     macros: AdsMacro[],
   ): BuiltRefs {
     const folder = this.partFolder(part)
-    const baseName = sanitizeResourceName(part.part_number || part.name || part.id, 'part')
+    const sibling = this.siblingVariants.get(part)
+    const baseName = sanitizeResourceName((part.part_number || part.name || part.id) +
+      (sibling ? '_V' + sibling : ''), 'part')
     const out: BuiltRefs = {}
 
     // ---- 主图（位图）----
     if (this.opts.emitPictures) {
-      const asset = this.pickPictureAsset(part)
+      const original = this.originalPicture(part)
+      const asset = original ?? this.fallbackPicture(part)
+      if (part.eplan_source?.manifest_items?.some(i => i.role.toLowerCase() === 'picturefile')) {
+        out.originalPicture = !!original
+        if (!original) this.push('warning', 'PICTURE_FALLBACK', `部件 ${part.part_number} 无法唯一匹配内联原图，请核对清单和资产预算`)
+      }
       if (asset) {
         const ext = extOfMime(asset.mime_type)
         const name = withExt(baseName, ext)
@@ -559,7 +610,7 @@ export class AdsMapper {
     const groups = groupedPorts(part)
     const plc = this.opts.emitMacros && !dual && !plan.eligible ? plcWindows(part, rows, groups, this.models, this.plcTable, this.opts.keepPlcSymbols, this.plcCode) : undefined
     const device = this.opts.emitMacros && !dual && !plc && (this.standalone || plan.blockers.some(b =>
-      b.code === 'MACRO_DEVICE_POINTS')) ? windowVariants(part, rows, this.standalone) : undefined
+      b.code === 'MACRO_DEVICE_POINTS')) ? windowVariants(part, rows, this.standalone, sibling) : undefined
     if (this.opts.emitMacros) {
       const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : device?.variants
       out.deviceBox = device?.deviceBox
@@ -662,16 +713,24 @@ export class AdsMapper {
   }
 
   /** Prefer the manifest's one unambiguous, in-budget product photo. */
-  private pickPictureAsset(part: Part): Asset | null {
+  private originalPicture(part: Part): Asset | null {
     const photos = part.eplan_source?.manifest_items?.filter(item =>
       item.kind.toLowerCase() === 'picture' && item.role.toLowerCase() === 'picturefile')
     if (photos?.length === 1 && photos[0].resolved) {
       const filename = photos[0].locator.split(/[\\/]/).pop()?.toLowerCase()
+      // The shared asset may carry a different owner's filename. Prefer
+      // this part's byte-verified bindings and reject ambiguous basenames.
+      const bindings = part.picture_files?.filter(([name]) => name.toLowerCase() === filename)
+      if (bindings && bindings.length !== 1) return null
       const originals = [...new Set(part.image_asset_ids)].map(id => this.assetById.get(id))
-        .filter((a): a is Asset => !!a && a.metadata.role === 'picture' &&
-          a.filename.toLowerCase() === filename && ['image/jpeg', 'image/png'].includes(a.mime_type ?? ''))
+        .filter((a): a is Asset => !!a && ['image/jpeg', 'image/png'].includes(a.mime_type ?? '') &&
+          (bindings ? a.id === bindings[0][1] : a.metadata.role === 'picture' && a.filename.toLowerCase() === filename))
       if (originals.length === 1 && originals[0].data.length) return originals[0]
     }
+    return null
+  }
+
+  private fallbackPicture(part: Part): Asset | null {
     const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean) as string[]
     for (const id of ids) {
       const a = this.assetById.get(id)
@@ -767,7 +826,12 @@ export class AdsMapper {
       attributes: this.buildAttributes(part),
       features: featureRows,
     }
-    const accessories = this.buildRelatedItems(part, 'accessory')
+    const accessoryRows: NonNullable<EdzImportExtension['accessoryRows']> = []
+    const accessories = this.buildRelatedItems(part, 'accessory', accessoryRows)
+    if (accessoryRows.length) refs.accessoryRows = accessoryRows
+    const external = accessoryRows.filter(r => !r.resolved).length
+    if (external) this.push('info', 'ACCESSORY_EXTERNAL',
+      `部件 ${part.part_number} 的 ${external} 条附件引用无唯一包内目标，已按原部件号保留`)
     const components = this.buildRelatedItems(part, 'component')
     if (accessories.length) other.accessoryItems = accessories
     if (components.length) other.componentGroupItems = components
@@ -922,6 +986,7 @@ export class AdsMapper {
       })
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows
+      if (refs.accessoryRows?.length) ext.accessoryRows = refs.accessoryRows
       if (refs.ema?.length) ext.emaConnections = refs.ema
       if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
       if (this.standalone) {
@@ -944,14 +1009,18 @@ export class AdsMapper {
     const catalog = catalogFields(part, !!brand?.name.trim())
     this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance, catalog))
 
+    const spec = [...catalog.ratings]
+    const variant = variantId(part)
+    if (variant && (catalog.variantRatings.length || this.siblingVariants.has(part))) spec.push('Variant: ' + variant)
+    spec.push(...catalog.variantRatings)
     const material: AdsMaterial = {
-      refKey: materialKey(part.part_number, part.id),
+      refKey: this.materialRef(part),
       materialNo: part.part_number || undefined,
       name: part.name || undefined,
       orderNo: part.order_number || undefined,
       model: part.type_number || undefined,
       description: part.description || undefined,
-      specification: catalog.ratings.join(' · ') || undefined,
+      specification: spec.join(' · ') || undefined,
       categoryPath,
       materialSourceId: ADS_MATERIAL_SOURCE_ID,
       otherAttributes: JSON.stringify(other),
@@ -1214,7 +1283,11 @@ export class AdsMapper {
           nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
           noteFieldCount: source?.note_fields?.length ?? 0,
           seriesFromNoteCount: catalog.seriesName ? 1 : 0,
-          specificationValueCount: catalog.ratings.length,
+          specificationValueCount: catalog.ratings.length + catalog.variantRatings.length,
+          variantValueCount: catalog.variantRatings.length,
+          originalPicture: refs.originalPicture,
+          accessoryPositionCount: refs.accessoryRows?.length ?? 0,
+          externalAccessoryCount: refs.accessoryRows?.filter(r => !r.resolved).length ?? 0,
           sourcePreserved: this.opts.emitExtensionRemark && !!plan,
         }),
         macroSymbols: hasMacro
@@ -1485,22 +1558,36 @@ export class AdsMapper {
     return [...uniq.entries()].map(([pin, d]) => `${pin}: ${d}`).join('; ')
   }
 
-  /** 部件组子件 / 附件（只写包内可解析的目标） */
+  // Identical order numbers can identify several XML variants. Only the
+  // package key is qualified. Never invent an order or material number.
+  private materialRef(part: Part): string {
+    return materialKey(part.part_number, part.id, this.siblingVariants.get(part))
+  }
+
   private buildRelatedItems(
     part: Part,
     kind: 'accessory' | 'component',
+    links?: NonNullable<EdzImportExtension['accessoryRows']>,
   ): Array<{ materialNo: string; clientId: string }> {
     const out: Array<{ materialNo: string; clientId: string }> = []
-    let n = 0
     for (const rel of part.relationships ?? []) {
       if (rel.relationship_type !== kind) continue
-      const target = this.partById.get(rel.target_part_id)
-      const no = target?.part_number || rel.properties?.partNumber
-      if (!no) {
-        this.push('info', 'REL_UNRESOLVED', `部件 ${part.part_number} 的 ${kind} 目标 ${rel.target_part_id} 不在包内，已跳过`)
+      const props = rel.properties
+      const fromXml = kind === 'accessory' && props?.source === 'accessoryposition'
+      const candidates = (this.partsById.get(rel.target_part_id) ?? []).filter(p =>
+        !fromXml || (p.source_number === props.partNumber && (!props.variant || variantId(p) === props.variant)))
+      const target = candidates.length === 1 ? candidates[0] : undefined
+      const no = target?.part_number || props?.partNumber
+      if (!no?.trim()) {
+        this.push('info', 'REL_UNRESOLVED', `部件 ${part.part_number} 的 ${kind} 目标 ${rel.target_part_id} 无物料号，已跳过`)
         continue
       }
-      out.push({ materialNo: no, clientId: `${kind}${++n}` })
+      const clientId = kind + (out.length + 1)
+      out.push({ materialNo: no, clientId })
+      if (fromXml && (props.scope === 'part' || props.scope === 'variant')) {
+        links?.push({ clientId, scope: props.scope, sourceIndex: Number(props.sourceIndex),
+          resolved: !!target, ...(target && { targetRefKey: this.materialRef(target) }) })
+      }
     }
     return out
   }

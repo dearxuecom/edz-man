@@ -19,9 +19,9 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 | 模块 | 职责 |
 |---|---|
-| `mapper.ts` | 主编排：材料/资源/属性白名单、清单原图选择、品牌系列与规格、诊断、无声明时按名合成功能行 |
+| `mapper.ts` | 主编排：材料/资源/属性白名单、清单原图与去重别名、品牌系列、变体规格与附件引用、诊断、无声明时按名合成功能行 |
 | `packager.ts` | zod 校验 + SVG 重复属性检查 + pako gzip 打包/解包（`import * as pako from 'pako'`，pnpm 正常解析） |
-| `refkeys.ts` | refKey 生成（`::` 拼接、trim、空段丢弃；材料 `mat::{materialNo\|\|id}`；资源末段必须 Number() 可化） |
+| `refkeys.ts` | refKey 生成（`::` 拼接、trim、空段丢弃；材料 `mat::{materialNo\|\|id}`，同源多个唯一变体追加变体键；资源末段必须 Number() 可化） |
 | `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
 | `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
 | `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
