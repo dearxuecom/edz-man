@@ -444,10 +444,9 @@ fn main() -> ExitCode {
 
 ```mermaid
 graph LR
-    A["Rust: 中间模型 UTF-8 字节"] -->|"TypedArray::new_copy<br/>一次 memcpy，零 base64"| B["JS Uint8Array"]
-    B -->|"__parseBytes<br/>TextDecoder + JSON.parse"| C["JS 对象树"]
+    A["Rust 中间模型 UTF-8 字节"] -->|"QuickJS Ctx::json_parse"| C["JS 对象树"]
     C -->|"new AdsMapper(opts).mapToAds()"| D["ads 对象树"]
-    D -->|run_gc| E["getDiagnostics / getReport<br/>（小对象 __jsonBytes 拷出）"]
+    D -->|run_gc| E["getDiagnostics / getReport<br/>（小对象 Ctx::json_stringify 拷出）"]
     E -->|"drop(mapper) + run_gc<br/>释放索引 Map"| F["validateAds(ads)"]
     F --> G["serialize_ads_chunked(ads)<br/>分段拷出 → Rust Vec&lt;u8&gt;"]
     G -->|"drop(ads) + run_gc"| H["flate2 gzip level 6"]

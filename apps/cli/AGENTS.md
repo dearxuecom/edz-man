@@ -65,9 +65,9 @@ edz mcp                           # stdio MCP server（11 tools）
 ## QuickJS 大载荷内存策略（西门子 131MB ads 两次 OOM 的教训）
 
 `embed.rs` 分阶段压峰值，**绝不整包 stringify**：
-- 入：Rust UTF-8 字节直拷 JS Uint8Array（`TypedArray::new_copy`），JS 侧 TextDecoder decode + JSON.parse，零 base64。
+- 入：QuickJS `Ctx::json_parse` 直接解析 UTF-8 中间模型与配置 JSON，避免在 JS 侧逐字符拼接大型图纸。
 - 出：**分段序列化** `serialize_ads_chunked`。粒度按体量阈值 `CHUNK_THRESHOLD=64KB`：
-  - 小值（`approx_size` ≤ 64KB）整体一次 `__jsonBytes` 拷出。
+  - 小值（`approx_size` ≤ 64KB）整体一次 `Ctx::json_stringify` 取出并转为 UTF-8。
   - 大数组逐条、大对象逐键递归。西门子 FFI 次数 ≈ 资源总数（~800），峰值 JS 堆增量 = 最大单条 layout（~915KB）。
   - **不能逐标量**：11k 字符串 + 10k 键 ≈ 4 万次 FFI，debug 档分钟级（第一版踩坑）。
 - gzip 在 **Rust 侧**（flate2/zlib-rs，level 6 = pako 默认）；ads 对象树序列化后 `drop(ads)+run_gc` 再压缩。

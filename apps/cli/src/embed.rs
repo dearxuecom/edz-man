@@ -5,11 +5,10 @@
 //! --check 校验 sha256。本文件只 include_str!，不复制任何 mapper 逻辑。
 //!
 //! 大载荷内存策略（西门子 131MB ads 两次 OOM 的教训）：
-//! - 入：Rust 把 UTF-8 字节直接拷成 JS Uint8Array（TypedArray::new_copy），
-//!   JS 侧 TextDecoder 一次性 decode + JSON.parse，零 base64。
+//! - 入：QuickJS 直接解析 UTF-8 JSON，跳过按字符拼接大图纸的 JS 解码器。
 //! - 出：**分段序列化**。整包 JSON.stringify(131MB) 的字符串在 QuickJS 里是
-//!   UTF-16（~232MB），加 TextEncoder 输出与对象树同时驻堆必超 2GB。
-//!   改为 Rust 驱动逐键/逐条 __jsonBytes 拷出（最大单条 layout ~915KB），
+//!   UTF-16（~232MB），与大对象树同时驻堆可能超出 2GB。
+//!   改为 Rust 驱动逐键/逐条 json_stringify 拷出，
 //!   拷完即释放 JS 字符串；ads 对象树在压缩前整体 drop + run_gc。
 //! - gzip 在 Rust 侧（flate2/zlib-rs，与 pako 同为 zlib 格式），JS 堆不再背
 //!   pako 的输入副本 + 输出 + 内部窗口。
@@ -17,7 +16,7 @@
 //!   131MB ads 全文不再进 Rust serde 二次 parse。
 
 use anyhow::{anyhow, Context, Result};
-use rquickjs::{Array, Context as JsContext, Ctx, Function, Object, Runtime, TypedArray, Value};
+use rquickjs::{Array, Context as JsContext, Ctx, Function, Object, Runtime, Value};
 
 pub const MAPPER_JS: &str = include_str!("../embed/mapper.iife.js");
 pub const MAPPER_SHA: &str = include_str!("../embed/mapper.iife.sha256");
@@ -31,29 +30,20 @@ pub struct ConvertOutcome {
     pub report: String,
 }
 
-/// 在 QuickJS 里执行 `f`（可访问全局 EdzMapper 与 __helpers）。
+/// 在 QuickJS 里执行 `f`（可访问全局 EdzMapper）。
 fn with_mapper<F, T>(f: F) -> Result<T>
 where
     F: FnOnce(Ctx) -> Result<T>,
 {
     let rt = Runtime::new().context("QuickJS runtime 创建失败")?;
     // 峰值在 mapToAds 阶段（72MB 中间模型对象树 + ads 树 + mapper 索引）。
-    // 分段序列化后 stringify 峰值只剩单条资源（<1MB），2GB 足够且留余量。
+    // 分段序列化限制峰值。单个大型图纸字符串仍受 2GB 堆预算约束。
     rt.set_memory_limit(2 * 1024 * 1024 * 1024);
     rt.set_max_stack_size(8 * 1024 * 1024);
     let ctx = JsContext::full(&rt).context("QuickJS context 创建失败")?;
     ctx.with(|ctx| {
         ctx.eval::<(), _>(MAPPER_JS)
             .map_err(|e| anyhow!("mapper IIFE 加载失败: {e:?}"))?;
-        // __parseBytes(u8)：UTF-8 字节 → JSON 对象（TextDecoder polyfill 在 banner）
-        // __jsonBytes(obj)：对象 → JSON.stringify → UTF-8 Uint8Array
-        ctx.eval::<(), _>(
-            r#"
-            function __parseBytes(u8) { return JSON.parse(new TextDecoder().decode(u8)); }
-            function __jsonBytes(obj) { return new TextEncoder().encode(JSON.stringify(obj)); }
-            "#,
-        )
-        .map_err(|e| anyhow!("helper 注入失败: {e:?}"))?;
         f(ctx)
     })
 }
@@ -78,41 +68,25 @@ fn eval_err(ctx: &Ctx, stage: &str, e: rquickjs::Error) -> anyhow::Error {
     }
 }
 
-/// Rust 字节 → JS Uint8Array（一次 memcpy，无 base64）
-fn bytes_to_js<'js>(ctx: &Ctx<'js>, bytes: &[u8]) -> Result<TypedArray<'js, u8>> {
-    TypedArray::new_copy(ctx.clone(), bytes).context("JS Uint8Array 分配失败（内存不足？）")
-}
-
-/// JS Uint8Array → Rust 字节（拷出后 JS 侧引用随作用域释放）
-fn js_to_bytes(v: Value<'_>) -> Result<Vec<u8>> {
-    let ta = TypedArray::<u8>::from_value(v).map_err(|e| anyhow!("返回值不是 Uint8Array: {e:?}"))?;
-    let ab = ta.arraybuffer().context("取 ArrayBuffer 失败")?;
-    // SAFETY: 拷出期间不跑任何 JS；to_vec 完成后才可能再进引擎。
-    let bytes = unsafe { ab.as_bytes() }
-        .ok_or_else(|| anyhow!("ArrayBuffer 已 detach"))?
-        .to_vec();
-    Ok(bytes)
-}
-
 fn mapper_obj<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>> {
     ctx.globals()
         .get::<_, Object>("EdzMapper")
         .map_err(|e| anyhow!("EdzMapper 全局缺失: {e:?}"))
 }
 
-fn call_helper<'js>(ctx: &Ctx<'js>, name: &str, arg: Value<'js>) -> Result<Value<'js>> {
-    let f: Function = ctx
-        .globals()
-        .get(name)
-        .map_err(|e| anyhow!("helper {name} 缺失: {e:?}"))?;
-    f.call((arg,))
-        .map_err(|e| eval_err(ctx, &format!("{name} 执行失败"), e))
+// Use the same JSON semantics as the mapper. Avoid per-character JS loops
+// and temporary numeric arrays for EDZ assets and large drawing fragments.
+fn parse_json<'js>(ctx: &Ctx<'js>, text: &str) -> Result<Value<'js>> {
+    ctx.json_parse(text.as_bytes())
+        .map_err(|e| eval_err(ctx, "JSON 解析失败", e))
 }
 
-/// 对象 → JSON UTF-8 字节（JS 侧 stringify+encode，Rust 拷出后立即释放 JS 引用）
 fn obj_to_json_bytes<'js>(ctx: &Ctx<'js>, obj: Value<'js>) -> Result<Vec<u8>> {
-    let out = call_helper(ctx, "__jsonBytes", obj)?;
-    js_to_bytes(out)
+    let text = ctx
+        .json_stringify(obj)
+        .map_err(|e| eval_err(ctx, "JSON 序列化失败", e))?
+        .context("值无法表示为 JSON")?;
+    Ok(text.to_string().context("读取 UTF-8 JSON 失败")?.into_bytes())
 }
 
 /// 分段序列化：顶层逐键、资源数组逐条整体 stringify 拷出，Rust 侧拼回完整 JSON。
@@ -166,7 +140,7 @@ fn approx_size(v: &Value) -> usize {
 const CHUNK_THRESHOLD: usize = 64 * 1024; // 估算超 64KB 才拆分
 
 fn serialize_value<'js>(ctx: &Ctx<'js>, v: &Value<'js>, out: &mut Vec<u8>) -> Result<()> {
-    // 小值（含小对象/小数组/字符串/标量）：一次 __jsonBytes 整体拷出
+    // 小值（含小对象/小数组/字符串/标量）：一次 json_stringify 整体拷出
     if approx_size(v) <= CHUNK_THRESHOLD {
         let bytes = obj_to_json_bytes(ctx, v.clone())?;
         out.extend_from_slice(&bytes);
@@ -225,13 +199,11 @@ fn serialize_value<'js>(ctx: &Ctx<'js>, v: &Value<'js>, out: &mut Vec<u8>) -> Re
 pub fn convert_intermediate(inter_json: &str, options_json: &str) -> Result<ConvertOutcome> {
     with_mapper(|ctx| {
         // 1) 中间模型字节直喂 → JS 对象
-        let u8in = bytes_to_js(&ctx, inter_json.as_bytes())?;
-        let inter = call_helper(&ctx, "__parseBytes", u8in.into_value())?;
+        let inter = parse_json(&ctx, inter_json)?;
 
         // 2) new AdsMapper(opts).mapToAds(inter)
         // Options can include a user-supplied variant file. Parse only JSON.
-        let opts_bytes = bytes_to_js(&ctx, options_json.as_bytes())?;
-        let opts = call_helper(&ctx, "__parseBytes", opts_bytes.into_value())?;
+        let opts = parse_json(&ctx, options_json)?;
         let ctor_val: Value = mapper_obj(&ctx)?.get("AdsMapper")?;
         let ctor = ctor_val
             .into_constructor()
@@ -248,7 +220,7 @@ pub fn convert_intermediate(inter_json: &str, options_json: &str) -> Result<Conv
             .map_err(|e| eval_err(&ctx, "mapToAds 执行失败", e))?;
         ctx.run_gc();
 
-        // 3) 诊断/报告/校验（小对象，__jsonBytes 拷出）
+        // 3) 诊断/报告/校验（小对象直接拷出）
         let diag_fn: Function = mapper.get("getDiagnostics")?;
         let mut a = rquickjs::function::Args::new(ctx.clone(), 0);
         a.this(mapper.clone())?;
@@ -302,8 +274,7 @@ fn gzip_bytes(data: &[u8]) -> Result<Vec<u8>> {
 /// validateAds：ads JSON → {valid, errors, warnings} JSON
 pub fn validate_ads(ads_json: &str) -> Result<String> {
     with_mapper(|ctx| {
-        let u8in = bytes_to_js(&ctx, ads_json.as_bytes())?;
-        let ads = call_helper(&ctx, "__parseBytes", u8in.into_value())?;
+        let ads = parse_json(&ctx, ads_json)?;
         let validate_fn: Function = mapper_obj(&ctx)?.get("validateAds")?;
         let out: Value = validate_fn
             .call((ads,))
@@ -327,4 +298,28 @@ pub fn unpack_ads(bytes: &[u8]) -> Result<String> {
         return Err(anyhow!("无效的ADS格式（缺 ea-part-ads format 头）"));
     }
     Ok(json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawing_json_roundtrips_unicode_and_large_chunks() {
+        let input = serde_json::json!({
+            "材料": "Müller • 端子 𠀀",
+            "graphs": [{"svg": "<text>⏚ &amp; µΩ</text>".repeat(4000)}, null],
+            "extra": {"empty": "", "offset": [0.125, -32.5]}
+        });
+        with_mapper(|ctx| {
+            let parsed = parse_json(&ctx, &input.to_string())?;
+            assert!(approx_size(&parsed) > CHUNK_THRESHOLD);
+            let bytes = serialize_ads_chunked(&ctx, &parsed)?;
+            assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes)?, input);
+            assert!(parse_json(&ctx, "({value: 1})").is_err());
+            assert!(parse_json(&ctx, "{} trailing").is_err());
+            Ok(())
+        })
+        .unwrap();
+    }
 }

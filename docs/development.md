@@ -180,6 +180,8 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 
 [第五阶段](ads-90/phase5.md) 对相同来源重新解包核验。395 个原理图变体中，319 个独立窗口视图含符号，1 个原有绑定宏含符号，75 个仅保留图形。84 个布局资源含 86 个面板变体。核验脚本在 `details[].matched_views` 中区分 `window`、`bound`、`drawing`、`layout`，无符号且无标记的宏单列为 `unclassified`。视图有内容不代表电气语义或视觉效果一致。[ADS 演进建议](ads-90/ads-evolution.md) 单列格式与导入侧的改进，不改变当前 1.0 结构契约。
 
+CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输出仍按资源分段。F11、F17、F18、F19 的视图明细与 WASM 一致。可运行 `node scripts/e2e/edz-panel-verify.mjs .scratch/ads F17.edz F18.edz` 核对两个面板样本的坐标与文字。
+
 ### 功能模板留存检查
 
 对同一文件运行 `edz extract input.edz -o .scratch/input.json` 和 `edz convert input.edz -o .scratch/output.ads`。
