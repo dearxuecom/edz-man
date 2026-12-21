@@ -1,12 +1,22 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 8 proposals for components, properties and languages
+
+The [Phase 8 checks](phase8.md) distinguish standard ADS fields from converter metadata. The following changes need an agreed ADS revision and importer support. Older readers can keep using the existing material number, labels and secondary names.
+
+| Priority | Problem observed in ADS 1.0 | Proposed behavior and acceptance test |
+|---|---|---|
+| 1. Component quantity and identity | A standard component row carries a material number and client ID. Two sibling variants may share that number. A specification string cannot reliably drive a bill of materials. | Add optional package target key, source part number, source variant, position, original quantity text and optional decimal quantity with a separate unit. Keep one row per source occurrence. On D02 retain nine rows, six exact local targets and three unresolved targets, eight quantities including zero and `1,50`, and one absent quantity. After reordering and re-export, verify that each row still selects the same variant. Confirm the proposed semantics on an independent manufacturer assembly before release. |
+| 2. Property definitions | A free property can carry a classification version in the unit field. A user property may refer to a separate definition with translated labels. A flat attribute dictionary loses repeated positions. | Add ordered part and variant properties with source position, identifier, raw value, optional definition reference, type code, translations and raw unit. Retain unknown attributes and conflicting definitions without guessing a type. Reopen F69 and F73. Verify `eCl@@ss`, version `9.0` or `12.0`, classification code and the original TRUE/FALSE tokens. |
+| 3. Multilingual text | Three material names represent three description fields. A user cannot select a locale from those fields. | Allow ordered translations per field and scope, including notes and property labels. Preserve neutral, absent and repeated language tags. Changing the display language must leave values, order numbers and material keys unchanged. Re-export all 38 F69 entries across the two source fields and verify both independent names in D02. |
 
 ## Phase 7 proposals for catalog data
 

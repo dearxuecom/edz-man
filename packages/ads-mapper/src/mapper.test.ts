@@ -464,6 +464,74 @@ describe('EDZ 变体规格、原图和附件', () => {
     expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 0, declaredPictures: 1 })
   })
 
+  it('子件按位置保留数量和变体，无法唯一匹配时不指定本地目标', () => {
+    const host = part({ id: 'host', part_number: 'host' })
+    const records = [['SIE.X', '2', '1,50'], ['SIE.X', '1', '0'], ['SIE.X', '', '2'], ['EXT', '1', '']]
+    host.relationships = records.map(([no, v, q], i) => ({
+      relationship_type: 'component', target_part_id: 'part::' + no, resolved: false,
+      properties: { partNumber: no, source: 'assemblyposition', scope: 'part', sourceIndex: String(i),
+        ...(v && { variant: v }), ...(q && { quantity: q }) },
+    }))
+    host.eplan_source = { part: { attributes: [], function_templates: [],
+      component_positions: records.map(([no, v, q]) => ({ kind: 'assemblyposition',
+        attributes: [['partnr', no], ['variant', v], ['quantity', q]] })) } }
+    const input = pkg({ parts: [host, variant('1', '24 V'), variant('2', '230 V')] })
+    const mapper = new AdsMapper()
+    const ads = unpackAds(packAds(mapper.mapToAds(input)))
+    expect(validateAds(ads).errors).toEqual([])
+    const [material, one, two] = ads.materials
+    const other = JSON.parse(material.otherAttributes!)
+    expect(material.componentGroup).toBe(true)
+    expect(one.componentGroup).toBeUndefined()
+    expect(other.componentGroupItems).toEqual(['X', 'X', 'SIE.X', 'EXT'].map((materialNo, i) =>
+      ({ materialNo, clientId: 'component' + (i + 1) })))
+    expect(other.edzImport.componentRows).toEqual(records.map(([partNumber, v, q], i) => ({
+      clientId: 'component' + (i + 1), scope: 'part', sourceIndex: i, resolved: i < 2,
+      partNumber, ...(v && { variant: v }), ...(q && { quantity: q }),
+      ...(i < 2 && { targetRefKey: i === 0 ? two.refKey : one.refKey }),
+    })))
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      components: 4, componentQuantities: 3, unresolvedComponents: 2,
+    })
+    const plain = new AdsMapper({ emitExtensionRemark: false }).mapToAds(input).materials[0]
+    expect(JSON.parse(plain.otherAttributes!).componentGroupItems).toEqual(other.componentGroupItems)
+    expect(plain.specification).toBe('Component SIE.X [variant 2] × 1,50 · Component SIE.X [variant 1] × 0 · Component SIE.X × 2 · Component EXT [variant 1]')
+  })
+
+  it('同位置属性及多语言条目不合并，名称优先用变体，空值不冒充零', () => {
+    const p = variant('1', '24 V')
+    const src = p.eplan_source!
+    src.part.localized = [
+      { field: 'P_ARTICLE_DESCR2', entries: [['zh_CN', '通用']], preferred: '通用' },
+      { field: 'P_ARTICLE_DESCR3', entries: [], preferred: 'Series' },
+    ]
+    src.variant!.localized = [{ field: 'P_ARTICLE_DESCR2', entries: [['en_US', 'Motor'], ['de_DE', 'Motor']], preferred: 'Motor' }]
+    src.part.properties = [{ kind: 'userproperty', attributes: [
+      ['pos', '1'], ['P_ARTICLE_FREE_DATA_IDENTNAME', 'EDS.Drill'], ['P_ARTICLE_FREE_DATA_NEWVALUE', '??_??@0;'],
+    ], localized: [{ field: 'P_ARTICLE_FREE_DATA_NEWVALUE', entries: [['??_??', '0']], preferred: '0' }],
+    definition: { attributes: [['identname', 'EDS.Drill']], localized: [
+      { field: 'P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME', entries: [['en_US', 'Drill']], preferred: 'Drill' },
+    ] } }]
+    src.variant!.properties = [
+      { kind: 'freeproperty', attributes: [['pos', '1'], ['P_ARTICLE_FREE_DATA_DESCRIPTION', 'eCl@@ss'],
+        ['P_ARTICLE_FREE_DATA_VALUE', '27210901'], ['P_ARTICLE_FREE_DATA_UNIT', '9.0']] },
+      { kind: 'freeproperty', attributes: [['pos', '2'], ['P_ARTICLE_FREE_DATA_VALUE', '300']] },
+      { kind: 'freeproperty', attributes: [['pos', '3'], ['P_ARTICLE_FREE_DATA_VALUE', '']] },
+    ]
+    const input = pkg({ parts: [p] })
+    const mapper = new AdsMapper()
+    const m = unpackAds(packAds(mapper.mapToAds(input))).materials[0]
+    expect(m).toMatchObject({ name2: 'Motor', name3: 'Series' })
+    expect(m.specification).toContain('Drill [EDS.Drill]: 0 · eCl@@ss (9.0): 27210901 · Free property 2: 300')
+    expect(m.specification).not.toContain('Free property 3')
+    expect(JSON.parse(m.otherAttributes!).edzImport.eplanSource).toEqual(src)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      nestedProperties: 4, propertyLabels: 3, descriptionEntries: 3,
+    })
+    const plain = new AdsMapper({ emitExtensionRemark: false }).mapToAds(input).materials[0]
+    expect(plain).toMatchObject({ name2: 'Motor', name3: 'Series', specification: m.specification })
+  })
+
   it('同一附件多个位置不合并，包内解析到指定变体，缺失的变体和包外目标保留原号', () => {
     const host = part({ id: 'host', part_number: 'host', features: [] })
     const records = [['SIE.X', '2'], ['SIE.X', '3'], ['SIE.Y', '1'], ['SIE.Y', '1']]
@@ -832,6 +900,23 @@ describe('EPLAN 源模板与窗口宏', () => {
     p.features.forEach((f, i) => { f.index = i })
     return p
   }
+
+  it('真实插头含空格时保留整行，双端点号与第二个端子分别加插头', () => {
+    const p = linked([
+      ['1302/1/1', 'DC OK', '', 'OUT DC'], ['1302/1/2', 'PE', '', 'Input DC'],
+      ['1302/2/1', '1.\n1', '', 'X3'], ['1302/2/1', '1.\n2', '', 'X3'],
+      ['1302/2/1', '2.\n2'], ['1302/1/1', 'DC OK', '', 'X3'],
+    ])
+    delete p.features[5].properties.sourceTemplateIndex
+    const { rows, ext } = convert(p)
+    expect(rows).toHaveLength(3)
+    expect(rows).toMatchObject([
+      { linkPointIndex: 'OUT DC.DC OK', plugLocationAuto: 'OUT DC', featureDefinition: '设备连接点，常规' },
+      { linkPointIndex: 'Input DC.PE', plugLocationAuto: 'Input DC', featureDefinition: 'PE 设备连接点' },
+      { linkPointIndex: 'X3.1. X3.1', plugLocationAuto: 'X3', symbolName: 'DCP2' },
+    ])
+    expect(ext.templateRows.map((r: { templateIndex: number }) => r.templateIndex)).toEqual([0, 1, 2])
+  })
 
   it('双端按符号查找，两个槽分别带插头，空尾槽不补号，跨行引用从源索引定位', () => {
     const p = linked([

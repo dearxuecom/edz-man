@@ -82,6 +82,23 @@ export interface XmlScope {
   attributes: [string, string][]
   function_templates: [string, string][][]
   accessory_positions?: [string, string][][]
+  component_positions?: XmlRecord[]
+  properties?: XmlRecord[]
+  localized?: LocalizedField[]
+}
+
+export interface XmlRecord {
+  definition?: { attributes: [string, string][]; localized: LocalizedField[] }
+  kind: string
+  attributes: [string, string][]
+  text?: string
+  localized?: LocalizedField[]
+}
+
+export interface LocalizedField {
+  field: string
+  entries: [string, string][]
+  preferred: string
 }
 
 export interface EplanSource {

@@ -33,6 +33,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
 def source_inventory(path):
     parts, photos, views = [], {}, {}
     tags = Counter()
+    definitions = defaultdict(list)
     expanded = 0
     with libarchive.file_reader(str(path)) as archive:
         for entry in archive:
@@ -54,6 +55,9 @@ def source_inventory(path):
                 root = ET.fromstring(data)
                 if root.tag == "partsmanagement":
                     tags.update(t.tag for t in root.iter())
+                    for node in root.findall("propertydefinition"):
+                        if node.get("identname"):
+                            definitions[node.get("identname")].append(node.attrib)
                     parts.extend((p, root.attrib) for p in root.findall("part"))
             elif suffix == ".ema":
                 variants = []
@@ -69,7 +73,7 @@ def source_inventory(path):
                 photos[name] = hashlib.sha256(data).hexdigest()
     if not parts:
         raise ValueError("No recognizable source parts")
-    return parts, photos, views, tags
+    return parts, photos, views, tags, definitions
 
 
 def resolve(files, locator):
@@ -303,20 +307,127 @@ def functions(templates, other, boxes, detail):
                             target=leaf or symbol, slots=len(labels), matched=slots))
 
 
-def relationships(part, variant, other, src, detail, targets):
-    # A repeated target needs a distinct ADS row for each source position.
+TEXT_FIELDS = ("P_ARTICLE_DESCR1", "P_ARTICLE_DESCR2", "P_ARTICLE_DESCR3", "P_ARTICLE_NOTE")
+DATA = "P_ARTICLE_FREE_DATA_"
+DISPLAY = "P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME"
+LOCALE = re.compile(r"(?:^|;)\s*/*([A-Za-z?]{2}_[A-Za-z?]{2})\s*@")
+
+
+def translation(field, raw):
+    # Split only before another locale, keeping embedded ';' and '@' intact.
+    matches = list(LOCALE.finditer(raw))
+    entries = []
+    for i, item in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(raw.rstrip().removesuffix(";"))
+        text = raw[item.end():end].strip()
+        if text.startswith("{{") and text.endswith("}}"):
+            text = text[2:-2]
+        entries.append([item.group(1), text])
+    texts = [(k.lower(), v) for k, v in entries if v]
+    preferred = next((v for lang in ("en_us", "en_gb", "de_de", "??_??") for k, v in texts if k == lang),
+                     texts[0][1] if texts else "" if entries else raw.strip())
+    return dict(field=field, preferred=preferred, entries=entries)
+
+
+def translated(fields, keys):
+    return [translation(k, v) for k, v in fields.items() if k.upper() in keys and v.strip()]
+
+
+def property_label(attrs, row, definition):
+    def value(key):
+        if DATA + key in attrs:
+            return translation(key, attrs[DATA + key])["preferred"]
+        return None
+
+    ident = value("IDENTNAME")
+    title = translation(DISPLAY, definition.get(DISPLAY, ""))["preferred"]
+    label = (f"{title} [{ident}]" if ident and title else ident) or value("DESCRIPTION")
+    if not label and attrs.get("pos"):
+        label = ("Free" if row.tag.lower() == "freeproperty" else "User") + " property " + attrs["pos"]
+    text = value("NEWVALUE")
+    if text is None:
+        text = value("VALUE") if DATA + "VALUE" in attrs else (row.text or "").strip()
+    unit = value("UNIT")
+    if label and text:
+        return label + (f" ({unit})" if unit else "") + ": " + text
+
+
+def catalog(part, variant, src, material, definitions, detail):
     counts = detail["counts"]
-    remaining = {key: list(other.get(key, [])) for key in set(LINKS.values())}
-    refs = other.get("edzImport", {}).get("accessoryRows", [])
-    ids = [r.get("clientId") for r in remaining["accessoryItems"]]
-    if refs and (not all(ids) or len(ids) != len(set(ids))):
-        raise ValueError("Invalid accessory client IDs")
+    spec = (material.get("specification") or "").split(" · ")
+    names = {}
     for scope, xml in (("part", part), ("variant", variant)):
         if xml is None:
             continue
-        positions = src.get(scope, {}).get("accessory_positions", [])
-        for tag, group in LINKS.items():
-            for i, link in enumerate(xml.findall(tag)):
+        original = translated(xml.attrib, TEXT_FIELDS)
+        saved = src.get(scope, {})
+        fields = saved.get("localized", [])
+        counts["extra_text_fields"] += max(len(fields) - len(original), 0)
+        for i, field in enumerate(original):
+            entries = field["entries"]
+            ok = i < len(fields) and fields[i] == field
+            counts["text_fields"] += 1
+            counts["text_fields_match"] += ok
+            counts["language_entries"] += len(entries)
+            counts["language_match"] += len(entries) if ok else 0
+            counts["neutral"] += sum(k == "??_??" for k, _ in entries)
+            counts["multilingual"] += len({k for k, v in entries if k != "??_??" and v}) > 1
+            detail["texts"].append(dict(scope=scope, matched=ok, **field))
+            if field["preferred"]:
+                names[field["field"]] = field["preferred"]
+        rows = saved.get("properties", [])
+        nested = [node for node in xml if node.tag.lower() in ("userproperty", "freeproperty")]
+        counts["extra_properties"] += max(len(rows) - len(nested), 0)
+        for i, row in enumerate(nested):
+            item = rows[i] if i < len(rows) else {}
+            localized = translated(row.attrib, {DATA + k for k in ("DESCRIPTION", "NEWVALUE", "VALUE")})
+            ok = (item.get("kind") == row.tag and item.get("attributes") == [list(a) for a in row.items()]
+                  and item.get("text", "") == (row.text or "") and item.get("localized", []) == localized)
+            counts["nested"] += 1
+            counts["nested_match"] += ok
+            choices = definitions.get(row.get(DATA + "IDENTNAME"), [])
+            definition = choices[0] if len(choices) == 1 else {}
+            if definition:
+                counts["definitions"] += 1
+                counts["definition_match"] += item.get("definition") == dict(
+                    attributes=[list(a) for a in definition.items()],
+                    localized=translated(definition, {DISPLAY, "P_DMUSERPROPDEFTABLEENTRY_DESCRIPTION"}))
+            elif item.get("definition"):
+                counts["unexpected_definitions"] += 1
+            label = property_label(row.attrib, row, definition)
+            labelled = bool(label and label in spec)
+            if label:
+                counts["property_values"] += 1
+                counts["property_labels"] += labelled
+            if labelled:
+                spec.remove(label)
+            detail["nested"].append(dict(scope=scope, index=i, kind=row.tag, attrs=row.attrib,
+                                         matched=ok, label=label, labelled=labelled, definition=definition))
+    for key in ["P_ARTICLE_DESCR2", "P_ARTICLE_DESCR3"]:
+        if key in names:
+            counts["secondary_names"] += 1
+            counts["name_match"] += names[key] == material.get("name" + key[-1])
+
+
+def relationships(part, variant, material, other, src, detail, targets):
+    # Count shared part positions once per effective variant. The two component
+    # element names share one ordered sequence within a scope.
+    counts = detail["counts"]
+    ext = other.get("edzImport", {})
+    spec = (material.get("specification") or "").split(" · ")
+    for group, kind in (("accessoryItems", "accessory"), ("componentGroupItems", "component")):
+        component = kind == "component"
+        rows = list(other.get(group, []))
+        refs = list(ext.get(kind + "Rows", []))
+        ids = [r.get("clientId") for r in rows]
+        if refs and (not all(ids) or len(ids) != len(set(ids))):
+            raise ValueError(f"Invalid {kind} client IDs")
+        for scope, xml in (("part", part), ("variant", variant)):
+            if xml is None:
+                continue
+            positions = src.get(scope, {}).get(kind + "_positions", [])
+            nodes = [e for e in xml if LINKS.get(e.tag.lower()) == group]
+            for i, link in enumerate(nodes):
                 counts["relationships"] += 1
                 number = link.get("partnr", "").strip()
                 target_variant = link.get("variant", "").strip()
@@ -324,8 +435,9 @@ def relationships(part, variant, other, src, detail, targets):
                 local = options[0] if len(options) == 1 else None
                 expected = local.get("materialNo") if local else number
                 pointers = [r for r in refs if r.get("scope") == scope and r.get("sourceIndex") == i]
-                ref = pointers[0] if len(pointers) == 1 and tag == "accessoryposition" else {}
-                rows = remaining[group]
+                ref = pointers[0] if len(pointers) == 1 else {}
+                if ref:
+                    refs.remove(ref)
                 match = next((r for r in rows if number and r.get("materialNo") == expected
                               and (not ref or r.get("clientId") == ref.get("clientId"))), None)
                 if match is None:
@@ -333,25 +445,52 @@ def relationships(part, variant, other, src, detail, targets):
                 else:
                     counts["target_match"] += 1
                     rows.remove(match)
-                if tag != "accessoryposition":
-                    continue
-                counts["accessories"] += 1
-                qualified = bool(match and ref and i < len(positions) and dict(positions[i]) == link.attrib
+                raw = [list(a) for a in link.items()]
+                if component:
+                    raw = dict(kind=link.tag, attributes=raw)
+                    if link.text:
+                        raw["text"] = link.text
+                qualified = bool(match and ref and i < len(positions) and positions[i] == raw
                                  and ref.get("resolved") is bool(local)
                                  and ref.get("targetRefKey") == (local or {}).get("refKey")
                                  and "id" not in match)
-                counts["accessory_qualified"] += qualified
-                detail["accessory_links"].append(dict(scope=scope, attrs=link.attrib, row=match,
-                                                      local=bool(local), qualified=qualified))
+                if component:
+                    amounts = {link.get(k, "").strip() for k in ("quantity", "count")} - {""}
+                    quantity = next(iter(amounts)) if len(amounts) == 1 else None
+                    qualified &= (material.get("componentGroup") is True and ref.get("partNumber") == number
+                                  and ref.get("variant") == (target_variant or None))
+                    counts["components"] += 1
+                    counts["component_qualified"] += qualified
+                    quantities_match = qualified and ref.get("quantity") == quantity
+                    if quantity is not None:
+                        counts["quantities"] += 1
+                        counts["quantity_match"] += quantities_match
+                        suffix = f" [variant {target_variant}]" if target_variant else ""
+                        label = f"Component {number}{suffix} × {quantity}"
+                        if label in spec:
+                            counts["quantity_labels"] += 1
+                            spec.remove(label)
+                    elif ref.get("quantity") is not None:
+                        counts["invented_quantities"] += 1
+                else:
+                    counts["accessories"] += 1
+                    counts["accessory_qualified"] += qualified
+                detail[kind + "_links"].append(dict(scope=scope, attrs=link.attrib, row=match, ref=ref,
+                                                    local=bool(local), qualified=qualified))
+        counts["extra_relationships"] += len(rows)
+        counts["extra_pointers"] += len(refs)
 
 
 def compare(path, output):
-    parts, photos, views, tags = source_inventory(path)
+    parts, photos, views, tags, definitions = source_inventory(path)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
              for kind in ("pictures", "macros", "layouts")}
     materials, targets = defaultdict(list), defaultdict(list)
+    keys = [m["refKey"] for m in ads["materials"]]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate material keys")
     for material in ads["materials"]:
         other = json.loads(material.get("otherAttributes") or "{}")
         src = other.get("edzImport", {}).get("eplanSource", {})
@@ -371,7 +510,7 @@ def compare(path, output):
             material, other, src = options.pop() if len(options) == 1 else ({}, {}, {})
             counts = Counter(expected=1, paired=int(bool(material)))
             detail = dict(part=number, variant=key, material=material.get("materialNo"), counts=counts,
-                          variant_fields=[], accessory_links=[], matched_views=[], unmatched_views=[],
+                          variant_fields=[], accessory_links=[], component_links=[], texts=[], nested=[], matched_views=[], unmatched_views=[],
                           definitions=defaultdict(Counter), missing_links=[])
             result["details"].append(detail)
             if i == 0:
@@ -383,13 +522,30 @@ def compare(path, output):
             boxes = resources(article, material, other, index, photos, views, detail)
             templates = variant.findall("functiontemplate") if variant is not None else []
             functions(templates or part.findall("functiontemplate"), other, boxes, detail)
-            relationships(part, variant, other, src, detail, targets)
+            catalog(part, variant, src, material, definitions, detail)
+            relationships(part, variant, material, other, src, detail, targets)
             total.update(counts)
     return result
 
 
+def check_catalog(counts):
+    pairs = [("text_fields", "text_fields_match"), ("language_entries", "language_match"),
+             ("secondary_names", "name_match"), ("nested", "nested_match"),
+             ("property_values", "property_labels"), ("definitions", "definition_match"),
+             ("accessories", "accessory_qualified"), ("components", "component_qualified"),
+             ("quantities", "quantity_match"), ("quantities", "quantity_labels")]
+    unexpected = ("extra_text_fields", "extra_properties", "unexpected_definitions",
+                  "extra_relationships", "extra_pointers", "invented_quantities")
+    errors = [f"{b}={counts[b]}/{counts[a]}" for a, b in pairs if counts[a] != counts[b]]
+    errors.extend(f"{k}={counts[k]}" for k in unexpected if counts[k])
+    if errors:
+        raise ValueError("Catalog mismatch: " + ", ".join(errors))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-catalog", action="store_true",
+                        help="Fail on lost properties, translations, relationship qualifiers or quantities")
     parser.add_argument("ads_dir", type=Path)
     parser.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
@@ -402,6 +558,8 @@ if __name__ == "__main__":
             c = record["counts"]
             if c["paired"] != c["expected"] or c["paired"] != c["materials"]:
                 raise ValueError("Missing, extra or ambiguous material/variant")
+            if args.check_catalog:
+                check_catalog(c)
         except Exception as exc:
             record["failure"] = str(exc)
             failed = True

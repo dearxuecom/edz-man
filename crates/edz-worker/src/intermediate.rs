@@ -153,6 +153,38 @@ pub struct XmlScope {
     pub function_templates: Vec<Vec<(String, String)>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accessory_positions: Vec<Vec<(String, String)>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub component_positions: Vec<XmlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub properties: Vec<XmlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub localized: Vec<LocalizedField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct XmlRecord {
+    pub kind: String,
+    pub attributes: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<PropertyDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub localized: Vec<LocalizedField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PropertyDefinition {
+    pub attributes: Vec<(String, String)>,
+    pub localized: Vec<LocalizedField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalizedField {
+    pub field: String,
+    /// Ordered language/text pairs. Neutral and repeated language tags are significant.
+    pub entries: Vec<(String, String)>,
+    pub preferred: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

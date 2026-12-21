@@ -962,13 +962,17 @@ var EdzMapper = (() => {
         const target = devices.get(id);
         const first = slots[0];
         const dual = linked && group === "2";
+        const explicitPlug = linked && !!terminal && !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal);
+        const numberedPair = explicitPlug && id === "1" && /^\d+$/.test(slots[1] ?? "") && first === slots[1] + ".";
         if (!target || !first || id === "2" && !(dual ? /^PE(?:\d+|[´′'])?$/i : /^PE$/i).test(first) || id === "3" && !(dual ? /^N(?:\/-)?$/i : /^N$/i).test(first) || id === "4" && !/^SH\d*$/i.test(first)) {
           match(null);
           continue;
         }
         if (group === "1" && slots.length === 1 && !/\s/.test(pin)) {
           match(target);
-        } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first)) {
+        } else if (group === "1" && slots.length === 1 && explicitPlug) {
+          match(target, false, { labels, plug: terminal });
+        } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first || numberedPair)) {
           match(target, id !== "1", { dualSymbol: id === "1", labels, plug: terminal });
         } else if (group === "2" && !terminal && id !== "4" && (slots.length === 2 && (!slots[1] || slots[1] === first) || slots.length === 1 && physical.has(first))) {
           match(target, true);
@@ -13374,6 +13378,12 @@ var EdzMapper = (() => {
       seriesFromNotes: 0,
       specificationValues: 0,
       variantValues: 0,
+      components: 0,
+      componentQuantities: 0,
+      unresolvedComponents: 0,
+      nestedProperties: 0,
+      propertyLabels: 0,
+      descriptionEntries: 0,
       accessoryPositions: 0,
       externalAccessories: 0,
       originalPictures: 0,
@@ -13415,6 +13425,12 @@ var EdzMapper = (() => {
       counts.variantValues += f.variantValueCount ?? 0;
       counts.accessoryPositions += f.accessoryPositionCount ?? 0;
       counts.externalAccessories += f.externalAccessoryCount ?? 0;
+      counts.components += f.componentCount ?? 0;
+      counts.componentQuantities += f.componentQuantityCount ?? 0;
+      counts.unresolvedComponents += f.unresolvedComponentCount ?? 0;
+      counts.nestedProperties += f.nestedPropertyCount ?? 0;
+      counts.propertyLabels += f.propertyLabelCount ?? 0;
+      counts.descriptionEntries += f.descriptionEntryCount ?? 0;
       if (f.originalPicture != null)
         counts.declaredPictures++;
       if (f.originalPicture)
@@ -13463,6 +13479,9 @@ var EdzMapper = (() => {
       ...c.noteFields || c.variantValues ? [`\u53D8\u4F53\u89C4\u683C ${c.variantValues} \u9879\uFF5C\u5907\u6CE8\u5171 ${c.noteFields} \u9879\uFF5C\u5199\u5165\u7CFB\u5217 ${c.seriesFromNotes} \u9879\uFF5C\u5199\u5165\u89C4\u683C\u6587\u672C ${c.specificationValues} \u9879`] : [],
       ...c.declaredPictures ? [`\u6E05\u5355\u539F\u56FE ${ratio(c.originalPictures, c.declaredPictures)}`] : [],
       ...c.accessoryPositions ? [`\u4FDD\u7559\u9644\u4EF6\u5F15\u7528 ${c.accessoryPositions} \u6761\uFF5C\u5176\u4E2D\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.externalAccessories} \u6761`] : [],
+      ...c.components ? [`\u5B50\u4EF6\u5F15\u7528 ${c.components} \u6761\uFF5C\u660E\u786E\u6570\u91CF ${c.componentQuantities} \u6761\uFF5C\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.unresolvedComponents} \u6761`] : [],
+      ...c.nestedProperties ? [`\u5D4C\u5957\u5C5E\u6027\u5199\u5165\u89C4\u683C ${ratio(c.propertyLabels, c.nestedProperties)}`] : [],
+      ...c.descriptionEntries ? [`\u89E3\u6790\u63CF\u8FF0\u548C\u5907\u6CE8\u8BED\u8A00\u6761\u76EE ${c.descriptionEntries} \u6761\uFF08\u542B\u4E2D\u6027\u6587\u672C\uFF09`] : [],
       ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
       `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C`,
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
@@ -27417,6 +27436,22 @@ var EdzMapper = (() => {
   function variantId(part) {
     return part.eplan_source?.variant?.attributes.find(([k]) => k === "P_ARTICLE_VARIANT")?.[1].trim();
   }
+  function propertyLabel(row2) {
+    const attr = (key3) => row2.attributes.find(([k]) => k.toUpperCase() === key3)?.[1].trim();
+    const field = (suffix) => {
+      const key3 = "P_ARTICLE_FREE_DATA_" + suffix;
+      return row2.localized?.find((f) => f.field.toUpperCase() === key3)?.preferred ?? attr(key3);
+    };
+    const pos = attr("POS");
+    const display = row2.definition?.localized.find((f) => f.field === "P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME")?.preferred;
+    const id = field("IDENTNAME");
+    const label2 = (id && display ? display + " [" + id + "]" : id) || field("DESCRIPTION") || pos && (row2.kind.toLowerCase() === "freeproperty" ? "Free property " : "User property ") + pos;
+    const value = field("NEWVALUE") ?? field("VALUE") ?? row2.text?.trim();
+    if (!label2 || !value)
+      return;
+    const unit = field("UNIT");
+    return label2 + (unit ? " (" + unit + ")" : "") + ": " + value;
+  }
   function catalogFields(part, hasBrand) {
     const series = /* @__PURE__ */ new Set();
     const ratings = [];
@@ -27438,7 +27473,24 @@ var EdzMapper = (() => {
       if (label2 && raw.trim() && raw.trim() !== "0")
         variantRatings.push(label2 + ": " + raw.trim());
     }
-    return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings };
+    const source = part.eplan_source;
+    const scopes = [source?.part, source?.variant];
+    const properties = scopes.flatMap((s) => s?.properties ?? []);
+    const propertyLabels = properties.map(propertyLabel).filter((s) => !!s);
+    const descriptions = scopes.flatMap((s) => s?.localized ?? []);
+    const preferred = new Map(descriptions.filter((f) => f.preferred).map((f) => [f.field.toUpperCase(), f.preferred]));
+    const descriptionEntries = descriptions.reduce((sum, f) => sum + f.entries.length, 0);
+    return {
+      seriesName,
+      hasSeriesLabel: series.size > 0,
+      ratings,
+      variantRatings,
+      propertyLabels,
+      propertyCount: properties.length,
+      descriptionEntries,
+      name2: preferred.get("P_ARTICLE_DESCR2"),
+      name3: preferred.get("P_ARTICLE_DESCR3")
+    };
   }
   var ATTR_KEYS = /* @__PURE__ */ new Set([
     "width",
@@ -27967,14 +28019,14 @@ var EdzMapper = (() => {
         attributes: this.buildAttributes(part),
         features: featureRows
       };
-      const accessoryRows = [];
-      const accessories = this.buildRelatedItems(part, "accessory", accessoryRows);
-      if (accessoryRows.length)
-        refs.accessoryRows = accessoryRows;
-      const external = accessoryRows.filter((r) => !r.resolved).length;
+      const accessories = this.buildRelatedItems(part, "accessory", refs);
+      const external = refs.accessoryRows?.filter((r) => !r.resolved).length ?? 0;
       if (external)
         this.push("info", "ACCESSORY_EXTERNAL", `\u90E8\u4EF6 ${part.part_number} \u7684 ${external} \u6761\u9644\u4EF6\u5F15\u7528\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807\uFF0C\u5DF2\u6309\u539F\u90E8\u4EF6\u53F7\u4FDD\u7559`);
-      const components2 = this.buildRelatedItems(part, "component");
+      const components2 = this.buildRelatedItems(part, "component", refs);
+      const unresolved = refs.componentRows?.filter((r) => !r.resolved).length;
+      if (unresolved)
+        this.push("info", "COMPONENT_UNRESOLVED", `\u90E8\u4EF6 ${part.part_number} \u7684 ${unresolved} \u6761\u5B50\u4EF6\u5F15\u7528\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807\uFF0C\u5DF2\u6309\u539F\u90E8\u4EF6\u53F7\u4FDD\u7559`);
       if (accessories.length)
         other.accessoryItems = accessories;
       if (components2.length)
@@ -28121,6 +28173,8 @@ var EdzMapper = (() => {
           ext.templateRows = refs.templateRows;
         if (refs.accessoryRows?.length)
           ext.accessoryRows = refs.accessoryRows;
+        if (refs.componentRows?.length)
+          ext.componentRows = refs.componentRows;
         if (refs.ema?.length)
           ext.emaConnections = refs.ema;
         if (refs.windowMacro)
@@ -28152,7 +28206,12 @@ var EdzMapper = (() => {
       const variant = variantId(part);
       if (variant && (catalog.variantRatings.length || this.siblingVariants.has(part)))
         spec.push("Variant: " + variant);
-      spec.push(...catalog.variantRatings);
+      spec.push(...catalog.variantRatings, ...catalog.propertyLabels);
+      for (const row2 of refs.componentRows ?? []) {
+        const variant2 = row2.variant ? " [variant " + row2.variant + "]" : "";
+        const quantity = row2.quantity ? " \xD7 " + row2.quantity : "";
+        spec.push("Component " + row2.partNumber + variant2 + quantity);
+      }
       const material = {
         refKey: this.materialRef(part),
         materialNo: part.part_number || void 0,
@@ -28160,6 +28219,8 @@ var EdzMapper = (() => {
         orderNo: part.order_number || void 0,
         model: part.type_number || void 0,
         description: part.description || void 0,
+        name2: catalog.name2,
+        name3: catalog.name3,
         specification: spec.join(" \xB7 ") || void 0,
         categoryPath,
         materialSourceId: ADS_MATERIAL_SOURCE_ID,
@@ -28186,6 +28247,8 @@ var EdzMapper = (() => {
         material.macroRefKey = refs.macroRefKey;
       if (part.accessory)
         material.accessory = true;
+      if (components2.length)
+        material.componentGroup = true;
       return material;
     }
     /**
@@ -28382,7 +28445,13 @@ var EdzMapper = (() => {
           layoutVariantCount: refs.layoutVariantCount ?? 0,
           pictureCount: refs.pictureRefKey ? 1 : 0,
           featureRowCount: featureRows.length,
+          componentCount: refs.componentRows?.length ?? 0,
+          componentQuantityCount: refs.componentRows?.filter((r) => r.quantity).length ?? 0,
+          unresolvedComponentCount: refs.componentRows?.filter((r) => !r.resolved).length ?? 0,
           ...part.eplan_source && {
+            nestedPropertyCount: catalog.propertyCount,
+            propertyLabelCount: catalog.propertyLabels.length,
+            descriptionEntryCount: catalog.descriptionEntries,
             sourceTemplateCount: part.eplan_source.variant?.function_templates.length || part.eplan_source.part.function_templates.length,
             mappedTemplateCount: refs.templateRows?.length || part.features.some((f) => f.feature_type === "function-template") ? featureRows.filter((row2) => row2.featureDefinition || row2.symbolName && row2.symbolLibraryName).length : 0,
             parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template" || f.feature_type === "terminal").length + (source?.device_boxes?.length ?? 0) + (refs.additionalTemplates ?? 0),
@@ -28391,7 +28460,7 @@ var EdzMapper = (() => {
             nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
             noteFieldCount: source?.note_fields?.length ?? 0,
             seriesFromNoteCount: catalog.seriesName ? 1 : 0,
-            specificationValueCount: catalog.ratings.length + catalog.variantRatings.length,
+            specificationValueCount: catalog.ratings.length + catalog.variantRatings.length + catalog.propertyLabels.length,
             variantValueCount: catalog.variantRatings.length,
             originalPicture: refs.originalPicture,
             accessoryPositionCount: refs.accessoryRows?.length ?? 0,
@@ -28632,13 +28701,13 @@ var EdzMapper = (() => {
     materialRef(part) {
       return materialKey(part.part_number, part.id, this.siblingVariants.get(part));
     }
-    buildRelatedItems(part, kind, links) {
+    buildRelatedItems(part, kind, refs) {
       const out = [];
       for (const rel of part.relationships ?? []) {
         if (rel.relationship_type !== kind)
           continue;
         const props = rel.properties;
-        const fromXml = kind === "accessory" && props?.source === "accessoryposition";
+        const fromXml = kind === "accessory" ? props?.source === "accessoryposition" : ["assemblyposition", "componentposition"].includes(props?.source?.toLowerCase());
         const candidates = (this.partsById.get(rel.target_part_id) ?? []).filter((p) => !fromXml || p.source_number === props.partNumber && (!props.variant || variantId(p) === props.variant));
         const target = candidates.length === 1 ? candidates[0] : void 0;
         const no2 = target?.part_number || props?.partNumber;
@@ -28648,14 +28717,21 @@ var EdzMapper = (() => {
         }
         const clientId = kind + (out.length + 1);
         out.push({ materialNo: no2, clientId });
-        if (fromXml && (props.scope === "part" || props.scope === "variant")) {
-          links?.push({
-            clientId,
-            scope: props.scope,
-            sourceIndex: Number(props.sourceIndex),
-            resolved: !!target,
-            ...target && { targetRefKey: this.materialRef(target) }
+        const link = { clientId, resolved: !!target, ...target && { targetRefKey: this.materialRef(target) } };
+        const scope = props?.scope;
+        const position = fromXml && (scope === "part" || scope === "variant") ? { scope, sourceIndex: Number(props.sourceIndex) } : void 0;
+        if (kind === "component") {
+          refs.componentRows ?? (refs.componentRows = []);
+          refs.componentRows.push({
+            ...link,
+            ...position,
+            partNumber: props?.partNumber || no2,
+            variant: props?.variant,
+            quantity: props?.quantity
           });
+        } else if (position) {
+          refs.accessoryRows ?? (refs.accessoryRows = []);
+          refs.accessoryRows.push({ ...link, ...position });
         }
       }
       return out;

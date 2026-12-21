@@ -760,7 +760,8 @@ fn map_part(
     }
     for c in &src.components {
         let mut props = HashMap::new();
-        props.insert("quantity".to_string(), num(c.quantity));
+        props.insert("partNumber".to_string(), c.number.clone());
+        props.insert("quantity".to_string(), c.quantity.to_string());
         relationships.push(Relationship {
             relationship_type: RelationshipType::Component,
             target_part_id: part_id(&c.number),

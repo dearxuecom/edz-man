@@ -13,7 +13,7 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |
-| `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒、备注字段和分作用域附件引用 |
+| `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒、备注字段、附件和子件位置、嵌套属性及其唯一定义、按语言排列的说明 |
 | `src/intermediate.rs` | 中间模型数据结构（与 mapper `types/intermediate.ts` 契约对齐） |
 | `src/limits.rs` | 资源分档：wasm 512MB / native 2GB / meta 仅元数据；3D 独立子预算 |
 | `src/b64.rs` | 资产字节 base64 表示（**禁止 number[]**，4x 膨胀曾写爆磁盘） |
@@ -75,6 +75,6 @@ pnpm sync:wasm    # pkg → apps/extension/public/wasm（改 WASM 后必跑）
 2. **新增内联资产必须走 `AssetStore::register`**，勿直接 push `pkg.assets`（绕过去重与预算）。
 3. **3D 判定**：`.ema` 文件名含 `3d`（不区分大小写）→ Macro3d，否则 Macro2d；判错套错单文件上限。
 4. **中间模型契约**：改 `intermediate.rs` 字段必须同步 `packages/ads-mapper/src/types/intermediate.ts` + 测试。
-5. vendor 只读；上游升级 = 整体替换 `crates/vendor/openecraft` + 全链回归。
+5. 先对照上游 `openecraft-edz` 的归档读取与 `openecraft-parts` 的部件模型及 XML 规则。见[模型对应表](../../docs/ads-90/openecraft.md)。vendor 只读；上游升级 = 整体替换 `crates/vendor/openecraft` + 全链回归。
 6. 编译环境：D 盘余量 >5GB；LNK1102/1180 → `CARGO_INCREMENTAL=0` + `-j 2`。首次全量 ~5-12min 正常。
 7. `partxml` example 是「功能行不对」的取证工具：绕开引擎直读 7z 内 XML，判厂商源数据 vs 引擎丢数据。

@@ -13,6 +13,12 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 8 findings
+
+[Phase 8](phase8.md) adds four original Phoenix Contact packages and a separately repacked Murrelektronik export. All 24 nested properties and 803 language entries matched across the 23 original EDZs. The assembly control retained nine occurrences and eight supplied quantities. The [OpenECraft comparison](openecraft.md) explains the source model and verified plug handling.
+
+Next, validate sibling variants and assembly quantities on independent manufacturer EDZ files. Compare the exact XML tags and quantity semantics before extending the mapping. Investigate the four pinless `700/99/1` templates and review the 66 approximate functions. Keep quantity, translation and property format proposals in [ADS evolution](ads-evolution.md).
+
 ## Phase 7 findings
 
 [Phase 7](phase7.md) restores the five substituted images and all six external accessory references. All 299 nonzero variant values are readable in the specification. Use the [per-file results](phase7-files.csv) to check regressions. Keep typed properties, stable variant identity and accessory qualifiers in the [ADS evolution plan](ads-evolution.md).

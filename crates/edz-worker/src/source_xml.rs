@@ -2,11 +2,11 @@
 //! physical inventory and the XML source scopes independently of that projection.
 use crate::intermediate::{
     ArchiveInventory, DeviceBoxTemplate, Diagnostic, DiagnosticSeverity, EplanSource, FeatureType,
-    IntermediatePackage, ManifestCounts, ManifestItem, Part, Relationship, RelationshipType,
-    XmlScope,
+    IntermediatePackage, LocalizedField, ManifestCounts, ManifestItem, Part, PropertyDefinition,
+    Relationship, RelationshipType, XmlRecord, XmlScope,
 };
 use openecraft_parts::{
-    language_text,
+    language_entries, language_text,
     xml::{self, Element},
 };
 use sevenz_rust2::{ArchiveReader, Password};
@@ -26,9 +26,64 @@ fn attr<'a>(attrs: &'a Pairs, key: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
+fn localized(el: &Element, keys: &[&str]) -> Vec<LocalizedField> {
+    el.attributes
+        .iter()
+        .filter(|(k, v)| !v.trim().is_empty() && keys.iter().any(|key| k.eq_ignore_ascii_case(key)))
+        .map(|(field, value)| {
+            let entries = language_entries(value);
+            let preferred = if entries.is_empty() {
+                value.trim().to_owned()
+            } else if entries.iter().any(|(_, t)| !t.is_empty()) {
+                language_text(value)
+            } else {
+                String::new()
+            };
+            LocalizedField {
+                field: field.clone(),
+                entries,
+                preferred,
+            }
+        })
+        .collect()
+}
+
+fn records(el: &Element, tags: &[&str], fields: &[&str]) -> Vec<XmlRecord> {
+    el.children
+        .iter()
+        .filter(|child| tags.iter().any(|t| child.name.eq_ignore_ascii_case(t)))
+        .map(|child| XmlRecord {
+            kind: child.name.clone(),
+            attributes: child.attributes.clone(),
+            text: child.text.clone(),
+            definition: None,
+            localized: localized(child, fields),
+        })
+        .collect()
+}
+
 fn scope(el: &Element) -> XmlScope {
     XmlScope {
         attributes: el.attributes.clone(),
+        localized: localized(
+            el,
+            &[
+                "P_ARTICLE_DESCR1",
+                "P_ARTICLE_DESCR2",
+                "P_ARTICLE_DESCR3",
+                "P_ARTICLE_NOTE",
+            ],
+        ),
+        component_positions: records(el, &["assemblyposition", "componentposition"], &[]),
+        properties: records(
+            el,
+            &["userproperty", "freeproperty"],
+            &[
+                "P_ARTICLE_FREE_DATA_DESCRIPTION",
+                "P_ARTICLE_FREE_DATA_NEWVALUE",
+                "P_ARTICLE_FREE_DATA_VALUE",
+            ],
+        ),
         accessory_positions: el
             .all("accessoryposition")
             .map(|t| t.attributes.clone())
@@ -70,9 +125,9 @@ fn device_box(index: usize, row: &Pairs) -> Option<DeviceBoxTemplate> {
     })
 }
 
-// The generic reader omits EPLAN accessoryposition rows. A reference can
+// The generic reader omits EPLAN position rows. A reference can
 // survive without a local material, and repeated targets have distinct slots.
-fn link_accessories(parts: &mut [Part]) {
+fn link_positions(parts: &mut [Part]) {
     let mut counts = HashMap::new();
     for part in parts.iter() {
         let variant = part
@@ -97,12 +152,26 @@ fn link_accessories(parts: &mut [Part]) {
         for (scope, xml) in std::iter::once(("part", &source.part))
             .chain(source.variant.iter().map(|v| ("variant", v)))
         {
-            for (index, attrs) in xml.accessory_positions.iter().enumerate() {
+            let accessories = xml
+                .accessory_positions
+                .iter()
+                .enumerate()
+                .map(|(i, a)| (i, "accessoryposition", a, false));
+            let components = xml
+                .component_positions
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (i, r.kind.as_str(), &r.attributes, true));
+            for (index, kind, attrs, component) in accessories.chain(components) {
                 let Some(number) = attr(attrs, "partnr") else {
                     part.diagnostics.push(Diagnostic::new(
                         DiagnosticSeverity::Warning,
-                        "ACCESSORY_NO_TARGET",
-                        format!("{scope} accessoryposition {} 缺部件号", index + 1),
+                        if component {
+                            "COMPONENT_NO_TARGET"
+                        } else {
+                            "ACCESSORY_NO_TARGET"
+                        },
+                        format!("{scope} {kind} {} 缺部件号", index + 1),
                     ));
                     continue;
                 };
@@ -110,17 +179,39 @@ fn link_accessories(parts: &mut [Part]) {
                 let resolved = counts.get(&(number.to_owned(), variant.clone())) == Some(&1);
                 let mut properties = HashMap::from([
                     ("partNumber".into(), number.to_owned()),
-                    ("source".into(), "accessoryposition".into()),
+                    ("source".into(), kind.into()),
                     ("scope".into(), scope.to_owned()),
                     ("sourceIndex".into(), index.to_string()),
                 ]);
-                for key in ["variant", "pos", "necessary", "parttype", "quantity"] {
+                for key in ["variant", "pos", "necessary", "parttype"] {
                     if let Some(value) = attr(attrs, key) {
                         properties.insert(key.into(), value.to_owned());
                     }
                 }
+                // Do not infer a default or expand a quantity to N duplicate rows.
+                match (
+                    attr(attrs, "quantity"),
+                    attr(attrs, "count").filter(|_| component),
+                ) {
+                    (Some(q), Some(c)) if q != c => part.diagnostics.push(Diagnostic::new(
+                        DiagnosticSeverity::Warning,
+                        "COMPONENT_QUANTITY_CONFLICT",
+                        format!(
+                            "{scope} {kind} {} 数量冲突，两个原值均保留在来源记录",
+                            index + 1
+                        ),
+                    )),
+                    (Some(q), _) | (_, Some(q)) => {
+                        properties.insert("quantity".into(), q.to_owned());
+                    }
+                    _ => {}
+                }
                 rows.push(Relationship {
-                    relationship_type: RelationshipType::Accessory,
+                    relationship_type: if component {
+                        RelationshipType::Component
+                    } else {
+                        RelationshipType::Accessory
+                    },
                     target_part_id: format!("part::{number}"),
                     properties,
                     resolved,
@@ -128,12 +219,14 @@ fn link_accessories(parts: &mut [Part]) {
             }
         }
         if !rows.is_empty() {
-            let explicit: std::collections::HashSet<_> =
-                rows.iter().map(|r| &r.target_part_id).collect();
-            part.relationships.retain(|r| {
-                !matches!(r.relationship_type, RelationshipType::Accessory)
-                    || !explicit.contains(&r.target_part_id)
-            });
+            let key = |r: &Relationship| {
+                (
+                    std::mem::discriminant(&r.relationship_type),
+                    r.target_part_id.clone(),
+                )
+            };
+            let explicit: std::collections::HashSet<_> = rows.iter().map(key).collect();
+            part.relationships.retain(|r| !explicit.contains(&key(r)));
             part.relationships.extend(rows);
         }
     }
@@ -253,6 +346,8 @@ impl Inventory {
 
 #[derive(Default)]
 struct Collector {
+    // An identifier may have more than one definition. Never choose by file order.
+    definitions: HashMap<String, Option<PropertyDefinition>>,
     sources: Vec<(String, EplanSource)>,
     manifest: HashMap<String, Option<Vec<ManifestItem>>>,
     used: usize,
@@ -267,6 +362,26 @@ impl Collector {
     }
 
     fn visit(&mut self, el: &Element, root: &Element) -> anyhow::Result<()> {
+        if el.name.eq_ignore_ascii_case("propertydefinition") {
+            if let Some(id) = attr(&el.attributes, "identname") {
+                let definition = PropertyDefinition {
+                    attributes: el.attributes.clone(),
+                    localized: localized(
+                        el,
+                        &[
+                            "P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME",
+                            "P_DMUSERPROPDEFTABLEENTRY_DESCRIPTION",
+                        ],
+                    ),
+                };
+                self.charge(serde_json::to_vec(&definition)?.len())?;
+                self.definitions
+                    .entry(id.to_owned())
+                    .and_modify(|d| *d = None)
+                    .or_insert(Some(definition));
+            }
+            return Ok(());
+        }
         if !el.name.eq_ignore_ascii_case("part") {
             for child in &el.children {
                 self.visit(child, root)?;
@@ -379,8 +494,20 @@ impl Collector {
     fn finish(mut self, parts: &mut [Part]) -> anyhow::Result<()> {
         anyhow::ensure!(self.sources.len() == parts.len(), "原始 XML 部件数量不一致");
         let mut sources = std::mem::take(&mut self.sources);
+        let definitions = std::mem::take(&mut self.definitions);
         for (part, (key, source)) in parts.iter().zip(&mut sources) {
             anyhow::ensure!(part.source_number == *key, "部件顺序与 OpenECraft 不一致");
+            for scope in std::iter::once(&mut source.part).chain(source.variant.iter_mut()) {
+                for row in &mut scope.properties {
+                    let Some(id) = attr(&row.attributes, "P_ARTICLE_FREE_DATA_IDENTNAME") else {
+                        continue;
+                    };
+                    if let Some(Some(definition)) = definitions.get(id) {
+                        self.charge(serde_json::to_vec(definition)?.len())?;
+                        row.definition = Some(definition.clone());
+                    }
+                }
+            }
             source.note_fields = note_fields(&part.note);
             if let Some(Some(items)) = self.manifest.get(key) {
                 source.manifest_items = items.clone();
@@ -391,7 +518,7 @@ impl Collector {
             link_features(part, &source);
             part.eplan_source = Some(source);
         }
-        link_accessories(parts);
+        link_positions(parts);
         Ok(())
     }
 }

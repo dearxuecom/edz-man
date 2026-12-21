@@ -43,6 +43,7 @@ import type {
   IntermediatePackage,
   Part,
   Series,
+  XmlRecord,
 } from './types/intermediate.js'
 import type {
   AdsBrand,
@@ -180,6 +181,7 @@ interface BuiltRefs {
   pictureRefKey?: string
   originalPicture?: boolean
   accessoryRows?: EdzImportExtension['accessoryRows']
+  componentRows?: EdzImportExtension['componentRows']
   layoutRefKey?: string
   layoutVariantCount?: number
   macroRefKey?: string
@@ -222,6 +224,25 @@ function variantId(part: Part) {
   return part.eplan_source?.variant?.attributes.find(([k]) => k === 'P_ARTICLE_VARIANT')?.[1].trim()
 }
 
+// Each property is a position, not a dictionary key. Values can be "0",
+// and the manufacturer's unit field may contain a classification version.
+function propertyLabel(row: XmlRecord): string | undefined {
+  const attr = (key: string) => row.attributes.find(([k]) => k.toUpperCase() === key)?.[1].trim()
+  const field = (suffix: string) => {
+    const key = 'P_ARTICLE_FREE_DATA_' + suffix
+    return row.localized?.find(f => f.field.toUpperCase() === key)?.preferred ?? attr(key)
+  }
+  const pos = attr('POS')
+  const display = row.definition?.localized.find(f => f.field === 'P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME')?.preferred
+  const id = field('IDENTNAME')
+  const label = (id && display ? display + ' [' + id + ']' : id) || field('DESCRIPTION') ||
+    (pos && (row.kind.toLowerCase() === 'freeproperty' ? 'Free property ' : 'User property ') + pos)
+  const value = field('NEWVALUE') ?? field('VALUE') ?? row.text?.trim()
+  if (!label || !value) return
+  const unit = field('UNIT')
+  return label + (unit ? ' (' + unit + ')' : '') + ': ' + value
+}
+
 function catalogFields(part: Part, hasBrand: boolean) {
   const series = new Set<string>()
   const ratings: string[] = []
@@ -239,7 +260,16 @@ function catalogFields(part: Part, hasBrand: boolean) {
     const label = VARIANT_FIELDS.get(key)
     if (label && raw.trim() && raw.trim() !== '0') variantRatings.push(label + ': ' + raw.trim())
   }
-  return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings }
+  const source = part.eplan_source
+  const scopes = [source?.part, source?.variant]
+  const properties = scopes.flatMap(s => s?.properties ?? [])
+  const propertyLabels = properties.map(propertyLabel).filter((s): s is string => !!s)
+  const descriptions = scopes.flatMap(s => s?.localized ?? [])
+  const preferred = new Map(descriptions.filter(f => f.preferred).map(f => [f.field.toUpperCase(), f.preferred]))
+  const descriptionEntries = descriptions.reduce((sum, f) => sum + f.entries.length, 0)
+  return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings,
+    propertyLabels, propertyCount: properties.length, descriptionEntries,
+    name2: preferred.get('P_ARTICLE_DESCR2'), name3: preferred.get('P_ARTICLE_DESCR3') }
 }
 
 /** camelCase 属性白名单（`wHe` 17 项，无 6114） */
@@ -826,13 +856,14 @@ export class AdsMapper {
       attributes: this.buildAttributes(part),
       features: featureRows,
     }
-    const accessoryRows: NonNullable<EdzImportExtension['accessoryRows']> = []
-    const accessories = this.buildRelatedItems(part, 'accessory', accessoryRows)
-    if (accessoryRows.length) refs.accessoryRows = accessoryRows
-    const external = accessoryRows.filter(r => !r.resolved).length
+    const accessories = this.buildRelatedItems(part, 'accessory', refs)
+    const external = refs.accessoryRows?.filter(r => !r.resolved).length ?? 0
     if (external) this.push('info', 'ACCESSORY_EXTERNAL',
       `部件 ${part.part_number} 的 ${external} 条附件引用无唯一包内目标，已按原部件号保留`)
-    const components = this.buildRelatedItems(part, 'component')
+    const components = this.buildRelatedItems(part, 'component', refs)
+    const unresolved = refs.componentRows?.filter(r => !r.resolved).length
+    if (unresolved) this.push('info', 'COMPONENT_UNRESOLVED',
+      `部件 ${part.part_number} 的 ${unresolved} 条子件引用无唯一包内目标，已按原部件号保留`)
     if (accessories.length) other.accessoryItems = accessories
     if (components.length) other.componentGroupItems = components
 
@@ -987,6 +1018,7 @@ export class AdsMapper {
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows
       if (refs.accessoryRows?.length) ext.accessoryRows = refs.accessoryRows
+      if (refs.componentRows?.length) ext.componentRows = refs.componentRows
       if (refs.ema?.length) ext.emaConnections = refs.ema
       if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
       if (this.standalone) {
@@ -1012,7 +1044,14 @@ export class AdsMapper {
     const spec = [...catalog.ratings]
     const variant = variantId(part)
     if (variant && (catalog.variantRatings.length || this.siblingVariants.has(part))) spec.push('Variant: ' + variant)
-    spec.push(...catalog.variantRatings)
+    spec.push(...catalog.variantRatings, ...catalog.propertyLabels)
+    // ADS 1.0 only defines a number and a client ID on a component item.
+    // Expose the exact quantity in readable text even without extension remarks.
+    for (const row of refs.componentRows ?? []) {
+      const variant = row.variant ? ' [variant ' + row.variant + ']' : ''
+      const quantity = row.quantity ? ' × ' + row.quantity : ''
+      spec.push('Component ' + row.partNumber + variant + quantity)
+    }
     const material: AdsMaterial = {
       refKey: this.materialRef(part),
       materialNo: part.part_number || undefined,
@@ -1020,6 +1059,8 @@ export class AdsMapper {
       orderNo: part.order_number || undefined,
       model: part.type_number || undefined,
       description: part.description || undefined,
+      name2: catalog.name2,
+      name3: catalog.name3,
       specification: spec.join(' · ') || undefined,
       categoryPath,
       materialSourceId: ADS_MATERIAL_SOURCE_ID,
@@ -1047,6 +1088,7 @@ export class AdsMapper {
     if (refs.layoutRefKey) material.layoutRefKey = refs.layoutRefKey
     if (refs.macroRefKey) material.macroRefKey = refs.macroRefKey
     if (part.accessory) material.accessory = true
+    if (components.length) material.componentGroup = true
     return material
   }
 
@@ -1271,7 +1313,13 @@ export class AdsMapper {
         layoutVariantCount: refs.layoutVariantCount ?? 0,
         pictureCount: refs.pictureRefKey ? 1 : 0,
         featureRowCount: featureRows.length,
+        componentCount: refs.componentRows?.length ?? 0,
+        componentQuantityCount: refs.componentRows?.filter(r => r.quantity).length ?? 0,
+        unresolvedComponentCount: refs.componentRows?.filter(r => !r.resolved).length ?? 0,
         ...(part.eplan_source && {
+          nestedPropertyCount: catalog.propertyCount,
+          propertyLabelCount: catalog.propertyLabels.length,
+          descriptionEntryCount: catalog.descriptionEntries,
           sourceTemplateCount: part.eplan_source.variant?.function_templates.length ||
             part.eplan_source.part.function_templates.length,
           mappedTemplateCount: (refs.templateRows?.length || part.features.some(f => f.feature_type === 'function-template'))
@@ -1283,7 +1331,7 @@ export class AdsMapper {
           nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
           noteFieldCount: source?.note_fields?.length ?? 0,
           seriesFromNoteCount: catalog.seriesName ? 1 : 0,
-          specificationValueCount: catalog.ratings.length + catalog.variantRatings.length,
+          specificationValueCount: catalog.ratings.length + catalog.variantRatings.length + catalog.propertyLabels.length,
           variantValueCount: catalog.variantRatings.length,
           originalPicture: refs.originalPicture,
           accessoryPositionCount: refs.accessoryRows?.length ?? 0,
@@ -1567,13 +1615,14 @@ export class AdsMapper {
   private buildRelatedItems(
     part: Part,
     kind: 'accessory' | 'component',
-    links?: NonNullable<EdzImportExtension['accessoryRows']>,
+    refs: BuiltRefs,
   ): Array<{ materialNo: string; clientId: string }> {
     const out: Array<{ materialNo: string; clientId: string }> = []
     for (const rel of part.relationships ?? []) {
       if (rel.relationship_type !== kind) continue
       const props = rel.properties
-      const fromXml = kind === 'accessory' && props?.source === 'accessoryposition'
+      const fromXml = kind === 'accessory' ? props?.source === 'accessoryposition'
+        : ['assemblyposition', 'componentposition'].includes(props?.source?.toLowerCase())
       const candidates = (this.partsById.get(rel.target_part_id) ?? []).filter(p =>
         !fromXml || (p.source_number === props.partNumber && (!props.variant || variantId(p) === props.variant)))
       const target = candidates.length === 1 ? candidates[0] : undefined
@@ -1584,9 +1633,17 @@ export class AdsMapper {
       }
       const clientId = kind + (out.length + 1)
       out.push({ materialNo: no, clientId })
-      if (fromXml && (props.scope === 'part' || props.scope === 'variant')) {
-        links?.push({ clientId, scope: props.scope, sourceIndex: Number(props.sourceIndex),
-          resolved: !!target, ...(target && { targetRefKey: this.materialRef(target) }) })
+      const link = { clientId, resolved: !!target, ...(target && { targetRefKey: this.materialRef(target) }) }
+      const scope = props?.scope
+      const position = fromXml && (scope === 'part' || scope === 'variant')
+        ? { scope: scope as 'part' | 'variant', sourceIndex: Number(props.sourceIndex) } : undefined
+      if (kind === 'component') {
+        refs.componentRows ??= []
+        refs.componentRows.push({ ...link, ...position, partNumber: props?.partNumber || no,
+          variant: props?.variant, quantity: props?.quantity })
+      } else if (position) {
+        refs.accessoryRows ??= []
+        refs.accessoryRows.push({ ...link, ...position })
       }
     }
     return out

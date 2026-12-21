@@ -207,7 +207,16 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 
 - WASM 档在图片角色、类型和文件签名一致时允许单个 PNG 或 JPEG 原图至 3 MiB，其他普通附件仍为 2 MiB，内联总量仍为 48 MiB。按字节去重后 `picture_files` 保留本部件文件名和生效资产 ID。清单未唯一命中时报告 `PICTURE_FALLBACK`。
 - `source_xml.rs` 分别读取部件及变体下的 `accessoryposition`，同一目标的不同位置保留独立行。只有唯一的包内目标且变体匹配时才写本地物料号，否则 `accessoryItems` 写来源完整部件号，不造私库 ID。默认的 `edzImport.accessoryRows` 通过 `clientId` 关联 `eplanSource` 下的作用域和位置下标。关闭扩展备注后保留目标号，丢失位置、必选标记、目标变体等限定信息。
-- 汇总的 `specificationValues` 包括备注和变体规格，`variantValues` 仅计后者。图片计数反映清单选择，字节一致性另用独立核对脚本验证。
+- 汇总的 `specificationValues` 包括备注、变体规格和嵌套属性标签，`variantValues` 仅计变体规格。图片计数反映清单选择，字节一致性另用独立核对脚本验证。
+
+### 子件、嵌套属性和多语言
+
+[第八阶段](ads-90/phase8.md) 保持 [OpenECraft 归档与部件模型](ads-90/openecraft.md) 为入口。先按 XML 部件、变体顺序与来源部件号核对，再在适配层补充以下信息。
+
+- `assemblyposition` 和 `componentposition` 按文档顺序写入各作用域的 `component_positions`。材料用 `componentGroup` 和 `componentGroupItems`。扩展 `componentRows` 用 `clientId`、作用域与下标回指原文，只有目标唯一时写 `targetRefKey`。明确的 `quantity` 或 `count` 写规格和扩展，保留零和小数逗号。两个非空值不一致时保留原文并报告冲突，缺值不补 1。
+- `properties` 保留同层的 `userproperty` 与 `freeproperty`。用 `P_ARTICLE_FREE_DATA_IDENTNAME` 匹配全包唯一的 `propertydefinition.identname`，保留原始类型码和显示名。重复位置独立保留。标签和值写入规格文本。
+- `localized` 分字段保留 DESCR1–3 和 NOTE 的语言条目。名称 2 和 3 分别取 DESCR2 和 DESCR3 的首选文本。以变体的有效值优先。关闭备注仍有规格和名称，无法恢复所有语言和位置限定。
+- `edz-coverage.py --check-catalog` 从 XML 独立核对原始属性顺序、定义、语言字段、名称、数量文本和目标变体。在相同物料号下核对每个位置，拒绝重复消费同一行。
 
 ### 系列、规格与设备盒
 

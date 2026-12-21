@@ -184,12 +184,20 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       const target = devices.get(id)
       const first = slots[0]
       const dual = linked && group === '2'
+      const explicitPlug = linked && !!terminal && !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal)
+      // As in upstream OpenECraft, qualify each line with the same plug.
+      // M8 couplers use e.g. "1." and "1" on opposite sides. Keep the dot
+      // and both distinct labels. Do not infer pairs from unrelated pins.
+      const numberedPair = explicitPlug && id === '1' && /^\d+$/.test(slots[1] ?? '') && first === slots[1] + '.'
       if (!target || !first || (id === '2' && !(dual ? /^PE(?:\d+|[´′'])?$/i : /^PE$/i).test(first)) ||
           (id === '3' && !(dual ? /^N(?:\/-)?$/i : /^N$/i).test(first)) ||
           (id === '4' && !/^SH\d*$/i.test(first))) { match(null); continue }
       if (group === '1' && slots.length === 1 && !/\s/.test(pin)) {
         match(target)
-      } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first)) {
+      } else if (group === '1' && slots.length === 1 && explicitPlug) {
+        // A space inside a plug or designation is not another XML slot.
+        match(target, false, { labels, plug: terminal })
+      } else if (dual && slots.length <= 2 && (!slots[1] || slots[1] === first || numberedPair)) {
         // SPECIAL/DCP2 resolves by library and symbol. Never send the
         // ambiguous two-connection name for name-only lookup. For PE/N/SH
         // retain the typed leaf and explicitly flag the arity loss.

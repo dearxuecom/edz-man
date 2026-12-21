@@ -19,13 +19,13 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 | 模块 | 职责 |
 |---|---|
-| `mapper.ts` | 主编排：材料/资源/属性白名单、清单原图与去重别名、品牌系列、变体规格与附件引用、诊断、无声明时按名合成功能行 |
+| `mapper.ts` | 主编排：材料/资源/属性白名单、清单原图与去重别名、品牌系列、变体规格、说明语言、子件数量与附件引用、诊断、无声明时按名合成功能行 |
 | `packager.ts` | zod 校验 + SVG 重复属性检查 + pako gzip 打包/解包（`import * as pako from 'pako'`，pnpm 正常解析） |
 | `refkeys.ts` | refKey 生成（`::` 拼接、trim、空段丢弃；材料 `mat::{materialNo\|\|id}`，同源多个唯一变体追加变体键；资源末段必须 Number() 可化） |
 | `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
 | `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
 | `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
-| `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE、双端槽、无号插头与无主视图盒子 |
+| `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE、双端槽、含空格的插头及同一插头的多行编号、无号插头与无主视图盒子 |
 | `pe-groups.ts` | 按连续模板位置与多视图三相组几何核对同名 PE 的材料行，证据冲突时不绑定 |
 | `ema-plc.ts` | PLC 视图按文件及表示类型分组，核对插头条上下方向、对象及位置 |
 | `ema-plc-address.ts` | 合并同一物料完整端子代号的地址，保留通道和数据类型，冲突不分配 |

@@ -253,3 +253,87 @@ fn picture_budget_and_owner_aliases_are_independent_of_other_attachments() {
     assert!(capped.assets.iter().all(|a| a.data.is_empty()));
     assert_eq!(capped.assets[0].metadata["limit"], data.len() - 1);
 }
+
+#[test]
+fn component_slots_preserve_quantity_and_resolve_only_unique_variants() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", b"<manifest/>");
+    zip.add(
+        "items/partxml/a.part.xml",
+        br#"<partsmanagement>
+      <part P_ARTICLE_PARTNR="DEMO.A">
+        <accessoryposition partnr="DEMO.T" variant="2"/>
+        <assemblyposition partnr="DEMO.T" variant="1" quantity="0" extra="x"/>
+        <componentposition partnr="DEMO.T" count="1,50"/>
+        <assemblyposition partnr="DEMO.T" variant="2" quantity="3" count="4"/>
+        <variant P_ARTICLE_VARIANT="1">
+          <assemblyposition partnr="EXT" quantity=""/>
+          <assemblyposition partnr="DEMO.T" variant="2" count="2"/>
+          <assemblyposition pos="4"/>
+        </variant>
+        <variant P_ARTICLE_VARIANT="2"/>
+      </part>
+      <part P_ARTICLE_PARTNR="DEMO.T">
+        <variant P_ARTICLE_VARIANT="1"/><variant P_ARTICLE_VARIANT="2"/>
+      </part></partsmanagement>"#,
+    );
+    let p = convert_bytes(&zip.finish(), "test.edz", &ResourceLimits::wasm()).unwrap();
+    let a = &p.parts[0];
+    let rows = &a.relationships;
+    assert_eq!(rows.len(), 6);
+    assert_eq!(p.parts[1].relationships.len(), 4);
+    assert!(rows[0].resolved && rows[1].resolved && !rows[2].resolved);
+    assert_eq!(rows[1].properties["quantity"], "0");
+    assert_eq!(rows[2].properties["quantity"], "1,50");
+    assert_eq!(rows[2].properties["sourceIndex"], "1");
+    assert!(!rows[3].properties.contains_key("quantity"));
+    assert!(!rows[4].resolved && !rows[4].properties.contains_key("quantity"));
+    assert_eq!(rows[5].properties["quantity"], "2");
+    assert_eq!(rows[5].properties["scope"], "variant");
+    let source = a.eplan_source.as_ref().unwrap();
+    assert_eq!(source.part.component_positions[0].attributes[3].1, "x");
+    assert_eq!(
+        source.variant.as_ref().unwrap().component_positions.len(),
+        3
+    );
+    for code in ["COMPONENT_QUANTITY_CONFLICT", "COMPONENT_NO_TARGET"] {
+        assert!(a.diagnostics.iter().any(|d| d.code == code));
+    }
+}
+
+#[test]
+fn localized_fields_and_nested_properties_keep_order_duplicates_and_scope() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", b"<manifest/>");
+    zip.add("items/partxml/a.part.xml", r#"<partsmanagement>
+      <part P_ARTICLE_PARTNR="DEMO.A" P_ARTICLE_DESCR1="zh_CN@电机;de_DE@Motor;en_US@{{M; 2@3}};//zh_CN@马达;">
+        <userproperty pos="1" P_ARTICLE_FREE_DATA_IDENTNAME="x" P_ARTICLE_FREE_DATA_NEWVALUE="??_??@0;"/>
+        <freeproperty pos="1" P_ARTICLE_FREE_DATA_VALUE="de_DE@A;en_US@B;"/>
+        <variant P_ARTICLE_VARIANT="1" P_ARTICLE_DESCR2="plain">
+          <userproperty pos="1" P_ARTICLE_FREE_DATA_IDENTNAME="y" extra="opaque">raw</userproperty>
+        </variant>
+      </part></partsmanagement>"#.as_bytes());
+    zip.add("items/partxml/defs.xml", br#"<partsmanagement>
+      <propertydefinition identname="x" P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME="de_DE@Strom;en_US@Current;"/>
+      <propertydefinition identname="y"/><propertydefinition identname="y"/>
+    </partsmanagement>"#);
+    let p = convert_bytes(&zip.finish(), "test.edz", &ResourceLimits::wasm()).unwrap();
+    let s = p.parts[0].eplan_source.as_ref().unwrap();
+    let desc = &s.part.localized[0];
+    assert_eq!(desc.preferred, "M; 2@3");
+    assert_eq!(desc.entries.len(), 4);
+    assert_eq!(desc.entries[3], ("zh_CN".into(), "马达".into()));
+    let properties = &s.part.properties;
+    assert_eq!(properties.len(), 2);
+    assert_eq!(properties[0].localized[0].preferred, "0");
+    assert_eq!(
+        properties[0].definition.as_ref().unwrap().localized[0].preferred,
+        "Current"
+    );
+    assert_eq!(properties[1].localized[0].preferred, "B");
+    let v = s.variant.as_ref().unwrap();
+    assert!(v.localized[0].entries.is_empty());
+    assert_eq!(v.localized[0].preferred, "plain");
+    assert_eq!(v.properties[0].text, "raw");
+    assert!(v.properties[0].definition.is_none());
+}
