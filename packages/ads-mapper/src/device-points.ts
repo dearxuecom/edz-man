@@ -110,7 +110,7 @@ interface TemplateMatch {
   placeholder?: boolean
 }
 
-function sourceTemplates(part: Part) {
+export function sourceTemplates(part: Part) {
   const source = part.eplan_source
   const templates = source?.variant?.function_templates.length ? source.variant.function_templates :
     source?.part.function_templates ?? []
@@ -178,7 +178,7 @@ export function connectorTemplates(part: Part) {
 
 // The reader links numbered templates to their exact XML index. A position
 // alone cannot distinguish two variants or two repeated terminal labels.
-function verified(f: Feature, index: number, t: ReturnType<typeof fields>) {
+export function verifiedTemplate(f: Feature, index: number, t: ReturnType<typeof fields>) {
   return t.unique && f.properties.sourceTemplateIndex === String(index) &&
     f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join('/')
 }
@@ -298,7 +298,7 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
     const match = (target: FeatureTarget | null, approximate = false,
       extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'detail'>) =>
       matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
-    const linked = verified(f, sourceIndex, t)
+    const linked = verifiedTemplate(f, sourceIndex, t)
     if (linked) indices?.set(f, sourceIndex)
     const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
     const labels = slots.filter(Boolean).map(s => terminal ? terminal + '.' + s : s)

@@ -1137,6 +1137,84 @@ describe('EPLAN 源模板与窗口宏', () => {
     }
   })
 
+  function cable(size = '0,75', colors = ['GNYE', 'BU', 'BN']) {
+    const p = linked([['400/1/1', ''], ...colors.map(c => ['4/1/4', c, '', size] as [string, string, string, string])])
+    const source = p.eplan_source!
+    source.variant = {
+      attributes: [['P_ARTICLE_VARIANT', '1'], ['P_ARTICLE_CABLEWIRECOUNT', String(colors.length)],
+        ['P_ARTICLE_WIRECROSSSECTION_UNIT', size ? '1' : '0']],
+      function_templates: source.part.function_templates,
+    }
+    source.part.function_templates = []
+    if (size) source.variant.attributes.push(['P_ARTICLE_CABLEWIRECROSSSECTION', size],
+      ['P_ARTICLE_CABLEDESIGNATION', `??_??@{{PVC ${colors.length}G${size}mm²}};`])
+    return p
+  }
+
+  it.each(['0,5', '0,75'])('maps %s mm² cores as ordered cable fields without pins or a bound macro', size => {
+    const p = cable(size)
+    const source = p.eplan_source!.variant!
+    source.function_templates[1].push(['characteristics', '3'])
+    const { ads, rows, ext, facts } = convert(p)
+    expect(rows).toEqual([
+      { id: 1, isMainFunction: true, linkPointIndex: null, featureDefinition: '电缆定义',
+        symbolLibraryName: 'SPECIAL', symbolName: 'CABDL' },
+      ...['GNYE', 'BU', 'BN'].map((cableColor, i) => ({
+        id: i + 2, isMainFunction: false, linkPointIndex: null, featureDefinition: '芯线/导线',
+        symbolLibraryName: 'SPECIAL', symbolName: 'CDP', cableColor, cabDiameter: size, cabUnit: 'mm²',
+      })),
+    ])
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(ads.resources.macros).toEqual([])
+    expect(ext.templateRows).toEqual([0, 1, 2, 3].map(templateIndex => ({ templateIndex, rowId: templateIndex + 1 })))
+    expect(ext.eplanSource.variant.function_templates).toEqual(source.function_templates)
+    expect(ext.approximateRowIds).toBeUndefined()
+    expect(facts).toMatchObject({ sourceTemplateCount: 4, parsedTemplateCount: 4, mappedTemplateCount: 4 })
+    expect(ads.resources.features).toHaveLength(2)
+    for (const f of ads.resources.features) {
+      const [target] = SYMBOL_NUMBER_ENTRIES.filter(t => t.symbolLibraryName === 'SPECIAL' && t.featureName === f.name)
+      expect(target.symbolName).toBe(f.name === '电缆定义' ? 'CABDL' : 'CDP')
+      expect([...catalog.nameOnly, ...catalog.withSymbol].filter(t => t.name === f.name))
+        .toEqual([expect.objectContaining({ featureId: target.featureId, path: f.featurePath, leaf: true })])
+    }
+    const plain = convert(p, false, false)
+    expect(plain.ext).toBeUndefined()
+    expect(JSON.parse(unpackAds(packAds(plain.ads)).materials[0].otherAttributes!).features).toEqual(rows)
+  })
+
+  it('keeps an unsized cable unsized and respects the main-function flag', () => {
+    const p = cable('', ['BK', 'BU', 'GNYE'])
+    p.eplan_source!.variant!.function_templates[0].push(['notallowedasmainfunction', '1'])
+    const { rows } = convert(p)
+    expect(rows.map((r: { cableColor?: string }) => r.cableColor)).toEqual([undefined, 'BK', 'BU', 'GNYE'])
+    for (const row of rows) {
+      expect(row.isMainFunction).toBe(false)
+      expect(row.linkPointIndex).toBeNull()
+      for (const key of ['cabDiameter', 'cabUnit', 'plugLocationAuto', 'potentialType']) expect(row).not.toHaveProperty(key)
+    }
+  })
+
+  it('rejects incomplete or contradictory cable evidence without inferring contacts from the name', () => {
+    for (const fault of ['count', 'size', 'unit', 'label', 'stale', 'position', 'missing', 'header', 'core']) {
+      const p = cable()
+      p.name = 'Contactor 1NO'
+      const v = p.eplan_source!.variant!
+      const templates = v.function_templates
+      if (fault === 'count') v.attributes[1][1] = '4'
+      if (fault === 'size') v.attributes[3][1] = '0,5'
+      if (fault === 'unit') v.attributes[2][1] = '2'
+      if (fault === 'label') v.attributes[4][1] = 'PVC 3G0,5mm²'
+      if (fault === 'stale') p.features[1].properties.sourceTemplateIndex = '1'
+      if (fault === 'position') templates[3].find(([key]) => key === 'pos')![1] = '2'
+      if (fault === 'missing') p.features.pop()
+      if (fault === 'header') templates[0].push(['terminalNr', 'X1'])
+      if (fault === 'core') p.features[2].pins = ['0,75.BK']
+      const { rows, diagnostics } = convert(p)
+      expect(rows, fault).toEqual([])
+      expect(diagnostics.some(d => d.code === 'FEATURE_UNMAPPED')).toBe(true)
+    }
+  })
+
   it('300/4/5 保留原始端口顺序，范围和串口信号不拆分，空代号不从图形补号', () => {
     const p = linked([
       ['301/1/1', ''], ['300/4/5', '1-8', 'Ethernet 1', 'X101'],

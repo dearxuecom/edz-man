@@ -479,6 +479,15 @@ export function planMacro(
     }
   }
 
+  // Macro-derived features omit the cable color, cross-section and unit.
+  if (featureRows.some(row => row.symbolLibraryName === 'SPECIAL' && row.symbolName === 'CDP' && row.cableColor)) {
+    return {
+      eligible: false,
+      rows: [],
+      blockers: [{ code: 'MACRO_SOURCE_POINTS', message: '保留电缆芯线颜色、截面积和单位，跳过会覆盖功能行的合成宏' }],
+    }
+  }
+
   if (featureRows.some(row => isConnectorDefinition(row.featureDefinition))) {
     return {
       eligible: false,

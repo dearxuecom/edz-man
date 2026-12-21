@@ -306,6 +306,39 @@ def connector_match(code, header, props, index, row):
 SWITCH_PORT = "网络电缆连接点/总线电缆连接点, 开关连接点"
 
 
+def cable_match(code, index, props, row, article):
+    """Verify native cable fields from the XML. A core is not a plug-qualified pin."""
+    if (row.get("id") != index + 1 or "linkPointIndex" not in row or row["linkPointIndex"] is not None
+            or row.get("isMainFunction") is not (index == 0 and props.get("notallowedasmainfunction") != "1")
+            or row.get("symbolLibraryName") != "SPECIAL"
+            or row.get("featureDesc", "") != props.get("description", "")
+            or row.get("linkPointDesc", "") != props.get("connectiondescription", "")
+            or any(k in row for k in ("plugLocationAuto", "featureId", "symbolId", "symbolLibraryId"))):
+        return
+    designation = props.get("connectiondesignation", "")
+    size = props.get("terminalnr", "")
+    if not index:
+        if (code == "400/1/1" and not designation and not size
+                and row.get("featureDefinition") == "电缆定义" and row.get("symbolName") == "CABDL"
+                and not any(k in row for k in ("cableColor", "cabDiameter", "cabUnit"))):
+            return "cable_definition"
+        return
+    if (code != "4/1/4" or row.get("featureDefinition") != "芯线/导线" or row.get("symbolName") != "CDP"
+            or not re.fullmatch("[a-zA-Z0-9]+", designation) or row.get("cableColor") != designation
+            or size != article.get("P_ARTICLE_CABLEWIRECROSSSECTION", "").strip()):
+        return
+    unit = article.get("P_ARTICLE_WIRECROSSSECTION_UNIT", "").strip()
+    if size:
+        spec = re.search(r"\b(\d+)[Gx](\d+(?:[.,]\d+)?)\s*mm²", article.get("P_ARTICLE_CABLEDESIGNATION", ""), re.I)
+        if (not spec or spec.groups() != (article["P_ARTICLE_CABLEWIRECOUNT"].strip(), size)
+                or float(size.replace(",", ".")) <= 0 or unit != "1"
+                or row.get("cabDiameter") != size or row.get("cabUnit") != "mm²"):
+            return
+    elif unit not in ("", "0") or "cabDiameter" in row or "cabUnit" in row:
+        return
+    return "cable_core"
+
+
 def switch_match(row, plug, designation, description):
     # A switch socket is one port even for a range or a list of signal names.
     if (not plug or re.search(r"[;¶\r\n]", plug + designation)
@@ -376,7 +409,7 @@ def expected_detail(template, i, code, row, proof):
     return dict(result, kind="plcPower", declaredRole="PE", signal="FE", reviewRequired=True)
 
 
-def functions(templates, other, boxes, detail, objects):
+def functions(templates, other, boxes, detail, objects, article=None):
     counts = detail["counts"]
     matches = detail["function_matches"] = []
     by_pin, by_id = defaultdict(list), {}
@@ -401,6 +434,7 @@ def functions(templates, other, boxes, detail, objects):
     header = None
     switch_ids = []
     positions = Counter(t.get("pos", "").strip() for t in templates)
+    wire_count = (article or {}).get("P_ARTICLE_CABLEWIRECOUNT", "").strip()
     for i, template in enumerate(templates):
         props = {k.lower(): v.strip() for k, v in template.attrib.items()}
         definition = "/".join(props.get("functiondef" + k, "?") for k in ("category", "group", "id"))
@@ -409,7 +443,8 @@ def functions(templates, other, boxes, detail, objects):
         counts["templates"] += 1
         raw = props.get("connectiondesignation", "")
         labels = [s.strip() for s in re.split(r"[\n¶]", raw) if s.strip()]
-        plug = props.get("terminalnr", "")
+        cable = definition in ("400/1/1", "4/1/4")
+        plug = "" if cable else props.get("terminalnr", "")
         if plug:
             labels = [plug + "." + s for s in labels] or [plug]
         pin = " ".join(labels)
@@ -425,7 +460,21 @@ def functions(templates, other, boxes, detail, objects):
         desc = props.get("connectiondescription")
         desc_ok = not desc or desc == (row.get("linkPointDesc") or "").strip()
         proof = None
-        if definition == "300/4/5":
+        if cable:
+            counts["cable_templates"] += 1
+            if (header == "400/1/1" and len(templates) > 1 and wire_count == str(len(templates) - 1)
+                    and props.get("pos") and positions[props["pos"]] == 1 and i in references
+                    and i < len(by_id) and other["features"][i] is row and row["id"] not in approx):
+                kind = cable_match(definition, i, props, row, article)
+            if kind:
+                counts[kind] += 1
+                counts["cable_match"] += 1
+                if kind == "cable_core":
+                    slots = 1
+                    counts["slots_cable"] += 1
+                    counts["cable_sized" if "cabDiameter" in row else "cable_unsized"] += 1
+                    proof = dict(color=row["cableColor"], size=row.get("cabDiameter"), unit=row.get("cabUnit"))
+        elif definition == "300/4/5":
             counts["switch_templates"] += 1
             # Drawings may omit or contradict the part designation. Report
             # agreement separately, never promote a drawing to a source pin.
@@ -813,12 +862,16 @@ def compare(path, output, check_earth=False):
             paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             effective = templates or part.findall("functiontemplate")
-            functions(effective, other, boxes, detail, objects)
-            if counts["switch_templates"]:
+            functions(effective, other, boxes, detail, objects, article)
+            if counts["switch_templates"] or counts["cable_templates"]:
                 saved = src.get("variant" if templates else "part", {}).get("function_templates")
                 expected = [[list(pair) for pair in node.items()] for node in effective]
-                if material.get("macroRefKey") or saved != expected:
+                mismatch = material.get("macroRefKey") or saved != expected
+                if counts["switch_templates"] and mismatch:
                     counts["switch_mismatch"] += 1
+                if counts["cable_templates"] and (mismatch or counts["cable_templates"] != len(effective)
+                                                  or len(other.get("features", [])) != len(effective)):
+                    counts["cable_mismatch"] += 1
             if counts["connector_templates"] or (siblings and plug_family and not effective):
                 if material.get("macroRefKey") or len(other.get("features", [])) != len(effective):
                     counts["quality_mismatch"] += 1
@@ -862,6 +915,8 @@ if __name__ == "__main__":
                         help="Require plug definitions and contacts, and check all native function rows")
     parser.add_argument("--require-switch-ports", action="store_true",
                         help="Require 300/4/5 templates and verify each native switch port independently of other families")
+    parser.add_argument("--require-cables", action="store_true",
+                        help="Require and verify native 400/1/1 cable definitions and 4/1/4 cores")
     parser.add_argument("--require-quantities", action="store_true",
                         help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
@@ -884,6 +939,10 @@ if __name__ == "__main__":
             if args.require_switch_ports and (c["switch_match"] != c["switch_templates"] or c["switch_mismatch"]):
                 raise ValueError(f"Switch ports: {c['switch_match']}/{c['switch_templates']} verified, "
                                  f"{c['switch_mismatch']} order, source or binding errors")
+            if (args.require_cables or args.check_functions) and (
+                    c["cable_match"] != c["cable_templates"] or c["cable_mismatch"]):
+                raise ValueError(f"Cables: {c['cable_match']}/{c['cable_templates']} verified, "
+                                 f"{c['cable_mismatch']} source, count or binding errors")
             if (args.check_details or args.check_earth) and (
                     c["detail_match"] != c["detail_expected"] or c["unexpected_details"]
                     or c["missing_review_warning"] or c["quality_mismatch"]):
@@ -909,6 +968,9 @@ if __name__ == "__main__":
         failed = True
     if args.require_switch_ports and not verified["switch_match"]:
         print("No verified 300/4/5 switch ports in this set", file=sys.stderr)
+        failed = True
+    if args.require_cables and not (verified["cable_definition"] and verified["cable_core"]):
+        print("No verified 400/1/1 cable definition and 4/1/4 cores in this set", file=sys.stderr)
         failed = True
     if args.require_quantities and not verified["quantity_match"]:
         print("No verified component quantity in this set", file=sys.stderr)

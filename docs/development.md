@@ -232,6 +232,7 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 - `1302/2/1` 在模板索引、唯一位置及三元组一致时，单个代号、同名双槽或空尾槽按 `SPECIAL/DCP2` 输出，两个已给代号各带插头前缀。不同代号的两端不自动合并。缺少索引证据时保留原近似路径。双端 PE、N、SH 与唯一 SPECIAL 22 的定义及槽位一致时用 `SPECIAL/DCP2` 加 `featureDesc`，保留源代号。证据不足时仍标注单端类型近似。
 - `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M/N 同时核对说明，FE 不推断为 PE。有编号的 `300/4/1` 要求索引、插头及物理端子佐证，否则标近似。`300/99/0` 核对主多线视图的插头、代号和说明后使用可变 PLC 定义。`300/2/4` 和 `300/3/4` 对照各多线视图中唯一的 SPECIAL 13。原始定义是 PE 而说明是 FE 时，保留两者，并报告 `FEATURE_SIGNAL_CONFLICT`。
 - `201/1/6` 和 `202/1/6` 在原始索引及触点对一致时分别使用 SOV、OOV。`700/99/1` 仅在首个无号主功能与 SPECIAL 0 的原始部件号一致时写入 `SPECIAL/DC` 及电压源说明。
+- [第十四阶段](ads-90/phase14.md) 识别 `400/1/1` 电缆定义和 `4/1/4` 芯线组，核对芯线数量及源模板索引。`connectionDesignation` 写入 `cableColor`，`terminalNr` 与电缆截面积和规格一致时写入 `cabDiameter` 和 `cabUnit`。未声明尺寸时两列都省略。`SPECIAL/CABDL` 和 `SPECIAL/CDP` 以原生功能行输出，避免合成宏覆盖电缆列。
 - [第十三阶段](ads-90/phase13.md) 对 `300/4/5` 使用开关连接点唯一叶名，`300/4/1` 仍使用常规网络连接点。`terminalNr` 写入 `plugLocationAuto`，厂商给出连接点代号时才写入带插头前缀的 `linkPointIndex`。无编号端口按原始模板顺序插入，保留空值。`--require-switch-ports` 独立核对所有开关端口，另计多线和总览图的同名对象。
 - [第十二阶段](ads-90/phase12.md) 对缺少 `connectionDesignation` 的完整连接器组，按 `103/1` 定义核对 `101/2` 插针类型。此处 `terminalNr` 是插针自身代号，写入 `linkPointIndex`。普通插针用 `IEC_SYS_Symbol` 的 `XBS`、`XSD`、`XBD`，避免重名叶节点。PE 插针及插头定义用唯一功能名。`--require-connectors` 检查实际功能行并要求样本中存在插头定义和插针，配合 `--require-variants` 校验变体。
 - [第十一阶段](ads-90/phase11.md) 加强 `--check-catalog` 和 `--require-variants` 对每个同部件变体的属性、键、规格标签和原始模板的核对。`--check-earth` 对带 PE 定义和 FE 信号的物料检查命名端子图、位置、多线图和总览图，含 `--check-details`。只能证明端子位置和复核标记，不能据此决定接地类别。

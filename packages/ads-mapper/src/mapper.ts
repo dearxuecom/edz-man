@@ -91,6 +91,7 @@ import {
   type PinPolicy,
   type SymbolPolicy,
 } from './macro-map.js'
+import { cableTemplates } from './cable.js'
 import { applyEmaDescriptions, emaConnections, groupedPorts } from './ema-connections.js'
 import { dualWindow } from './ema-dual.js'
 import { wireModels } from './ema-wire-models.js'
@@ -1430,23 +1431,25 @@ export class AdsMapper {
       .filter(Boolean)
       .join(' ')
 
-    if (!templates.length && !ports.length) {
-      const connector = connectorTemplates(part)
-      if (connector) {
-        if (!connector.length) {
-          this.push('warning', 'FEATURE_UNMAPPED',
-            `部件 ${part.part_number} 的插头定义和插针模板缺失或不一致，未推断功能行`,
-            { partNumber: part.part_number, variant: variantId(part) })
-          return []
-        }
-        refs.additionalTemplates = connector.length
-        refs.templateRows = connector.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }))
-        for (const { row, target } of connector) {
-          if (target) this.registerFeature(target)
-          rows.push(row)
-        }
-        return rows
+    const cable = cableTemplates(part, templates)
+    const group = cable ?? (!templates.length && !ports.length ? connectorTemplates(part) : undefined)
+    if (group) {
+      if (!group.length) {
+        const kind = cable ? '电缆定义和芯线' : '插头定义和插针'
+        this.push('warning', 'FEATURE_UNMAPPED',
+          `部件 ${part.part_number} 的${kind}模板缺失或不一致，未推断功能行`,
+          { partNumber: part.part_number, variant: variantId(part) })
+        return []
       }
+      refs.additionalTemplates = group.length - templates.length
+      refs.templateRows = group.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }))
+      for (const { row, target } of group) {
+        if (target) this.registerFeature(target)
+        rows.push(row)
+      }
+      return rows
+    }
+    if (!templates.length && !ports.length) {
       // An explicitly empty sibling (e.g. NFD) shares the product name
       // with populated variants. That name is not a source of templates.
       const source = part.eplan_source
@@ -1730,7 +1733,7 @@ export class AdsMapper {
     }).target
   }
 
-  private registerFeature(target: FeatureTarget): void {
+  private registerFeature(target: Pick<FeatureTarget, 'featureDefinition' | 'featurePath'>): void {
     const key = `${target.featurePath.join('/')}::${target.featureDefinition}`
     if (this.features.has(key)) return
     const seq = this.seq.alloc('feature', target.featurePath, target.featureDefinition)

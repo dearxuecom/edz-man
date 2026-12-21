@@ -992,7 +992,7 @@ var EdzMapper = (() => {
     }
     return rows;
   }
-  function verified(f, index, t) {
+  function verifiedTemplate(f, index, t) {
     return t.unique && f.properties.sourceTemplateIndex === String(index) && f.properties.sourcePosition === t.position && f.properties.sourceDefinition === t.definition.join("/");
   }
   function validSwitchPort(t) {
@@ -1098,7 +1098,7 @@ var EdzMapper = (() => {
       const description = desc.includes("@") ? f.name : desc;
       const connection = category === "1302" || category === "300";
       const match = (target, approximate = false, extra) => matches.set(f, { target, approximate, connection, description, definition: category + "/" + key3, ...extra });
-      const linked = verified(f, sourceIndex, t);
+      const linked = verifiedTemplate(f, sourceIndex, t);
       if (linked)
         indices?.set(f, sourceIndex);
       const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
@@ -11556,6 +11556,13 @@ var EdzMapper = (() => {
         blockers: [{ code: "MACRO_DEVICE_POINTS", message: "\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\u4EE3\u53F7\uFF0C\u8DF3\u8FC7\u4F1A\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
       };
     }
+    if (featureRows.some((row2) => row2.symbolLibraryName === "SPECIAL" && row2.symbolName === "CDP" && row2.cableColor)) {
+      return {
+        eligible: false,
+        rows: [],
+        blockers: [{ code: "MACRO_SOURCE_POINTS", message: "\u4FDD\u7559\u7535\u7F06\u82AF\u7EBF\u989C\u8272\u3001\u622A\u9762\u79EF\u548C\u5355\u4F4D\uFF0C\u8DF3\u8FC7\u4F1A\u8986\u76D6\u529F\u80FD\u884C\u7684\u5408\u6210\u5B8F" }]
+      };
+    }
     if (featureRows.some((row2) => isConnectorDefinition(row2.featureDefinition))) {
       return {
         eligible: false,
@@ -11620,28 +11627,28 @@ var EdzMapper = (() => {
       if (!choice)
         return;
       let pins = null;
-      const verified2 = VERIFIED_PIN_COUNT[choice.symbolName];
+      const verified = VERIFIED_PIN_COUNT[choice.symbolName];
       if (pinPolicy !== "system" && sourcePins.length) {
         if (pinPolicy === "override-all") {
           pins = sourcePins;
-          if (verified2 != null && sourcePins.length > verified2) {
+          if (verified != null && sourcePins.length > verified) {
             notes.push({
               code: "MACRO_PINS_TRUNCATED",
-              message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF\u4EC5 ${verified2} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u8D85\u51FA\u90E8\u5206\u88AB\u5E73\u53F0\u9759\u9ED8\u4E22\u5F03`,
-              detail: { system: verified2, source: sourcePins.length }
+              message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF\u4EC5 ${verified} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u8D85\u51FA\u90E8\u5206\u88AB\u5E73\u53F0\u9759\u9ED8\u4E22\u5F03`,
+              detail: { system: verified, source: sourcePins.length }
             });
           }
-        } else if (verified2 == null) {
+        } else if (verified == null) {
           notes.push({
             code: "MACRO_PINS_SYSTEM_DEFAULT",
             message: `\u7B26\u53F7 ${choice.symbolName} \u7684\u7CFB\u7EDF\u8FDE\u63A5\u70B9\u6570\u79BB\u7EBF\u672A\u53D6\u5230\uFF0C\u4FDD\u7559\u7CFB\u7EDF\u9ED8\u8BA4\u4EE3\u53F7\uFF08EDZ \u539F\u503C\u8BB0\u5165\u6269\u5C55\u5907\u6CE8\uFF09`,
             detail: { sourcePins }
           });
-        } else if (sourcePins.length !== verified2) {
+        } else if (sourcePins.length !== verified) {
           notes.push({
             code: "MACRO_PINS_COUNT_MISMATCH",
-            message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF ${verified2} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u6570\u91CF\u4E0D\u7B49\u6545\u4E0D\u8986\u76D6`,
-            detail: { system: verified2, sourcePins }
+            message: `\u7B26\u53F7 ${choice.symbolName} \u7CFB\u7EDF ${verified} \u4E2A\u8FDE\u63A5\u70B9\uFF0CEDZ \u7ED9\u51FA ${sourcePins.length} \u4E2A\uFF0C\u6570\u91CF\u4E0D\u7B49\u6545\u4E0D\u8986\u76D6`,
+            detail: { system: verified, sourcePins }
           });
         } else {
           pins = sourcePins;
@@ -11681,6 +11688,62 @@ var EdzMapper = (() => {
   }
   function poleOfDefinition(name) {
     return POLE_BY_DEFINITION[name] ?? 0;
+  }
+
+  // packages/ads-mapper/dist/cable.js
+  function cableTemplates(part, features) {
+    const source = part.eplan_source;
+    if (!source)
+      return;
+    const records = sourceTemplates(part);
+    const codes = records.map((t) => t.definition.join("/"));
+    if (!codes.length || codes.some((c) => c !== "400/1/1" && c !== "4/1/4"))
+      return;
+    const attrs = new Map([...source.part.attributes, ...source.variant?.attributes ?? []]);
+    const count = attrs.get("P_ARTICLE_CABLEWIRECOUNT")?.trim();
+    if (codes.length < 2 || codes[0] !== "400/1/1" || records[0].raw.trim() || records[0].plug || count !== String(records.length - 1) || features.length !== records.length - 1)
+      return [];
+    const size = attrs.get("P_ARTICLE_CABLEWIRECROSSSECTION")?.trim() ?? "";
+    const unit = attrs.get("P_ARTICLE_WIRECROSSSECTION_UNIT")?.trim();
+    const designation = attrs.get("P_ARTICLE_CABLEDESIGNATION") ?? "";
+    if (size) {
+      const spec = designation.match(/\b(\d+)[Gx](\d+(?:[.,]\d+)?)\s*mm²/i);
+      if (unit !== "1" || !spec || spec[1] !== count || spec[2] !== size || !(Number(size.replace(",", ".")) > 0))
+        return [];
+    } else if (unit && unit !== "0")
+      return [];
+    const result = [];
+    for (const [i, t] of records.entries()) {
+      const target = MACRO_TARGETS[i === 0 ? "3764" : "3429"];
+      if (!t.unique || target?.nameCount !== 1 || target.symbols.length !== 1)
+        return [];
+      const { symbolName, symbolLibraryName } = target.symbols[0];
+      const row2 = {
+        id: i + 1,
+        isMainFunction: i === 0 && !t.forbidMain,
+        linkPointIndex: null,
+        featureDefinition: target.featureDefinition,
+        symbolName,
+        symbolLibraryName
+      };
+      if (t.description)
+        row2.featureDesc = t.description;
+      if (t.desc)
+        row2.linkPointDesc = t.desc;
+      if (i > 0) {
+        const color = t.raw.trim();
+        const f = features[i - 1];
+        if (codes[i] !== "4/1/4" || !/^[A-Za-z0-9]+$/.test(color) || t.plug !== size || f.index !== i - 1 || !verifiedTemplate(f, i, t) || f.pins?.length !== 1 || f.pins[0] !== (size ? size + "." + color : color))
+          return [];
+        row2.cableColor = color;
+        if (size) {
+          row2.cabDiameter = size;
+          row2.cabUnit = "mm\xB2";
+        }
+      }
+      result.push({ row: row2, target });
+    }
+    return result;
   }
 
   // packages/ads-mapper/dist/ema-connections.js
@@ -28756,22 +28819,24 @@ var EdzMapper = (() => {
       const templates = part.features.filter((f) => f.feature_type === "function-template");
       const rows = [];
       const text = [part.name, part.description, part.type_number, part.part_number].filter(Boolean).join(" ");
-      if (!templates.length && !ports.length) {
-        const connector = connectorTemplates(part);
-        if (connector) {
-          if (!connector.length) {
-            this.push("warning", "FEATURE_UNMAPPED", `\u90E8\u4EF6 ${part.part_number} \u7684\u63D2\u5934\u5B9A\u4E49\u548C\u63D2\u9488\u6A21\u677F\u7F3A\u5931\u6216\u4E0D\u4E00\u81F4\uFF0C\u672A\u63A8\u65AD\u529F\u80FD\u884C`, { partNumber: part.part_number, variant: variantId(part) });
-            return [];
-          }
-          refs.additionalTemplates = connector.length;
-          refs.templateRows = connector.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }));
-          for (const { row: row2, target } of connector) {
-            if (target)
-              this.registerFeature(target);
-            rows.push(row2);
-          }
-          return rows;
+      const cable = cableTemplates(part, templates);
+      const group = cable ?? (!templates.length && !ports.length ? connectorTemplates(part) : void 0);
+      if (group) {
+        if (!group.length) {
+          const kind = cable ? "\u7535\u7F06\u5B9A\u4E49\u548C\u82AF\u7EBF" : "\u63D2\u5934\u5B9A\u4E49\u548C\u63D2\u9488";
+          this.push("warning", "FEATURE_UNMAPPED", `\u90E8\u4EF6 ${part.part_number} \u7684${kind}\u6A21\u677F\u7F3A\u5931\u6216\u4E0D\u4E00\u81F4\uFF0C\u672A\u63A8\u65AD\u529F\u80FD\u884C`, { partNumber: part.part_number, variant: variantId(part) });
+          return [];
         }
+        refs.additionalTemplates = group.length - templates.length;
+        refs.templateRows = group.map((_, templateIndex) => ({ templateIndex, rowId: templateIndex + 1 }));
+        for (const { row: row2, target } of group) {
+          if (target)
+            this.registerFeature(target);
+          rows.push(row2);
+        }
+        return rows;
+      }
+      if (!templates.length && !ports.length) {
         const source = part.eplan_source;
         if (this.siblingVariants.has(part) && source?.variant && !source.variant.function_templates.length && !source.part.function_templates.length && this.partsById.get(part.id)?.some((p) => connectorTemplates(p)?.length))
           return [];

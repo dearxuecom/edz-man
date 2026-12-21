@@ -1,12 +1,18 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 14 evidence](phase14.md) · [Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 14 · Preserve cable columns when a macro is present
+
+[The cable audit](phase14.md) confirms that ADS 1.0 already has fields for color or number (`cableColor`), cross-section or diameter (`cabDiameter`) and unit (`cabUnit`). The [current import paths](../development.md) differ. When the importer rebuilds function rows from a macro, those columns can disappear. Phase 14 avoids a synthetic macro binding on these parts.
+
+A future importer should retain supplied material rows and attach drawing references without replacing the core list. Preserve the difference between cross-section in mm², diameter in mm and an unspecified measurement. Use HIR.934889083 to check that green-yellow remains first and each core retains `0,75 mm²` after a macro is attached. With HIR.942067101 the three sizes and units must remain absent. A color alone cannot determine a potential or terminal assignment.
 
 ## Phase 13 · Bus codes and ports without pin numbers
 

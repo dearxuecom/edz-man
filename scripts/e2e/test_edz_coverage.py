@@ -9,6 +9,29 @@ audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 
 
 class CoverageTest(unittest.TestCase):
+    def test_cable_definition_and_core_fields_are_not_pin_labels(self):
+        check = audit["cable_match"]
+        article = dict(P_ARTICLE_CABLEWIRECOUNT="3", P_ARTICLE_CABLEWIRECROSSSECTION="0,75",
+                       P_ARTICLE_WIRECROSSSECTION_UNIT="1", P_ARTICLE_CABLEDESIGNATION="PVC 3G0,75mm²")
+        main = dict(id=1, featureDefinition="电缆定义", symbolLibraryName="SPECIAL", symbolName="CABDL",
+                    isMainFunction=True, linkPointIndex=None)
+        self.assertEqual(check("400/1/1", 0, {}, main, article), "cable_definition")
+        for k, v in (("symbolName", "SH"), ("isMainFunction", False), ("cableColor", "BN"), ("featureId", 3764)):
+            self.assertIsNone(check("400/1/1", 0, {}, {**main, k: v}, article))
+        core = dict(id=2, featureDefinition="芯线/导线", symbolLibraryName="SPECIAL", symbolName="CDP",
+                    isMainFunction=False, linkPointIndex=None, cableColor="BN", cabDiameter="0,75", cabUnit="mm²")
+        props = dict(connectiondesignation="BN", terminalnr="0,75")
+        self.assertEqual(check("4/1/4", 1, props, core, article), "cable_core")
+        for k, v in (("cabDiameter", "0,5"), ("cabUnit", "mm"), ("cableColor", "BU"), ("symbolName", "CABDL"),
+                     ("plugLocationAuto", "0,75"), ("linkPointIndex", "0,75.BN"), ("symbolId", 176)):
+            with self.subTest(field=k):
+                self.assertIsNone(check("4/1/4", 1, props, {**core, k: v}, article))
+        self.assertIsNone(check("4/1/4", 1, props, core, dict(article, P_ARTICLE_CABLEDESIGNATION="3G0,5mm²")))
+        unsized = dict(connectiondesignation="BN")
+        self.assertIsNone(check("4/1/4", 1, unsized, core, {}))
+        del core["cabUnit"], core["cabDiameter"]
+        self.assertEqual(check("4/1/4", 1, unsized, core, {}), "cable_core")
+
     def test_switch_ports_preserve_designation_and_plug_only_rows(self):
         check = audit["switch_match"]
         port = dict(id=1, featureDefinition="网络电缆连接点/总线电缆连接点, 开关连接点", isMainFunction=False,
