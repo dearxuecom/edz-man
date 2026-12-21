@@ -9,7 +9,7 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/lib.rs` | WASM 入口（wasm-bindgen 导出，见下表） |
 | `src/extractor.rs` | 核心：EDZ → 中间模型 + `AssetStore`（内容去重/双预算/跳过原因）。**修 bug 首选这里** |
 | `src/standalone.rs` | 独立 .ema 按 WindowMacro 解析，生成内容编号与分组，复用原始资产和 O17 定位 |
-| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源、部件号、设备盒边框 device_frame 及端子逻辑，保存至 variants[].ema_functions。参考点、选区和面板放置记录另存至 ema_view |
+| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源、部件号、设备盒边框及端子逻辑。EDZ 已解码 2D 视图可独立读取最多 4 MiB 的源文件元数据（原上限更高时沿用），内嵌预算不变。仅在单线 S142x5 与源边界和原点一致时恢复 SPECIAL/14 边框 |
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |

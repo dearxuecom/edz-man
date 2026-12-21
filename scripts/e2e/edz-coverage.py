@@ -139,6 +139,28 @@ def image_match(picture, original):
     return False
 
 
+def macro_content(v, bound):
+    content = json.loads(v["content"])
+    items = content.get("graphs", [])
+    drawing = (content.get("extra") or {}).get("edzGraphic")
+    symbols = sum(g.get("type") == "symbol" for g in items)
+    result = dict(graphs=len(items), symbols=symbols)
+    if drawing is not None:
+        if (bound or not items or symbols or content.get("wires") or content.get("linkInfos")
+                or not all(g.get("svg") for g in items)
+                or len({g["id"] for g in items}) != len(items)
+                or drawing["functionType"] not in (1, 2, 4)
+                or v["representationType"] != VIEW_TYPE[drawing["functionType"]]
+                or v["type"] != chr(65 + drawing["variantId"])):
+            raise ValueError("Invalid EDZ drawing or unexpected electrical content")
+        result.update(kind="drawing", unresolved=drawing["unresolved"], omitted_fields=drawing["omittedFields"])
+    elif symbols:
+        result["kind"] = "bound" if bound else "window"
+    else:
+        result["kind"] = "unclassified"
+    return items, result
+
+
 def resources(article, material, other, index, photos, views, detail):
     counts = detail["counts"]
     ext = other.get("edzImport", {})
@@ -149,17 +171,17 @@ def resources(article, material, other, index, photos, views, detail):
         counts["originals"] += image_match(picture, resolve(photos, photo))
     macros = {material.get("macroRefKey"), ext.get("windowMacroRefKey")} - {None}
     graphs = []
-    present = Counter()
-    for ref in macros:
+    present = defaultdict(list)
+    for ref in sorted(macros):
         for v in index["macros"].get(ref, {}).get("variants", []):
-            items = json.loads(v["content"]).get("graphs", [])
+            items, result = macro_content(v, ref == material.get("macroRefKey"))
             if items:
-                present[v["representationType"], v["type"]] += 1
+                present[v["representationType"], v["type"]].append(result)
                 graphs.extend(items)
     layout = index["layouts"].get(material.get("layoutRefKey"), {})
     for v in layout.get("variants", []):
         if json.loads(v["content"]).get("symbol") or json.loads(v.get("shapes", "{}")).get("shapes"):
-            present[str(v["representationType"]), v["type"]] += 1
+            present[str(v["representationType"]), v["type"]].append(dict(kind="layout"))
     locators = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
     for locator in sorted(locators):
         variants = resolve(views, locator)
@@ -174,7 +196,9 @@ def resources(article, material, other, index, photos, views, detail):
             group = "panel" if ft == 6 else "schematic"
             counts[group] += 1
             if present[key]:
-                present[key] -= 1
+                matched = present[key].pop()
+                counts["view_" + matched["kind"]] += 1
+                detail["matched_views"].append(dict(source=f"{ft}/{variant}", **matched))
                 counts[group + "_match"] += 1
             else:
                 detail["unmatched_views"].append(f"{ft}/{variant}")
@@ -244,7 +268,7 @@ def compare(path, output):
             material, other, src = options.pop() if len(options) == 1 else ({}, {}, {})
             counts = Counter(expected=1, paired=int(bool(material)))
             detail = dict(part=number, variant=key, material=material.get("materialNo"), counts=counts,
-                          unmatched_views=[], definitions=defaultdict(Counter), missing_links=[])
+                          matched_views=[], unmatched_views=[], definitions=defaultdict(Counter), missing_links=[])
             result["details"].append(detail)
             if i == 0:
                 properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, result)

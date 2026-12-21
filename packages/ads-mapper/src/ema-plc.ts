@@ -32,8 +32,8 @@ export type PlcWindow = {
   plan?: WirePlan
 }
 
-// A PLC plug strip can be a separate drawing with no pin numbers. Preserve
-// the plug caption and terminal descriptions independently of the article.
+// A plug strip can omit the designation attribute or supply a single value.
+// Keep the caption and measured terminals independently of the article.
 // IEC 352 variant G and IEC 351 variant C both place a downward terminal
 // at the origin. The ADS PLC family folds G to C. Check the measured
 // direction as well as the letter to exclude rotated or mirrored groups.
@@ -63,28 +63,31 @@ function strip(view: EplanVariant): PlcWindow | undefined {
     const port = topology.ports[pin], p = symbol.pins[pin], a = anchors[pin]
     const symbolName = pin ? 'PLC_CBOX_CON' : 'PLC_CBOX_LEFT'
     const master = pin ? '351' : '352'
+    const label = r.designation && plug ? plug + '.' + r.designation : r.designation
     if (!r.object || r.special || r.master !== master || r.orientation !== (down ? (pin ? '2' : '6') : '0') ||
-        r.definition[0] !== '300' || r.designation || r.plug !== plug || /[;¶]/.test(r.description) ||
+        r.definition[0] !== '300' || /[;¶\r\n]/.test(r.designation) || /^\.+$/.test(r.designation) ||
+        r.plug !== plug || /[;¶]/.test(r.description) ||
         a.name !== symbolName || !a.applied || a.source.record !== 'O17' ||
         a.source.master !== 'IEC_symbol/' + master + '/' + r.orientation || a.source.object !== r.object ||
-        a.source.plug !== plug || a.source.designations.length !== 1 || a.source.designations[0] !== '' ||
-        a.source.descriptions.length !== 1 || a.source.descriptions[0] !== r.description ||
+        a.source.plug !== plug || a.source.designations.length > 1 || (a.source.designations[0] ?? '') !== r.designation ||
+        a.source.descriptions.length > 1 || (a.source.descriptions[0] ?? '') !== r.description ||
         a.slots.length !== 1 || a.slots[0].join() !== (down ? '0,0,4' : '0,0,1') ||
         port.object !== r.object || port.slot !== 1 || port.direction !== (down ? 'Down' : 'Up') ||
-        p.internal || !p.unnamed || p.label || p.source_object !== r.object || p.source_slot !== 1 ||
+        p.internal || Boolean(p.unnamed) !== !label || p.label !== label || p.source_object !== r.object || p.source_slot !== 1 ||
         p.pos.x !== a.source.placement.x || p.pos.y !== a.source.placement.y ||
         !Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y) ||
         p.pos.y !== symbol.pins[0].pos.y || seen.has(p.pos.x)) return
     seen.add(p.pos.x)
     const graphId = name + 'p' + pin
-    links.push({ graphId, pin, symbolName, variant, matchingRowCount: 0 })
+    links.push({ graphId, pin, symbolName, variant, matchingRowCount: 0, qualifiedLabel: label || undefined })
     const symbolInfo = { symbolLibraryName: LIB_IEC, symbolName, variantName: variant, variant, representationType: 1 as const }
     graphs.push({
       type: 'symbol', id: graphId, position: [p.pos.x + dx, p.pos.y + dy], rotation: 0,
       symbolInfo,
       fields: { mainFunction: false },
       ...(plug && { param: { plugLocation: plug, plugLocationAuto: plug } }),
-      attributeRecord: { ...(plug && { 3301: plug, 3316: plug }), ...(r.description && { 3004: r.description }) },
+      attributeRecord: { ...(plug && { 3301: plug, 3316: plug }), ...(r.designation && { 3003: r.designation }),
+        ...(r.description && { 3004: r.description }) },
     })
   }
   const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [] })

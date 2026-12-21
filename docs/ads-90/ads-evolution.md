@@ -1,0 +1,88 @@
+# ADS evolution for manufacturer parts libraries
+
+[Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+
+**Recommendation for the next ADS revision**
+
+Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
+
+This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## What the evidence supports
+
+| Observation | What to change | Owner |
+|---|---|---|
+| The documented import rule for a material with `macroRefKey` derives `features` from the imported macro. A supplied row can carry more information than the visible symbol. | Separate view association from selection of the authoritative feature list. | ADS and importer |
+| One material may have two PE rows with the same label. `AdsMaterialFeatureItem.id` is a grid row number. A graph ID is local to its canvas. Neither alone identifies the same terminal after row reordering. | Give the material row a persistent key and the drawing a scoped occurrence reference. | ADS and importer |
+| The schema has an open `AdsMacroContentExtra`. It lacks a documented distinction between an intentional drawing and an incomplete electrical view. | Standardize a typed indication of purpose and partial conversion. | ADS, importer and converter |
+| A second layout fits in the existing `variants[]` array. Some large macros lost placement metadata at the attachment limit. | Keep the Phase 5 fixes in the reader and mapper. No ADS revision needed. | Converter |
+| F03's six accessory targets never reach the mapper. `AdsComponentGroupItem` accepts an external material number with an optional system ID, but does not list a target variant, position or quantity. | Extract the references first. Test unresolved numbers on import before proposing additional fields. | Converter first, then ADS |
+| F10 and F11 lost large original pictures. Several library symbol references are unresolved. | Address asset handling and library decoding. A schema change alone cannot recover missing source data. | Converter |
+
+The import rule is documented in [AdsMaterialFeatureItem and AdsMaterial.otherAttributes](../spec/ea-part-structure.types.ts#L1097). The observed counts come from saved files. Any claim about what a particular installed Eleace version discards requires an import and re-export on that version.
+
+## Current compatibility path
+
+* With 2D macros enabled the converter writes independently referenced window resources. With source remarks enabled `otherAttributes.edzImport.windowMacroRefKey` records their association to the material. Removing remarks leaves these resources in the file and loses that optional association.
+* A view with graphics alone has ordinary vector graphs and empty `wires` and `linkInfos`. Its `content.extra.edzGraphic` stores the source function type, zero-based variant ID, number of omitted dynamic fields, unresolved library reference count and origin translation in millimetres. A reader may ignore the extension and still draw the graphs. A zero unresolved count does not certify the electrical mapping.
+* Native views can contain approximations. For example, a substituted common point and a unique terminal-to-row link are separate facts. Preserve the current diagnostics until each has a native equivalent.
+
+## Priority 1A · Preserve rows when linking views
+
+Add an optional list of resource links on the material. Each link resolves to a unique macro in the package. Keep the current `macroRefKey` behavior for existing files. For a new link, default to the explicit material feature list, including an explicitly empty list. An absent list must be reported if the link requests material authority. Reject conflicting old and new authorities. Deriving rows from a macro requires an explicit choice and a specified electrical view.
+
+An illustrative payload for discussion follows. Names in this example are **proposed**. The current writer does not emit them.
+
+```json
+{
+  "featureSource": "material",
+  "viewLinks": [
+    {
+      "macroRefKey": "macro::Catalog::Drive::1",
+      "representationType": "Multi-line",
+      "variant": "A",
+      "purpose": "electrical"
+    },
+    {
+      "macroRefKey": "macro::Catalog::Drive::1",
+      "representationType": "Overview",
+      "variant": "A",
+      "purpose": "drawing"
+    }
+  ]
+}
+```
+
+Use the full resource, representation and variant key. Enforce uniqueness per material. Show drawings as selectable previews with a visible indication that electrical information is unavailable. A drawing cannot generate or replace features. Preserve it if a reader lacks electrical symbol support.
+
+Add a stable `featureKey` per material feature and an optional occurrence list on each view. Each occurrence identifies a graph, its terminal slot and the material feature key. Include the source part variant and template position in provenance. Keep the key stable across row reordering and regenerated local database IDs. Several views can refer to one feature. Reject absent keys, cross-material links, duplicate slot ownership and links to drawing-only views. Preserve ambiguity as an unbound occurrence with a diagnostic.
+
+**Acceptance**
+
+Import, reopen and re-export ACS510. Compare 798 features by stable key and all 1,596 drawn occurrences, including the 76 repeated PE cases. Swap the row order before reimporting. The two PE positions must stay distinct and every original description must survive. With F19, select multi-line B and single-line B independently. Switching to the drawing must leave the material rows unchanged. Verify the two panel letters on F17 and F18 independently.
+
+## Priority 1B · Let a drawing frame have zero terminals
+
+Of 45 graphics-only overviews, **31** have exactly one decoded `SPECIAL/1` frame and zero decoded pins. The [current box mapping](../../packages/ads-mapper/src/ema-plc-frame.ts) expects a DCP base point for a native PLC box. Across all the tested native PLC views, 83 of 84 native box placements use an adapted base contact. A genuine contact changes symbol class in that workaround. Adding a fictional contact to an empty frame would also change the meaning of the part.
+
+First test whether a standard drawing group plus the existing `content.extra.designPointPosition` can preserve selection, placement and resizing with no terminal. If the target still requires an electrical base, add an optional frame role with a geometric anchor, bounds in millimetres and a list of child graph IDs scoped to the view. The anchor must have no electrical identity. Allow a box to use that anchor while its real terminals keep their original symbol types. Require the importer to distinguish an empty drawing frame from an electrical box missing a required member.
+
+**Acceptance**
+
+Move, resize, save and reopen the 31 measured frames. Compare bounds, captions and scale. There must still be zero terminals in those views. For a second fixture with an existing common contact, preserve its original symbol and membership without converting it to DCP. On older targets keep the vector outline or the current reported adaptation according to the export option.
+
+## Priority 2 · Represent partial drawings and catalog values
+
+1. Add optional, per-view loss records for unresolved library objects and dynamic fields. Include a source object reference, original library name, insertion point and orientation when known. Keep the reference point and transform separate from visible geometry. Preserve recoverable text and strokes. Never create an electrical pin for an unknown reference. Test a missing master and a missing dynamic tag with F19.
+2. Check the existing material attributes against each measurable field first. Where a field is missing, allow a typed property with source identifier, part or variant scope, original text, parsed value, unit and optional language. Distinguish absent, blank and zero. The 299 nonzero variant values absent from specification text are an investigation set. Some may already be represented by other attributes. Check a voltage with units, a zero, a translation and two variants of one part before expanding the schema.
+3. Preserve external relationships by part number and target variant even if the target has no local ID. Support an optional source position, required flag and quantity when supplied. Import the six F03 references without creating six dummy parts. Test quantity on a real assembly before defining merge or default behavior.
+
+## Release and verification
+
+| Stage | Converter | ADS importer | Exit test |
+|---|---|---|---|
+| Current 1.0 | Use independent windows and the optional extension. Keep feature rows. | Existing behavior. | The Phase 5 archive checks pass. |
+| Reader trial | Supply paired fixtures in the existing and proposed representations. | Accept both, validate keys, preserve unknown optional metadata and expose unsupported values. | Reopen and export again. Compare types, feature values, identities, variant selection and visible placement. Record importer version and any losses. |
+| Opt-in writer | Write new semantics only for a declared compatible target. Continue 1.0 export for older targets. | Reject unsupported required semantics before altering a material. | Old files still import identically. Downgrading produces the 1.0 safe path and lists lost capabilities. |
+
+Do not promote a proposal into the [canonical type definitions](../spec/ea-part-structure.types.ts) until the ADS owner accepts the contract and the paired fixtures pass. Record each decision, supported version and test result here as both sides evolve.

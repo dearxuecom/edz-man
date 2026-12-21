@@ -80,6 +80,7 @@ import {
 } from './content.js'
 import { templateTargets } from './device-points.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
+import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
 import { auxPinGroups, declaredContacts } from './pin-codes.js'
 import {
@@ -95,7 +96,7 @@ import { wireModels } from './ema-wire-models.js'
 import { resolvePlcAttribute } from './ema-plc-attribute.js'
 import { plcAddressMap } from './ema-plc-address.js'
 import { plcWindows } from './ema-plc.js'
-import { graphicWindows } from './ema-graphics.js'
+import { edzGraphicViews, graphicWindows } from './ema-graphics.js'
 import { windowVariants } from './ema-window.js'
 import { macroVariant } from './macro-content.js'
 import { categoryFromMacroPath, isSchematicMacroSource } from './macro-category.js'
@@ -176,8 +177,9 @@ interface BuiltRefs {
   emaDescriptionCount?: number
   pictureRefKey?: string
   layoutRefKey?: string
+  layoutVariantCount?: number
   macroRefKey?: string
-  windowMacro?: { refKey: string; count: number; graphicOnly?: boolean }
+  windowMacro?: { refKey: string; count: number; graphicCount: number; graphics?: ReturnType<typeof edzGraphicViews>['views'] }
   deviceBox?: { primary: boolean; views: number }
   renderedPrimCount?: number
   featureRows?: AdsMaterialFeatureItem[]
@@ -473,8 +475,8 @@ export class AdsMapper {
 
     // ---- 布局（ft6 安装面 / model_2d）----
     if (this.opts.emitLayouts) {
-      const variant = this.buildLayoutVariant(part, baseName)
-      if (variant) {
+      const variants = this.buildLayoutVariants(part, baseName)
+      if (variants.length) {
         const name = `${baseName}_布局`
         const seq = this.seq.alloc('layout', folder, name)
         const refKey = symbolKey(folder, name, seq)
@@ -485,9 +487,10 @@ export class AdsMapper {
           representationType: '10',
           type: 1,
           folderPath: folder,
-          variants: [variant],
+          variants,
         })
         out.layoutRefKey = refKey
+        out.layoutVariantCount = variants.length
       }
     }
 
@@ -550,13 +553,21 @@ export class AdsMapper {
     if (this.opts.emitMacros) {
       const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : device?.variants
       out.deviceBox = device?.deviceBox
-      const windows = native || (this.standalone && graphicWindows(part))
-      if (windows) {
+      const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? []) : undefined
+      const graphics = fallback?.variants ?? (this.standalone && !native ? graphicWindows(part) : null) ?? []
+      const windows = [...(native ?? []), ...graphics]
+      if (windows.length) {
+        if (fallback?.variants.length) {
+          const order = ['Multi-line', 'Single-line', 'Overview']
+          windows.sort((a, b) => order.indexOf(a.representationType ?? '') - order.indexOf(b.representationType ?? '')
+            || a.name.charCodeAt(0) - b.name.charCodeAt(0))
+        }
         const name = `${baseName}_窗口宏`
         const refKey = macroKey(folder, name, this.seq.alloc('macro', folder, name))
         macros.push({ refKey, name, description: part.description || undefined,
           category: 'WINDOW_MACRO', folderPath: folder, variants: windows })
-        out.windowMacro = { refKey, count: windows.length, ...(!native && { graphicOnly: true }) }
+        out.windowMacro = { refKey, count: windows.length, graphicCount: graphics.length,
+          ...(fallback?.views.length && { graphics: fallback.views }) }
       } else if (plan.eligible) {
         const name = `${baseName}_宏`
         const seq = this.seq.alloc('macro', folder, name)
@@ -644,17 +655,31 @@ export class AdsMapper {
     return null
   }
 
-  /**
-   * 布局变体：优先 `model_2d`（已是 mm/y 向下）；
-   * 否则用 ft6 安装面符号按物理宽高 `fitSymbol` 拟合（front_view.rs 算法）。
-   */
-  private buildLayoutVariant(part: Part, baseName: string) {
+  private buildLayoutVariants(part: Part, baseName: string): AdsLayout['variants'] {
+    const variants: AdsLayout['variants'] = []
     if (part.model_2d?.prims?.length) {
       const r = layoutVariantFromModel(part.model_2d, 'A', `l_${baseName}_`)
-      if (r) return r.variant
+      if (r) variants.push(r.variant)
     }
-    const ft6 = (part.variants ?? []).find((v) => v.function_type === 6 && v.symbol?.prims?.length)
-    if (!ft6) return null
+    // One layout resource per material. Keep each panel's original letter,
+    // even when the preceding view is empty or its geometry cannot be fitted.
+    const panels = (part.variants ?? []).filter(v => v.function_type === 6 && v.symbol?.prims?.length)
+      .sort((a, b) => a.variant_id - b.variant_id)
+    for (const panel of panels) {
+      const name = macroVariantLetter(panel.variant_id)
+      if (!name || variants.some(v => v.type === name)) {
+        if (!name || name !== 'A' || !part.model_2d) {
+          this.push('warning', 'LAYOUT_VARIANT_CONFLICT', `部件 ${part.part_number} 面板变体编号重复或越界，跳过 ${panel.variant_id}`)
+        }
+        continue
+      }
+      const variant = this.fitPanel(part, panel, baseName, name)
+      if (variant) variants.push(variant)
+    }
+    return variants
+  }
+
+  private fitPanel(part: Part, ft6: EplanVariant, baseName: string, name: string) {
     // 同一 EMA 可能兼有 ft1 和 ft6，布局仅取 ft6 变体。
     const srcPath = ft6.macro_source?.path
     if (srcPath) {
@@ -682,8 +707,8 @@ export class AdsMapper {
     if (!fit) return null
     const r = layoutVariantFromModel(
       { width: fit.contentWidth, height: fit.contentHeight, prims: fit.prims },
-      'A',
-      `l_${baseName}_`,
+      name,
+      name === 'A' ? `l_${baseName}_` : `l_${baseName}_${name}_`,
     )
     return r?.variant ?? null
   }
@@ -829,6 +854,7 @@ export class AdsMapper {
       provenance.push({ code: 'EMA_PLC_HIDDEN', message })
     }
     const skipped = this.opts.emitMacros && refs.ema?.filter(v => !v.plcKind &&
+      !refs.windowMacro?.graphics?.some(g => g.functionType === v.functionType && g.variantId === v.variantId) &&
       v.objects?.some(o => o.special ? o.master === '1' && o.definition.join('/') === '301/1/1' :
         o.master === '352' && o.definition[0] === '300'))
     if (skipped && skipped.length) {
@@ -837,16 +863,17 @@ export class AdsMapper {
       provenance.push({ code: 'EMA_PLC_SKIPPED', message, detail: { views } })
       this.push('warning', 'EMA_PLC_SKIPPED', message, { partNumber: part.part_number, views })
     }
-    if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count) {
+    if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - refs.windowMacro.graphicCount) {
       const message = '设备盒边框与原始几何或端点未能唯一匹配，相关视图保留绘制轮廓。'
       provenance.push({ code: 'DEVICE_BOX_OUTLINE', message, detail: refs.deviceBox })
       this.push('warning', 'DEVICE_BOX_OUTLINE', message, { partNumber: part.part_number, ...refs.deviceBox })
     }
-    if (refs.windowMacro?.graphicOnly) {
-      const message = '仅保留图形或中断点文字，未创建电气端点或导线。'
+    if (refs.windowMacro?.graphicCount) {
+      const message = `${refs.windowMacro.graphicCount} 个视图仅保留可解码的图形与文字，未创建电气端点或导线。请核对未解析的库符号和动态字段。`
       provenance.push({ code: 'EMA_GRAPHIC_ONLY', message, detail: refs.windowMacro })
       this.push('warning', 'EMA_GRAPHIC_ONLY', message, { partNumber: part.part_number })
-    } else if (refs.windowMacro) {
+    }
+    if (refs.windowMacro && refs.windowMacro.count > refs.windowMacro.graphicCount) {
       const message = this.standalone ? '独立窗口宏保留设备连接点，未生成物料功能行。' :
         '已生成独立窗口宏，未绑定材料以保留功能行。放置后请核对连接点代号和方向。'
       provenance.push({ code: 'EMA_WINDOW_MACRO', message, detail: refs.windowMacro })
@@ -1101,7 +1128,7 @@ export class AdsMapper {
         decodedPinCount: schematic.reduce((n, v) => n + (v.symbol?.pins?.length ?? 0), 0),
         multilinePrimCount: schematic.reduce((n, v) => n + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
         renderedPrimCount: refs.renderedPrimCount ?? 0,
-        graphicOnlyCount: refs.windowMacro?.graphicOnly ? refs.windowMacro.count : 0,
+        graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
         ...(refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length }),
         ...(refs.ema?.length && {
           emaDescriptionCount: refs.emaDescriptionCount,
@@ -1146,6 +1173,7 @@ export class AdsMapper {
         macroRowCount: hasMacro ? (plan?.rows.length ?? 0) : 0,
         symbolCount: refs.symbolCount ?? 0,
         layoutCount: refs.layoutRefKey ? 1 : 0,
+        layoutVariantCount: refs.layoutVariantCount ?? 0,
         pictureCount: refs.pictureRefKey ? 1 : 0,
         featureRowCount: featureRows.length,
         ...(part.eplan_source && {

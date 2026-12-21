@@ -1759,6 +1759,81 @@ var EdzMapper = (() => {
     };
   }
 
+  // packages/ads-mapper/dist/representation.js
+  var EPLAN_FUNC_TYPE = {
+    MULTI_LINE: 1,
+    SINGLE_LINE: 2,
+    PAIR_CROSS_REFERENCE: 3,
+    OVERVIEW: 4,
+    GRAPHIC: 5,
+    PANEL_LAYOUT: 6,
+    PI_DIAGRAM: 7,
+    MULTI_LINE_FLUID: 8,
+    TOPOLOGY: 9,
+    MOUNTING_3D: 10,
+    FUNCTIONAL: 11,
+    PRE_PLANNING: 12
+  };
+  var ADS_REP_CODE = {
+    MULTI_LINE: 1,
+    OVERVIEW: 2,
+    PAIR_CROSS_REFERENCE: 3,
+    SINGLE_LINE: 4,
+    TOPOLOGY: 5,
+    PI_DIAGRAM: 6,
+    FUNCTIONAL: 7,
+    PRE_PLANNING: 8,
+    GRAPHIC: 9,
+    D2_LAYOUT: 10,
+    PICTURE: 11
+  };
+  var SCHEMATIC_MACRO_REPS = ["Multi-line", "Single-line", "Overview"];
+  var EPLAN_TO_MACRO_REP = {
+    [EPLAN_FUNC_TYPE.MULTI_LINE]: "Multi-line",
+    [EPLAN_FUNC_TYPE.SINGLE_LINE]: "Single-line",
+    [EPLAN_FUNC_TYPE.OVERVIEW]: "Overview",
+    [EPLAN_FUNC_TYPE.PANEL_LAYOUT]: "D2_layout"
+  };
+  var MACRO_REP_TO_CODE = {
+    "Multi-line": ADS_REP_CODE.MULTI_LINE,
+    Overview: ADS_REP_CODE.OVERVIEW,
+    "Single-line": ADS_REP_CODE.SINGLE_LINE,
+    D2_layout: ADS_REP_CODE.D2_LAYOUT
+  };
+  var MACRO_REP_ZH = {
+    "Multi-line": "\u591A\u7EBF",
+    Overview: "\u603B\u89C8",
+    "Single-line": "\u5355\u7EBF",
+    D2_layout: "2D\u5E03\u5C40"
+  };
+  function macroRepFromEplanFuncType(ft) {
+    if (ft == null)
+      return null;
+    return EPLAN_TO_MACRO_REP[ft] ?? null;
+  }
+  function repCodeFromMacroRep(rep) {
+    return MACRO_REP_TO_CODE[rep];
+  }
+  function repCodeFromEplanFuncType(ft) {
+    const rep = macroRepFromEplanFuncType(ft);
+    return rep ? MACRO_REP_TO_CODE[rep] : null;
+  }
+  function macroRepZh(rep) {
+    return MACRO_REP_ZH[rep];
+  }
+  function isSchematicRep(rep) {
+    return SCHEMATIC_MACRO_REPS.includes(rep);
+  }
+  function macroVariantLetter(variantId) {
+    if (variantId == null || !Number.isInteger(variantId) || variantId < 0 || variantId > 25) {
+      return null;
+    }
+    return String.fromCharCode(65 + variantId);
+  }
+  function macroVariantKey(rep, variantLetterValue) {
+    return `${rep}|${variantLetterValue.toUpperCase()}`;
+  }
+
   // packages/ads-mapper/dist/feature-map-data.js
   var KIND_TARGETS = {
     "Coil": {
@@ -12151,7 +12226,7 @@ var EdzMapper = (() => {
     const active = new Set(topology.candidates.flat().flatMap((e) => "pin" in e ? [e.pin] : []));
     const usedMarkers = /* @__PURE__ */ new Set();
     const positions = /* @__PURE__ */ new Set();
-    const drawing = contactDrawing(symbol.prims);
+    const drawing2 = contactDrawing(symbol.prims);
     const placements = [], links = [];
     const foldedPins = [];
     let pin = 0;
@@ -12208,16 +12283,16 @@ var EdzMapper = (() => {
       if (anchor) {
         const { source, slots } = anchor;
         const expected = d > 0 ? [[0, 3, 1], [0, -1, 4]] : [[0, -4, 4], [0, 1, 1]];
-        if (!anchor.applied || anchor.name !== name || count !== 2 || source.plug || source.designations.length !== count || source.master !== "SPECIAL/22/" + r.orientation || source.designations.join(";") !== r.designation || JSON.stringify(slots) !== JSON.stringify(expected) || source.placement.x !== a.x || source.placement.y - slots[0][1] !== a.y || source.placement.y - slots[1][1] !== b.y || !drawing.take("line", a, b))
+        if (!anchor.applied || anchor.name !== name || count !== 2 || source.plug || source.designations.length !== count || source.master !== "SPECIAL/22/" + r.orientation || source.designations.join(";") !== r.designation || JSON.stringify(slots) !== JSON.stringify(expected) || source.placement.x !== a.x || source.placement.y - slots[0][1] !== a.y || source.placement.y - slots[1][1] !== b.y || !drawing2.take("line", a, b))
           return;
         library.delete(r.object);
         point = source.placement;
       } else {
         const at = (mm) => ({ x: a.x, y: a.y + mm * d });
-        if (!drawing.take("ring", at(4)) || !drawing.take("stem", at(3), a))
+        if (!drawing2.take("ring", at(4)) || !drawing2.take("stem", at(3), a))
           return;
         if (count === 2) {
-          if (labels[1] && labels[1] !== labels[0] || b.y !== at(6).y || !drawing.take("stem", at(5), b))
+          if (labels[1] && labels[1] !== labels[0] || b.y !== at(6).y || !drawing2.take("stem", at(5), b))
             return;
           point = at(4);
         }
@@ -12256,7 +12331,7 @@ var EdzMapper = (() => {
       stopped.add(hits[0].pin);
       isolatedBreaks.push({ pin: hits[0].pin, marker: m.object, graphId: "Ab" + isolatedBreaks.length });
     }
-    const prims = drawing.remaining();
+    const prims = drawing2.remaining();
     if (!prims.some((p) => "Poly" in p && p.Poly.closed))
       return;
     const geo = symbolToEaShapes({ ...symbol, prims }, { prefix: "Ag" });
@@ -12623,81 +12698,6 @@ var EdzMapper = (() => {
     return frames;
   }
 
-  // packages/ads-mapper/dist/representation.js
-  var EPLAN_FUNC_TYPE = {
-    MULTI_LINE: 1,
-    SINGLE_LINE: 2,
-    PAIR_CROSS_REFERENCE: 3,
-    OVERVIEW: 4,
-    GRAPHIC: 5,
-    PANEL_LAYOUT: 6,
-    PI_DIAGRAM: 7,
-    MULTI_LINE_FLUID: 8,
-    TOPOLOGY: 9,
-    MOUNTING_3D: 10,
-    FUNCTIONAL: 11,
-    PRE_PLANNING: 12
-  };
-  var ADS_REP_CODE = {
-    MULTI_LINE: 1,
-    OVERVIEW: 2,
-    PAIR_CROSS_REFERENCE: 3,
-    SINGLE_LINE: 4,
-    TOPOLOGY: 5,
-    PI_DIAGRAM: 6,
-    FUNCTIONAL: 7,
-    PRE_PLANNING: 8,
-    GRAPHIC: 9,
-    D2_LAYOUT: 10,
-    PICTURE: 11
-  };
-  var SCHEMATIC_MACRO_REPS = ["Multi-line", "Single-line", "Overview"];
-  var EPLAN_TO_MACRO_REP = {
-    [EPLAN_FUNC_TYPE.MULTI_LINE]: "Multi-line",
-    [EPLAN_FUNC_TYPE.SINGLE_LINE]: "Single-line",
-    [EPLAN_FUNC_TYPE.OVERVIEW]: "Overview",
-    [EPLAN_FUNC_TYPE.PANEL_LAYOUT]: "D2_layout"
-  };
-  var MACRO_REP_TO_CODE = {
-    "Multi-line": ADS_REP_CODE.MULTI_LINE,
-    Overview: ADS_REP_CODE.OVERVIEW,
-    "Single-line": ADS_REP_CODE.SINGLE_LINE,
-    D2_layout: ADS_REP_CODE.D2_LAYOUT
-  };
-  var MACRO_REP_ZH = {
-    "Multi-line": "\u591A\u7EBF",
-    Overview: "\u603B\u89C8",
-    "Single-line": "\u5355\u7EBF",
-    D2_layout: "2D\u5E03\u5C40"
-  };
-  function macroRepFromEplanFuncType(ft) {
-    if (ft == null)
-      return null;
-    return EPLAN_TO_MACRO_REP[ft] ?? null;
-  }
-  function repCodeFromMacroRep(rep) {
-    return MACRO_REP_TO_CODE[rep];
-  }
-  function repCodeFromEplanFuncType(ft) {
-    const rep = macroRepFromEplanFuncType(ft);
-    return rep ? MACRO_REP_TO_CODE[rep] : null;
-  }
-  function macroRepZh(rep) {
-    return MACRO_REP_ZH[rep];
-  }
-  function isSchematicRep(rep) {
-    return SCHEMATIC_MACRO_REPS.includes(rep);
-  }
-  function macroVariantLetter(variantId) {
-    if (variantId == null || !Number.isInteger(variantId) || variantId < 0 || variantId > 25) {
-      return null;
-    }
-    return String.fromCharCode(65 + variantId);
-  }
-  function macroVariantKey(rep, variantLetterValue) {
-    return `${rep}|${variantLetterValue.toUpperCase()}`;
-  }
-
   // packages/ads-mapper/dist/ema-plc-box.js
   function plcLookup(part, rows, groups) {
     const placeholders = /* @__PURE__ */ new Map();
@@ -12792,18 +12792,18 @@ var EdzMapper = (() => {
     const rep = repCodeFromMacroRep(representationType);
     if (rep !== 1 && rep !== 2 && rep !== 4)
       return;
-    const boxes = records.filter((r) => r.master === "1");
+    const boxes = records.filter((r) => r.master === "1" || v.function_type === 2 && r.master === "14" && r.plc_frame);
     if (!boxes.length || boxes.some((r) => !r.special || !r.object || r.orientation !== "0" || r.designation || r.definition.join("/") !== "301/1/1"))
       return;
     const terminals = v.library_anchors?.filter((a) => a.source.record === "O17") ?? [];
     const anchors = new Map(terminals.map((a) => [a.source.object, a]));
     if (anchors.size !== terminals.length)
       return;
-    const drawing = contactDrawing(symbol.prims);
+    const drawing2 = contactDrawing(symbol.prims);
     const contacts = [];
     let hiddenPin;
     for (const r of records) {
-      if (r.master === "1")
+      if (boxes.includes(r))
         continue;
       if (!r.special || !r.object || r.plug.includes("\xB6"))
         return;
@@ -12834,13 +12834,13 @@ var EdzMapper = (() => {
       if (placeholder) {
         if (v.function_type !== 1 || p.label !== plug + "..")
           return;
-      } else if (!dcp && (r.master !== "13" || !/^300\/(1\/[1-6]|2\/[4-6]|3\/[56]|4\/1|99\/0)$/.test(tuple)) || !designation && !(plug && tuple === "300/4/1") || /^\.+$|[;¶]/.test(designation) || /[;¶]/.test(description) || p.label !== (plug && designation ? plug + "." + designation : designation))
+      } else if (!dcp && (r.master !== "13" || !/^300\/(1\/[1-6]|[23]\/[2456]|4\/1|99\/0)$/.test(tuple)) || !designation && !(plug && tuple === "300/4/1") || /^\.+$|[;¶]/.test(designation) || /[;¶]/.test(description) || p.label !== (plug && designation ? plug + "." + designation : designation))
         return;
       const d = directions2[port.direction];
       if (!d || !d.orientations.some((o) => o === r.orientation))
         return;
       const at = (mm) => ({ x: p.pos.x + mm * d.dx, y: p.pos.y + mm * d.dy });
-      if (!drawing.take("ring", at(4)) || !drawing.take("stem", at(3), p.pos))
+      if (!drawing2.take("ring", at(4)) || !drawing2.take("stem", at(3), p.pos))
         return;
       contacts.push({
         symbolName: dcp ? "DCP" : "PLCCP",
@@ -12853,7 +12853,7 @@ var EdzMapper = (() => {
     }
     if (contacts.length !== symbol.pins.length || anchors.size || v.connection_markers?.length && hiddenPin == null || !contacts.some((c) => c && c.symbolName !== "DCP"))
       return;
-    const prims = drawing.remaining().filter((p) => !("Field" in p && p.Field.kind === "Tag"));
+    const prims = drawing2.remaining().filter((p) => !("Field" in p && p.Field.kind === "Tag"));
     if (prims.filter((p) => "Poly" in p && p.Poly.closed).length < boxes.length)
       return;
     const prefix = (rep === 1 ? "" : rep === 2 ? "o" : "s") + name;
@@ -12957,11 +12957,12 @@ var EdzMapper = (() => {
       const port = topology.ports[pin], p = symbol.pins[pin], a = anchors[pin];
       const symbolName = pin ? "PLC_CBOX_CON" : "PLC_CBOX_LEFT";
       const master = pin ? "351" : "352";
-      if (!r.object || r.special || r.master !== master || r.orientation !== (down ? pin ? "2" : "6" : "0") || r.definition[0] !== "300" || r.designation || r.plug !== plug || /[;¶]/.test(r.description) || a.name !== symbolName || !a.applied || a.source.record !== "O17" || a.source.master !== "IEC_symbol/" + master + "/" + r.orientation || a.source.object !== r.object || a.source.plug !== plug || a.source.designations.length !== 1 || a.source.designations[0] !== "" || a.source.descriptions.length !== 1 || a.source.descriptions[0] !== r.description || a.slots.length !== 1 || a.slots[0].join() !== (down ? "0,0,4" : "0,0,1") || port.object !== r.object || port.slot !== 1 || port.direction !== (down ? "Down" : "Up") || p.internal || !p.unnamed || p.label || p.source_object !== r.object || p.source_slot !== 1 || p.pos.x !== a.source.placement.x || p.pos.y !== a.source.placement.y || !Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y) || p.pos.y !== symbol.pins[0].pos.y || seen.has(p.pos.x))
+      const label2 = r.designation && plug ? plug + "." + r.designation : r.designation;
+      if (!r.object || r.special || r.master !== master || r.orientation !== (down ? pin ? "2" : "6" : "0") || r.definition[0] !== "300" || /[;¶\r\n]/.test(r.designation) || /^\.+$/.test(r.designation) || r.plug !== plug || /[;¶]/.test(r.description) || a.name !== symbolName || !a.applied || a.source.record !== "O17" || a.source.master !== "IEC_symbol/" + master + "/" + r.orientation || a.source.object !== r.object || a.source.plug !== plug || a.source.designations.length > 1 || (a.source.designations[0] ?? "") !== r.designation || a.source.descriptions.length > 1 || (a.source.descriptions[0] ?? "") !== r.description || a.slots.length !== 1 || a.slots[0].join() !== (down ? "0,0,4" : "0,0,1") || port.object !== r.object || port.slot !== 1 || port.direction !== (down ? "Down" : "Up") || p.internal || Boolean(p.unnamed) !== !label2 || p.label !== label2 || p.source_object !== r.object || p.source_slot !== 1 || p.pos.x !== a.source.placement.x || p.pos.y !== a.source.placement.y || !Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y) || p.pos.y !== symbol.pins[0].pos.y || seen.has(p.pos.x))
         return;
       seen.add(p.pos.x);
       const graphId = name + "p" + pin;
-      links.push({ graphId, pin, symbolName, variant, matchingRowCount: 0 });
+      links.push({ graphId, pin, symbolName, variant, matchingRowCount: 0, qualifiedLabel: label2 || void 0 });
       const symbolInfo = { symbolLibraryName: LIB_IEC, symbolName, variantName: variant, variant, representationType: 1 };
       graphs.push({
         type: "symbol",
@@ -12971,7 +12972,11 @@ var EdzMapper = (() => {
         symbolInfo,
         fields: { mainFunction: false },
         ...plug && { param: { plugLocation: plug, plugLocationAuto: plug } },
-        attributeRecord: { ...plug && { 3301: plug, 3316: plug }, ...r.description && { 3004: r.description } }
+        attributeRecord: {
+          ...plug && { 3301: plug, 3316: plug },
+          ...r.designation && { 3003: r.designation },
+          ...r.description && { 3004: r.description }
+        }
       });
     }
     const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [] });
@@ -13016,6 +13021,60 @@ var EdzMapper = (() => {
   }
 
   // packages/ads-mapper/dist/ema-graphics.js
+  function edzGraphicViews(part, native) {
+    const variants = [];
+    const sources = (part.variants ?? []).filter((v) => {
+      const rep = macroRepFromEplanFuncType(v.function_type);
+      return rep && isSchematicRep(rep);
+    });
+    const path = sources[0]?.macro_source?.path;
+    const views = [];
+    if (!path?.toLowerCase().endsWith(".ema") || sources.some((v) => v.macro_source?.path !== path)) {
+      return { variants, views };
+    }
+    const keys = /* @__PURE__ */ new Map();
+    for (const v of sources) {
+      const key3 = v.function_type + ":" + v.variant_id;
+      keys.set(key3, keys.has(key3) ? null : v);
+    }
+    for (const v of keys.values()) {
+      if (!v?.macro_source?.attr || !v.symbol?.key?.startsWith("user:ema:"))
+        continue;
+      const representationType = macroRepFromEplanFuncType(v.function_type);
+      const name = macroVariantLetter(v.variant_id);
+      if (!name || native.some((n2) => n2.representationType === representationType && n2.type === name))
+        continue;
+      const visible = v.symbol.prims.filter((p) => !("Text" in p && !p.Text.text?.trim()));
+      const prims = visible.filter((p) => !("Field" in p && p.Field.kind === "Tag"));
+      const omittedFields = visible.length - prims.length;
+      const geo = drawing(v, prims, "g" + v.function_type + name);
+      if (!geo)
+        continue;
+      const view = {
+        functionType: v.function_type,
+        variantId: v.variant_id,
+        omittedFields,
+        unresolved: v.unresolved?.length ?? 0
+      };
+      const extra = { edzGraphic: { ...view, originShift: geo.originShift } };
+      const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [], extra });
+      variants.push({ name, type: name, representationType, content });
+      views.push(view);
+    }
+    return { variants, views };
+  }
+  function drawing(v, prims, prefix) {
+    for (const item of v.connections?.interruptions ?? []) {
+      const { label: label2, pos } = item;
+      if (!label2 || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
+        return null;
+      prims.push({ Text: { text: label2, pos, size: 2.5, anchor: "Left" } });
+    }
+    const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix, allowFlatDrawing: true });
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((g) => g.type === "picture"))
+      return null;
+    return geo;
+  }
   function graphicWindows(part) {
     const variants = [];
     for (const v of part.variants ?? []) {
@@ -13025,15 +13084,8 @@ var EdzMapper = (() => {
       const name = macroVariantLetter(v.variant_id);
       if (!name || v.symbol.pins?.length || v.ema_functions?.length || v.unresolved?.length || v.devices?.length || v.connection_markers?.length || v.transfers?.length || Object.keys(v.connections ?? {}).some((k) => k !== "interruptions"))
         return null;
-      const prims = [...v.symbol.prims];
-      for (const item of v.connections?.interruptions ?? []) {
-        const { label: label2, pos } = item;
-        if (!label2 || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
-          return null;
-        prims.push({ Text: { text: label2, pos, size: 2.5, anchor: "Left" } });
-      }
-      const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix: name + "g", allowFlatDrawing: true });
-      if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((g) => g.type === "picture"))
+      const geo = drawing(v, [...v.symbol.prims], name + "g");
+      if (!geo)
         return null;
       const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [] });
       variants.push({ name, type: name, representationType, content });
@@ -13248,6 +13300,7 @@ var EdzMapper = (() => {
       windowPins: 0,
       source3DViews: 0,
       layouts: 0,
+      layoutVariants: 0,
       pictures: 0,
       plcBoxes: 0,
       plcNativeBoxes: 0,
@@ -13299,6 +13352,7 @@ var EdzMapper = (() => {
       counts.plcHiddenPins += f.plcHiddenPinCount ?? 0;
       counts.source3DViews += f.source3DViewCount ?? 0;
       counts.layouts += f.layoutCount;
+      counts.layoutVariants += f.layoutVariantCount ?? f.layoutCount;
       counts.pictures += f.pictureCount;
     }
     return counts;
@@ -13314,7 +13368,7 @@ var EdzMapper = (() => {
       ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
       `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C`,
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
-      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts}\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
+      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
       ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
       ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
     ];
@@ -27516,8 +27570,8 @@ var EdzMapper = (() => {
         }
       }
       if (this.opts.emitLayouts) {
-        const variant = this.buildLayoutVariant(part, baseName);
-        if (variant) {
+        const variants = this.buildLayoutVariants(part, baseName);
+        if (variants.length) {
           const name = `${baseName}_\u5E03\u5C40`;
           const seq = this.seq.alloc("layout", folder, name);
           const refKey = symbolKey(folder, name, seq);
@@ -27528,9 +27582,10 @@ var EdzMapper = (() => {
             representationType: "10",
             type: 1,
             folderPath: folder,
-            variants: [variant]
+            variants
           });
           out.layoutRefKey = refKey;
+          out.layoutVariantCount = variants.length;
         }
       }
       if (this.opts.emitSymbols) {
@@ -27580,8 +27635,14 @@ var EdzMapper = (() => {
       if (this.opts.emitMacros) {
         const native = dual ? [dual.variant] : plc2 ? Array.from(plc2.values(), (p) => p.variant) : device2?.variants;
         out.deviceBox = device2?.deviceBox;
-        const windows = native || this.standalone && graphicWindows(part);
-        if (windows) {
+        const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? []) : void 0;
+        const graphics = fallback?.variants ?? (this.standalone && !native ? graphicWindows(part) : null) ?? [];
+        const windows = [...native ?? [], ...graphics];
+        if (windows.length) {
+          if (fallback?.variants.length) {
+            const order = ["Multi-line", "Single-line", "Overview"];
+            windows.sort((a, b) => order.indexOf(a.representationType ?? "") - order.indexOf(b.representationType ?? "") || a.name.charCodeAt(0) - b.name.charCodeAt(0));
+          }
           const name = `${baseName}_\u7A97\u53E3\u5B8F`;
           const refKey = macroKey(folder, name, this.seq.alloc("macro", folder, name));
           macros.push({
@@ -27592,7 +27653,12 @@ var EdzMapper = (() => {
             folderPath: folder,
             variants: windows
           });
-          out.windowMacro = { refKey, count: windows.length, ...!native && { graphicOnly: true } };
+          out.windowMacro = {
+            refKey,
+            count: windows.length,
+            graphicCount: graphics.length,
+            ...fallback?.views.length && { graphics: fallback.views }
+          };
         } else if (plan.eligible) {
           const name = `${baseName}_\u5B8F`;
           const seq = this.seq.alloc("macro", folder, name);
@@ -27658,19 +27724,29 @@ var EdzMapper = (() => {
       }
       return null;
     }
-    /**
-     * 布局变体：优先 `model_2d`（已是 mm/y 向下）；
-     * 否则用 ft6 安装面符号按物理宽高 `fitSymbol` 拟合（front_view.rs 算法）。
-     */
-    buildLayoutVariant(part, baseName) {
+    buildLayoutVariants(part, baseName) {
+      const variants = [];
       if (part.model_2d?.prims?.length) {
-        const r2 = layoutVariantFromModel(part.model_2d, "A", `l_${baseName}_`);
-        if (r2)
-          return r2.variant;
+        const r = layoutVariantFromModel(part.model_2d, "A", `l_${baseName}_`);
+        if (r)
+          variants.push(r.variant);
       }
-      const ft6 = (part.variants ?? []).find((v) => v.function_type === 6 && v.symbol?.prims?.length);
-      if (!ft6)
-        return null;
+      const panels = (part.variants ?? []).filter((v) => v.function_type === 6 && v.symbol?.prims?.length).sort((a, b) => a.variant_id - b.variant_id);
+      for (const panel of panels) {
+        const name = macroVariantLetter(panel.variant_id);
+        if (!name || variants.some((v) => v.type === name)) {
+          if (!name || name !== "A" || !part.model_2d) {
+            this.push("warning", "LAYOUT_VARIANT_CONFLICT", `\u90E8\u4EF6 ${part.part_number} \u9762\u677F\u53D8\u4F53\u7F16\u53F7\u91CD\u590D\u6216\u8D8A\u754C\uFF0C\u8DF3\u8FC7 ${panel.variant_id}`);
+          }
+          continue;
+        }
+        const variant = this.fitPanel(part, panel, baseName, name);
+        if (variant)
+          variants.push(variant);
+      }
+      return variants;
+    }
+    fitPanel(part, ft6, baseName, name) {
       const srcPath = ft6.macro_source?.path;
       if (srcPath) {
         this.push("info", "MACRO_2D_PANEL", `\u90E8\u4EF6 ${part.part_number} \u5382\u5546\u5B8F ${srcPath} \u7684 2D \u9762\u677F\u53D8\u4F53\uFF08ft6\uFF09\u7528\u4E8E\u5E03\u5C40\u56FE\u5F62`, { partNumber: part.part_number, macroPath: srcPath });
@@ -27690,7 +27766,7 @@ var EdzMapper = (() => {
       const fit = fitSymbol(ft6.symbol, dims.width, dims.height);
       if (!fit)
         return null;
-      const r = layoutVariantFromModel({ width: fit.contentWidth, height: fit.contentHeight, prims: fit.prims }, "A", `l_${baseName}_`);
+      const r = layoutVariantFromModel({ width: fit.contentWidth, height: fit.contentHeight, prims: fit.prims }, name, name === "A" ? `l_${baseName}_` : `l_${baseName}_${name}_`);
       return r?.variant ?? null;
     }
     dims(part) {
@@ -27819,23 +27895,24 @@ var EdzMapper = (() => {
         this.push("warning", "EMA_PLC_HIDDEN", message, { partNumber: part.part_number });
         provenance.push({ code: "EMA_PLC_HIDDEN", message });
       }
-      const skipped = this.opts.emitMacros && refs.ema?.filter((v) => !v.plcKind && v.objects?.some((o) => o.special ? o.master === "1" && o.definition.join("/") === "301/1/1" : o.master === "352" && o.definition[0] === "300"));
+      const skipped = this.opts.emitMacros && refs.ema?.filter((v) => !v.plcKind && !refs.windowMacro?.graphics?.some((g) => g.functionType === v.functionType && g.variantId === v.variantId) && v.objects?.some((o) => o.special ? o.master === "1" && o.definition.join("/") === "301/1/1" : o.master === "352" && o.definition[0] === "300"));
       if (skipped && skipped.length) {
         const message = `${skipped.length} \u4E2A PLC \u89C6\u56FE\u7F3A\u5C11\u53EF\u9010\u70B9\u6838\u5BF9\u7684\u7AEF\u5B50\u6216\u5B8C\u6574\u51E0\u4F55\uFF0C\u672A\u751F\u6210\u5BF9\u5E94\u7A97\u53E3\u89C6\u56FE\u3002`;
         const views = skipped.map((v) => [v.functionType, v.variantId]);
         provenance.push({ code: "EMA_PLC_SKIPPED", message, detail: { views } });
         this.push("warning", "EMA_PLC_SKIPPED", message, { partNumber: part.part_number, views });
       }
-      if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count) {
+      if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - refs.windowMacro.graphicCount) {
         const message = "\u8BBE\u5907\u76D2\u8FB9\u6846\u4E0E\u539F\u59CB\u51E0\u4F55\u6216\u7AEF\u70B9\u672A\u80FD\u552F\u4E00\u5339\u914D\uFF0C\u76F8\u5173\u89C6\u56FE\u4FDD\u7559\u7ED8\u5236\u8F6E\u5ED3\u3002";
         provenance.push({ code: "DEVICE_BOX_OUTLINE", message, detail: refs.deviceBox });
         this.push("warning", "DEVICE_BOX_OUTLINE", message, { partNumber: part.part_number, ...refs.deviceBox });
       }
-      if (refs.windowMacro?.graphicOnly) {
-        const message = "\u4EC5\u4FDD\u7559\u56FE\u5F62\u6216\u4E2D\u65AD\u70B9\u6587\u5B57\uFF0C\u672A\u521B\u5EFA\u7535\u6C14\u7AEF\u70B9\u6216\u5BFC\u7EBF\u3002";
+      if (refs.windowMacro?.graphicCount) {
+        const message = `${refs.windowMacro.graphicCount} \u4E2A\u89C6\u56FE\u4EC5\u4FDD\u7559\u53EF\u89E3\u7801\u7684\u56FE\u5F62\u4E0E\u6587\u5B57\uFF0C\u672A\u521B\u5EFA\u7535\u6C14\u7AEF\u70B9\u6216\u5BFC\u7EBF\u3002\u8BF7\u6838\u5BF9\u672A\u89E3\u6790\u7684\u5E93\u7B26\u53F7\u548C\u52A8\u6001\u5B57\u6BB5\u3002`;
         provenance.push({ code: "EMA_GRAPHIC_ONLY", message, detail: refs.windowMacro });
         this.push("warning", "EMA_GRAPHIC_ONLY", message, { partNumber: part.part_number });
-      } else if (refs.windowMacro) {
+      }
+      if (refs.windowMacro && refs.windowMacro.count > refs.windowMacro.graphicCount) {
         const message = this.standalone ? "\u72EC\u7ACB\u7A97\u53E3\u5B8F\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u672A\u751F\u6210\u7269\u6599\u529F\u80FD\u884C\u3002" : "\u5DF2\u751F\u6210\u72EC\u7ACB\u7A97\u53E3\u5B8F\uFF0C\u672A\u7ED1\u5B9A\u6750\u6599\u4EE5\u4FDD\u7559\u529F\u80FD\u884C\u3002\u653E\u7F6E\u540E\u8BF7\u6838\u5BF9\u8FDE\u63A5\u70B9\u4EE3\u53F7\u548C\u65B9\u5411\u3002";
         provenance.push({ code: "EMA_WINDOW_MACRO", message, detail: refs.windowMacro });
         this.push("info", "EMA_WINDOW_MACRO", message, { partNumber: part.part_number, ...refs.windowMacro });
@@ -28069,7 +28146,7 @@ var EdzMapper = (() => {
           decodedPinCount: schematic.reduce((n2, v) => n2 + (v.symbol?.pins?.length ?? 0), 0),
           multilinePrimCount: schematic.reduce((n2, v) => n2 + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
           renderedPrimCount: refs.renderedPrimCount ?? 0,
-          graphicOnlyCount: refs.windowMacro?.graphicOnly ? refs.windowMacro.count : 0,
+          graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
           ...refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length },
           ...refs.ema?.length && {
             emaDescriptionCount: refs.emaDescriptionCount,
@@ -28111,6 +28188,7 @@ var EdzMapper = (() => {
           macroRowCount: hasMacro ? plan?.rows.length ?? 0 : 0,
           symbolCount: refs.symbolCount ?? 0,
           layoutCount: refs.layoutRefKey ? 1 : 0,
+          layoutVariantCount: refs.layoutVariantCount ?? 0,
           pictureCount: refs.pictureRefKey ? 1 : 0,
           featureRowCount: featureRows.length,
           ...part.eplan_source && {

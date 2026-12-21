@@ -284,6 +284,7 @@ export interface PartFacts {
   transferCount?: number
   symbolCount: number
   layoutCount: number
+  layoutVariantCount?: number
   pictureCount: number
   featureRowCount: number
   /** 宏内使用的系统符号名（去重） */
@@ -365,7 +366,7 @@ function summarizeCoverage(parts: PartReport[]) {
     noteFields: 0, seriesFromNotes: 0, specificationValues: 0,
     mappedTemplates: 0, approximateTemplates: 0, schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
     multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
-    source3DViews: 0, layouts: 0, pictures: 0,
+    source3DViews: 0, layouts: 0, layoutVariants: 0, pictures: 0,
     plcBoxes: 0,
     plcNativeBoxes: 0,
     plcAddresses: 0, plcNativeAddresses: 0, plcAdaptedBases: 0,
@@ -409,6 +410,7 @@ function summarizeCoverage(parts: PartReport[]) {
     counts.plcHiddenPins += f.plcHiddenPinCount ?? 0
     counts.source3DViews += f.source3DViewCount ?? 0
     counts.layouts += f.layoutCount
+    counts.layoutVariants += f.layoutVariantCount ?? f.layoutCount
     counts.pictures += f.pictureCount
   }
   return counts
@@ -424,7 +426,7 @@ export function coverageLines(summary: ConvertReport['summary']): string[] {
     ...(c.deviceBoxTemplates ? [`主视图原生设备盒 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}｜含原生设备盒的视图 ${c.nativeDeviceBoxViews} 个（不新增端子）`] : []),
     `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行`,
     `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中纯图形 ${c.graphicOnlyViews} 个`,
-    `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts}｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
+    `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts} 个资源 / ${c.layoutVariants} 个变体｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
     ...(c.plcViews ? [`PLC 原生盒子 ${c.plcNativeBoxes}/${c.plcBoxes}｜转为 DCP 的端点 ${c.plcAdaptedBases}｜带通道号的端点 ${c.plcChannels}｜原生属性 / 已写入地址 ${c.plcNativeAddresses}/${c.plcAddresses}｜地址冲突 ${c.plcAddressConflicts}`] : []),
     ...(c.plcViews ? [`PLC 窗口视图 ${c.plcViews}｜可见端点 ${c.plcPins}｜唯一匹配功能行 ${c.plcPinsWithUniqueRow}｜网络端点近似 ${c.plcNetworkPins}｜隐藏端点 ${c.plcHiddenPins}`] : []),
   ]

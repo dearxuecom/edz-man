@@ -178,6 +178,8 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 
 19 个 EPLAN 导出包共 94 个材料。另有 49 个模拟器生成包和一个 DEMO 测试包单列。下方 v8 历史口径含 DEMO，不能直接与此处的导出包作比例比较。
 
+[第五阶段](ads-90/phase5.md) 对相同来源重新解包核验。395 个原理图变体中，319 个独立窗口视图含符号，1 个原有绑定宏含符号，75 个仅保留图形。84 个布局资源含 86 个面板变体。核验脚本在 `details[].matched_views` 中区分 `window`、`bound`、`drawing`、`layout`，无符号且无标记的宏单列为 `unclassified`。视图有内容不代表电气语义或视觉效果一致。[ADS 演进建议](ads-90/ads-evolution.md) 单列格式与导入侧的改进，不改变当前 1.0 结构契约。
+
 ### 功能模板留存检查
 
 对同一文件运行 `edz extract input.edz -o .scratch/input.json` 和 `edz convert input.edz -o .scratch/output.ads`。
@@ -334,6 +336,10 @@ node scripts/e2e/ads-routes-verify.mjs --wire-models pins.json output.ads
 ### EMA 图形与 SVG 核验
 
 OpenECraft 已将 `user:ema:` 的 Y 轴转换为向下。面板等比拟合时保留该方向，普通库符号仍需翻转 Y 轴。符号预览直接使用已经居中的图元。EA 精简图元与 SVG 预览使用 mm。布局的产品格式图元保存为 px，生成预览时将虚线长度和旋转中心一起换回 mm。
+
+启用 EDZ 的「产出 2D 宏」后，已有电气视图优先。未采用绑定宏时，同一 EMA 中未映射的 ft1、ft2、ft4 视图可按表示类型与原始字母写入独立窗口宏。纯图形不推测端点，`content.extra.edzGraphic` 记录原始类型、编号、平移量、未解引用数和省略的动态字段数。空文字不计为图元损失。ft6 按变体逐个拟合，一个材料共用一个布局引用。`summary.coverage.layouts` 统计资源，`layoutVariants` 统计变体。
+
+已解码的 EDZ 图纸可独立读取 EMA 来源 XML。WASM 常规模式的读取上限为 4 MiB，较高的原生上限沿用。内嵌附件、仅元数据模式及累计预算不变。单线图的 SPECIAL/14/0 只有在 S142x5、O17、插入点及范围一致时恢复边框。插头条未提供 A185 时保留匿名点，有编号时核对原始记录、槽位及已解码代号。
 
 `text-geometry.ts` 将逆时针角度换算为 SVG 顺时针角度。首行保持原锚点，后续行沿旋转后的行进方向排列。行距按字号的 1.25 倍估算，空行保留间距。窗口宏检查按成功渲染的源图元计数，拆出的额外文字行不会掩盖未支持的图元。
 

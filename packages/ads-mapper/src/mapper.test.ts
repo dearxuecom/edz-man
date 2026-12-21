@@ -1004,6 +1004,77 @@ describe('EPLAN 源模板与窗口宏', () => {
     return p
   }
 
+  it('EDZ retains A and B panel geometry under a single layout reference without renumbering', () => {
+    const p = drive()
+    const panel = (variant_id: number) => ({
+      function_type: 6, variant_id, symbol: symbol10x20(), description: '',
+      macro_source: { path: 'panel.ema', attr: 'P_ARTICLE_GROUPSYMBOLMACRO' },
+    })
+    const b = panel(1)
+    b.symbol.prims.push({ Text: { pos: { x: 0, y: 10 }, text: 'Rear', size: 2, anchor: 'Left' } })
+    p.variants = [b, panel(0), panel(26), panel(1)]
+    const { ads, facts } = convert(p)
+    expect(facts).toMatchObject({ layoutCount: 1, layoutVariantCount: 2 })
+    expect(ads.resources.layouts).toHaveLength(1)
+    const layout = ads.resources.layouts[0]
+    expect(layout.refKey).toBe(ads.materials[0].layoutRefKey)
+    expect(layout.variants.map(v => [v.type, v.representationType])).toEqual([['A','10'], ['B','10']])
+    expect(layout.variants[0].content).not.toContain('Rear')
+    expect(layout.variants[1].content).toContain('Rear')
+    expect(layout.variants[1].shapes).toContain('Rear')
+    p.variants = [b]
+    expect(convert(p, false).ads.resources.layouts[0].variants[0].type).toBe('B')
+  })
+
+  it('EDZ fills gaps by representation and letter without replacing a native window or material rows', () => {
+    const p = drive()
+    const main = p.variants![0]
+    main.macro_source!.attr = 'P_ARTICLE_GROUPSYMBOLMACRO'
+    const native = convert(p)
+    const other = (function_type: number, variant_id: number) => ({
+      function_type, variant_id, symbol: symbol10x20(), description: '',
+      macro_source: main.macro_source, unresolved: [{ master: 'unknown' }],
+    })
+    const single = other(2, 0)
+    single.symbol.prims.push({ Text: { pos: { x: 2, y: 0 }, text: '', size: 2, anchor: 'Left' } })
+    single.symbol.prims.push({ Field: { kind: 'Tag', pos: { x: 1, y: 0 }, size: 2, anchor: 'Left' } })
+    single.symbol.prims.push({ Text: { pos: { x: 1, y: 3 }, text: 'L < N', size: 2, anchor: 'Left' } })
+    p.variants!.push(other(4, 4), other(10, 0), single)
+    const { ads, facts, rows, ext } = convert(p)
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(rows).toEqual(native.rows)
+    expect(facts).toMatchObject({ windowMacroVariantCount: 3, graphicOnlyCount: 2, windowPinCount: 3 })
+    const macro = ads.resources.macros[0]
+    expect(ext.windowMacroRefKey).toBe(macro.refKey)
+    expect(macro.variants.map(v => [v.representationType, v.type])).toEqual([
+      ['Multi-line','A'], ['Single-line','A'], ['Overview','E'],
+    ])
+    expect(macro.variants[0]).toEqual(native.ads.resources.macros[0].variants[0])
+    const content = JSON.parse(macro.variants[1].content!)
+    expect(content.extra.edzGraphic).toMatchObject({ functionType: 2, variantId: 0, omittedFields: 1, unresolved: 1 })
+    expect(content.graphs.map((g: {type: string}) => g.type)).toEqual(['line', 'line', 'text'])
+    expect(content.graphs[2].svg).toContain('L &lt; N')
+    expect(content.wires).toEqual([])
+    const plain = new AdsMapper({ emitMacros: true, emitExtensionRemark: false }).mapToAds(pkg({ parts: [p] }))
+    expect(plain.resources.macros).toEqual(ads.resources.macros)
+    expect(convert(p, false).ads.resources.macros).toHaveLength(0)
+  })
+
+  it('EDZ drawings need real source artwork and an unambiguous key', () => {
+    const p = drive()
+    const v = p.variants![0]
+    v.macro_source!.attr = 'P_ARTICLE_GROUPSYMBOLMACRO'
+    v.symbol.prims = []
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+    v.symbol = symbol10x20()
+    expect(convert(p).facts.graphicOnlyCount).toBe(1)
+    p.variants!.push(structuredClone(v))
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+    p.variants![1].variant_id = 2
+    p.variants![1].macro_source!.path = 'unrelated.ema'
+    expect(convert(p).ads.resources.macros).toHaveLength(0)
+  })
+
   function standalone(p: Part) {
     p.features = []
     p.eplan_source = undefined
@@ -1119,6 +1190,19 @@ describe('EPLAN 源模板与窗口宏', () => {
         s.symbolName === g.symbolInfo.symbolName && s.variants.includes(g.symbolInfo.variantName))).toBe(true)
     }
     expect(mapper.getReport()!.summary.coverage).toMatchObject({ decodedPins: 4, windowPins: 2, windowViews: 1 })
+    // Missing A185 and an explicit empty A185 are both anonymous slots.
+    v.library_anchors[0].source.designations = []
+    expect(mapper.mapToAds(input).resources.macros[0].variants).toHaveLength(1)
+    // A supplied designation needs all three records to agree.
+    v.library_anchors[0].source.designations = ['7']
+    v.ema_functions[0].designation = '7'
+    expect(mapper.mapToAds(input).resources.macros).toHaveLength(0)
+    Object.assign(v.symbol.pins[0], { label: '7', unnamed: false })
+    const numbered = mapper.mapToAds(input).resources.macros[0].variants[0]
+    expect(JSON.parse(numbered.content!).graphs[0].attributeRecord[3003]).toBe('7')
+    v.library_anchors[0].source.designations = []
+    v.ema_functions[0].designation = ''
+    Object.assign(v.symbol.pins[0], { label: '', unnamed: true })
     for (let i = 0; i < ids.length; i++) {
       const r = b.ema_functions![i]
       r.orientation = i ? '2' : '6'

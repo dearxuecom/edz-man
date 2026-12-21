@@ -25,8 +25,20 @@ for (const file of files) {
     if (!views.length) continue
     assert.equal(m.macroRefKey, undefined)
     const macro = doc.resources.macros.find(r => r.refKey === ext.windowMacroRefKey)
-    assert.equal(macro.variants.length, views.length)
     const seen = new Set()
+    for (const variant of macro.variants) {
+      const { graphs, wires, linkInfos, extra } = JSON.parse(variant.content)
+      const drawing = extra?.edzGraphic
+      if (!drawing) continue
+      assert.equal(variant.representationType, representations[drawing.functionType][0])
+      assert.equal(variant.type, String.fromCharCode(65 + drawing.variantId))
+      assert(graphs.length && graphs.every(g => g.svg && g.type !== 'symbol'))
+      assert.deepEqual(wires, [])
+      assert.deepEqual(linkInfos, [])
+      seen.add(variant)
+    }
+    assert.equal(macro.variants.length, views.length + seen.size)
+    assert.equal(new Set(macro.variants.map(v => v.representationType + ':' + v.type)).size, macro.variants.length)
     for (const v of views) {
       const [rep, code] = representations[v.functionType]
       const name = String.fromCharCode(65 + v.variantId)
@@ -171,6 +183,7 @@ for (const file of files) {
       assert.equal(symbols.size, 0)
       total.views++
     }
+    assert.equal(seen.size, macro.variants.length)
   }
   assert(total.views && total.visible, 'no exported PLC endpoints in ' + basename(file))
   console.log(JSON.stringify({ file: basename(file), ...total }))

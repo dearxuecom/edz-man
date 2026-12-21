@@ -32,14 +32,32 @@ fn xy(s: &str) -> Option<P> {
 // Preserve the local, Y-down bounds. The mapper also requires a matching
 // decoded rectangle and verified placements before using a native box.
 pub(super) fn box_frame(variant: &Element, el: &Element) -> Option<Value> {
-    let border = el.child("S89x5")?;
-    if border.attribute("R7")? != el.attribute("A1")? || el.all("S89x5").count() != 1 {
+    // SPECIAL/14 can supply an explicit single-line border. Object extents
+    // without that drawing record are insufficient evidence of a visible box.
+    let alternate = el.attribute("A1262") == Some("14");
+    let tag = if alternate { "S142x5" } else { "S89x5" };
+    let border = el.child(tag)?;
+    if border.attribute("R7")? != el.attribute("A1")? || el.all(tag).count() != 1 {
         return None;
     }
     let at =
         xy(el.child("S40x1201")?.attribute("A762")?)? - xy(variant.attribute("ReferencePoint")?)?;
     let a = xy(border.attribute("A1651")?)?;
     let b = xy(border.attribute("A1652")?)?;
+    if alternate {
+        let mut positions = BTreeMap::new();
+        placements(variant, &mut positions)?;
+        if variant.attribute("MacroFuncType") != Some("2")
+            || !positions.contains_key(el.attribute("A1")?)
+            || el.child("S89x5").is_some()
+            || a != xy(el.attribute("A190")?)?
+            || b != xy(el.attribute("A191")?)?
+            || a.x >= b.x
+            || a.y >= b.y
+        {
+            return None;
+        }
+    }
     let mark = el
         .child("P144")
         .and_then(|p| p.attribute("P20013"))
@@ -120,7 +138,11 @@ fn ports<'a>(el: &Element, v: &'a Value) -> Option<Vec<Port<'a>>> {
         let special = f["special"] == true;
         let master = f["master"].as_str()?;
         let designation = f["designation"].as_str()?;
-        if special && matches!(master, "0" | "1" | "12") && designation.is_empty() {
+        if special
+            && designation.is_empty()
+            && (matches!(master, "0" | "1" | "12")
+                || (master == "14" && f["plc_frame"].is_object()))
+        {
             continue;
         }
         let q = *positions.get(object)? - origin;

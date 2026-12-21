@@ -133,7 +133,8 @@ export function plcBox(v: EplanVariant, lookup: ReturnType<typeof plcLookup>, ke
   if (!name || !representationType || !records?.length || !topology) return
   const rep = repCodeFromMacroRep(representationType)
   if (rep !== 1 && rep !== 2 && rep !== 4) return
-  const boxes = records.filter(r => r.master === '1')
+  const boxes = records.filter(r => r.master === '1' ||
+    (v.function_type === 2 && r.master === '14' && r.plc_frame))
   if (!boxes.length || boxes.some(r => !r.special || !r.object || r.orientation !== '0' ||
       r.designation || r.definition.join('/') !== '301/1/1')) return
 
@@ -144,7 +145,7 @@ export function plcBox(v: EplanVariant, lookup: ReturnType<typeof plcLookup>, ke
   const contacts: (Contact | undefined)[] = []
   let hiddenPin: number | undefined
   for (const r of records) {
-    if (r.master === '1') continue
+    if (boxes.includes(r)) continue
     if (!r.special || !r.object || r.plug.includes('¶')) return
     const a = anchors.get(r.object)
     if (r.master === '38' && a && lookup.placeholder(r)) {
@@ -170,7 +171,7 @@ export function plcBox(v: EplanVariant, lookup: ReturnType<typeof plcLookup>, ke
     if (placeholder) {
       if (v.function_type !== 1 || p.label !== plug + '..') return
     } else if ((!dcp && (r.master !== '13' ||
-        !/^300\/(1\/[1-6]|2\/[4-6]|3\/[56]|4\/1|99\/0)$/.test(tuple))) ||
+        !/^300\/(1\/[1-6]|[23]\/[2456]|4\/1|99\/0)$/.test(tuple))) ||
         (!designation && !(plug && tuple === '300/4/1')) || /^\.+$|[;¶]/.test(designation) ||
         /[;¶]/.test(description) || p.label !== (plug && designation ? plug + '.' + designation : designation)) return
     const d = directions[port.direction]

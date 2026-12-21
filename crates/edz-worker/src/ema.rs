@@ -64,6 +64,14 @@ fn functions(variant: &Element) -> Vec<Value> {
             } else if record["special"] == true {
                 let field = match (attr("A1381"), attr("A1262")) {
                     ("301", "1") => Some("plc_frame"),
+                    ("301", "14")
+                        if attr("A1382") == "1"
+                            && attr("A1383") == "1"
+                            && attr("A1263") == "0"
+                            && attr("A185").is_empty() =>
+                    {
+                        Some("plc_frame")
+                    }
                     ("1303", "0")
                         if attr("A1382") == "1"
                             && attr("A1383") == "1"
@@ -89,6 +97,43 @@ fn functions(variant: &Element) -> Vec<Value> {
             record
         })
         .collect()
+}
+
+// OpenECraft leaves SPECIAL/14 unresolved. Restore only a directly measured
+// border that agrees with the decoded insertion point. Never infer contacts.
+fn recover_single_line_border(v: &mut Value) -> Option<()> {
+    let [reference] = v["unresolved"].as_array()?.as_slice() else {
+        return None;
+    };
+    if reference["record"] != "O17" || reference["master"] != "SPECIAL/14/0" {
+        return None;
+    }
+    let record = v["ema_functions"].as_array()?.iter().find(|r| {
+        r["object"] == reference["object"] && r["master"] == "14" && r["special"] == true
+    })?;
+    let f = &record["plc_frame"];
+    let x = f["x"].as_f64()?;
+    let y = f["y"].as_f64()?;
+    let right = x + f["width"].as_f64()?;
+    let bottom = y + f["height"].as_f64()?;
+    if reference["placement"]["x"].as_f64()? != x || reference["placement"]["y"].as_f64()? != y {
+        return None;
+    }
+    let prims = v["symbol"]["prims"].as_array_mut()?;
+    if !prims
+        .iter()
+        .all(|p| p.get("Text").is_some() || p.get("Field").is_some())
+    {
+        return None;
+    }
+    prims.push(json!({"Poly":{"closed":true,"fill":false,"pts":[
+        {"x":x,"y":y},{"x":right,"y":y},{"x":right,"y":bottom},{"x":x,"y":bottom}
+    ]}}));
+    v.as_object_mut()?.remove("unresolved");
+    if let Some(warnings) = v["warnings"].as_array_mut() {
+        warnings.retain(|w| w != "library SPECIAL/14/0");
+    }
+    Some(())
 }
 
 fn attach_xml(
@@ -141,6 +186,9 @@ fn attach_xml(
     for v in variants {
         if let Some(el) = source(v) {
             if v["function_type"] != 6 {
+                if v["function_type"] == 2 {
+                    recover_single_line_border(v);
+                }
                 super::ema_topology::attach(el, v, remaining)?;
             }
             // Source coordinates are strings in the original EPLAN frame.
@@ -175,7 +223,7 @@ fn attach_xml(
 pub fn attach(
     files: &[&EdzFile],
     variants: &mut [Value],
-    max: usize,
+    inline_limit: usize,
     remaining: &mut usize,
 ) -> Result<(), String> {
     let mut by_name = BTreeMap::<String, Vec<&mut Value>>::new();
@@ -197,7 +245,19 @@ pub fn attach(
     for (name, mut group) in by_name {
         let mut matches = files.iter().filter(|f| f.name.eq_ignore_ascii_case(&name));
         let Some(file) = matches.next() else { continue };
-        if matches.next().is_some() || (max != 0 && file.data.len() > max) {
+        // A decoded EDZ drawing may be larger than an inline attachment.
+        // Inspect its XML in place without copying it into the asset store.
+        // Keep the metadata budget, metadata-only mode and 3D limits intact.
+        let drawing = group.iter().any(|v| {
+            matches!(v["function_type"].as_u64(), Some(1 | 2 | 4 | 6))
+                && v["macro_source"]["attr"].is_string()
+        });
+        let limit = if drawing && inline_limit > 1 {
+            inline_limit.max(4 * 1024 * 1024)
+        } else {
+            inline_limit
+        };
+        if matches.next().is_some() || (limit != 0 && file.data.len() > limit) {
             continue;
         }
         attach_xml(&file.data, &mut group, remaining)?;
@@ -208,6 +268,60 @@ pub fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_line_border_needs_matching_record_extents_and_placement() {
+        let xml = r#"<Root><MacroVariant MacroFuncType="2" VariantId="0" ReferencePoint="24/260/0">
+          <ESymLib ID="0" Name="SPECIAL"/><O4><O26>
+            <O17 A1="17/1" A1261="0" A1262="14" A1263="0" A1381="301" A1382="1" A1383="1" A190="0/-40" A191="80/0">
+              <S40x1201 A762="24/260"/><S142x5 R7="17/1" A1651="0/-40" A1652="80/0"/>
+            </O17></O26></O4></MacroVariant></Root>"#;
+        let decode = |s: &str, x: i32| {
+            let mut v = json!({"function_type":2,"variant_id":0,"unresolved":[
+                {"master":"SPECIAL/14/0","record":"O17","object":"17/1","placement":{"x":x,"y":0}}
+            ], "symbol":{"pins":[],"prims":[]}});
+            attach_xml(s.as_bytes(), &mut [&mut v], &mut 8192).unwrap();
+            v
+        };
+        let v = decode(xml, 0);
+        assert_eq!(
+            v["symbol"]["prims"][0]["Poly"]["pts"][2],
+            json!({"x":80.0,"y":40.0})
+        );
+        assert!(v.get("unresolved").is_none());
+        for v in [
+            decode(xml, 4),
+            decode(&xml.replace("R7=\"17/1\"", "R7=\"17/2\""), 0),
+            decode(&xml.replace("A191=\"80/0\"", "A191=\"81/0\""), 0),
+        ] {
+            assert!(v["unresolved"].is_array());
+            assert_eq!(v["symbol"]["prims"], json!([]));
+        }
+    }
+
+    #[test]
+    fn edz_drawing_metadata_does_not_require_an_inline_asset() {
+        use openecraft_parts::portal::AttachmentKind;
+        let mut file = EdzFile {
+            part: "M.1".into(),
+            name: "panel.ema".into(),
+            kind: AttachmentKind::Macro,
+            data: br#"<Root><MacroVariant MacroFuncType="6" VariantId="1" ReferencePoint="1/2"/></Root>"#.to_vec(),
+        };
+        let view = json!({"function_type":6,"variant_id":1,
+            "macro_source":{"path":"panel.ema","attr":"P_ARTICLE_GROUPSYMBOLMACRO"}});
+        let mut values = [view.clone()];
+        attach(&[&file], &mut values, 64, &mut 1024).unwrap();
+        assert_eq!(values[0]["ema_view"]["reference_point"], "1/2");
+        assert!(attach(&[&file], &mut [view.clone()], 64, &mut 0).is_err());
+        let mut ambiguous = [view.clone()];
+        attach(&[&file, &file], &mut ambiguous, 64, &mut 1024).unwrap();
+        assert_eq!(ambiguous[0], view);
+        file.data.resize(4 * 1024 * 1024 + 1, b' ');
+        let mut oversized = [view.clone()];
+        attach(&[&file], &mut oversized, 64, &mut 1024).unwrap();
+        assert_eq!(oversized[0], view);
+    }
 
     #[test]
     fn plc_frame_address_and_zero_channel_are_independent() {

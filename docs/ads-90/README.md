@@ -2,7 +2,7 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
-**[Phase 4 manufacturer comparison](phase4.md)** · [Per-file data](phase4-files.csv). The main set covers 19 EPLAN packages from ABB, Pilz and Siemens. All 94 materials matched, but only 178/395 schematic variants had matching macro content. The report keeps 50 generated or demo controls separate.
+**[Phase 5 · 2D macro results](phase5.md)** · [Per-file data](phase5-files.csv) · [ADS design proposals](ads-evolution.md). Across 19 manufacturer exports, 395/395 schematic variants and 86/86 panel variants have matching content. Of the schematics, 320 include symbols and 75 preserve graphics alone. The [Phase 4 baseline](phase4.md) and [source hashes](phase4-files.csv) keep 50 generated or demo controls separate.
 
 **One job.** Convert an EPLAN Data Portal `.edz` parts library into a valid, importable `.ads` file locally, without an EPLAN installation. Preserve the supplied part data, images and supported 2D macros. Tell the user exactly what changed or could not be converted.
 
@@ -63,6 +63,8 @@ To repeat the [ACS510 check](../../scripts/e2e/acs510-verify.mjs), build the WAS
 In the [earlier ten-file audit](../development.md), 1,145 of 1,202 templates produced rows. Removing 76 flagged approximations leaves 1,069/1,202 (88.9%). The mean of the ten individual file rates was 47.6%. Neither number proves that each resulting function was correct. See the worksheet's **Evidence** tab for the counts.
 
 ## What ADS could improve
+
+The [ADS evolution document](ads-evolution.md) tracks schema and importer proposals, compatibility with ADS 1.0 and acceptance tests separately from converter changes.
 
 Use the [existing ADS fields](../spec/ea-part-structure.types.ts) first. For each shortfall, inspect the source, the generated file and, where available, the imported material. Fix an extraction or mapping error in this repository. Request an ADS change only when the file format or importer prevents an accurate conversion.
 

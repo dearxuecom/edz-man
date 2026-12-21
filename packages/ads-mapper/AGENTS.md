@@ -32,7 +32,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 | `ema-plc-attribute.ts` | 由目标属性表或 PLCCP 变体解析唯一的可写 PLC 地址码，拒绝属性冲突 |
 | `ema-plc-frame.ts` | 按 S89x5 和实测边界定位 PLCC A，缺少本盒 DCP 时可复用未接线的公共端或单线网络插口，保留来源 |
 | `ema-plc-box.ts` | 按实测方向、槽位及模板恢复 PLC 端点与网络排针，保留盒子轮廓与隐藏端点证据 |
-| `ema-graphics.ts` | 独立 EMA 文字、平面图形及中断标注，不生成电气端点 |
+| `ema-graphics.ts` | EDZ 按表示类型与字母保留未映射的原图，`extra.edzGraphic` 记录损失，独立 EMA 沿用严格图形检查。纯图形不生成端点 |
 | `ema-window.ts` | 生成独立窗口宏，核对设备盒边框和端点后写入 SPECIAL/DC 与 boxGraph，按端点和方向关联主视图与图元，材料行不唯一时不分配行号 |
 | `ema-dual.ts` / `ema-components.ts` | 核对双端连接点、断点、网络端口和 IEC 库元件，生成独立窗口宏并保留源槽位 |
 | `ema-wires.ts` / `ema-wire-models.ts` | 核对本地 ADS 引脚模型、转角与 T 形通路。按段生成导线，共用段只写一次，默认关闭 |

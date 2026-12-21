@@ -13,9 +13,11 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
-## Phase 4 findings
+## Phase 5 findings
 
-The [19-package comparison](phase4.md) identifies the next work in order. Recover the 217 unmatched schematic variants and two panel variants. Address 132 approximate and 153 unmatched functions, then recheck 125 terminal slots. Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
+The [Phase 5 comparison](phase5.md) accounts for all 217 schematic and two panel variants missing in [Phase 4](phase4.md). Review the 75 drawings without symbols, especially the 31 overviews with a measured frame and no decoded terminals. Test the [separate ADS proposals](ads-evolution.md) for view links and geometric anchors. Check scale, captions and orientation on import.
+
+Next, review 132 approximate and 141 unmatched functions, then recheck 125 terminal slots. Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
 
 ## Run a local conversion
 
