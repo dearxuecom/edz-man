@@ -34,6 +34,16 @@ fn functions(variant: &Element) -> Vec<Value> {
                 "designation": attr("A185"),
                 "description": attr("A186"),
             });
+            // The component named inside the drawing may differ from the
+            // catalog number. Preserve both without renaming the part.
+            if let Some(number) = el
+                .child("P11")
+                .and_then(|p| p.attribute("P20100_1"))
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            {
+                record["part_reference"] = json!(number);
+            }
             if attr("A1381") == "300" {
                 if let Some(props) = el.child("P11") {
                     // A channel identifier (including "0") is not an absolute address.
@@ -77,7 +87,9 @@ fn attach_xml(
     let mut sources = BTreeMap::new();
     for el in root.all("MacroVariant") {
         let number = |key| el.attribute(key)?.parse::<u64>().ok();
-        if let (Some(ft @ (1 | 2 | 4)), Some(id)) = (number("MacroFuncType"), number("VariantId")) {
+        if let (Some(ft @ (1 | 2 | 4 | 6)), Some(id)) =
+            (number("MacroFuncType"), number("VariantId"))
+        {
             // Ambiguous keys cannot establish provenance.
             sources
                 .entry((ft, id))
@@ -91,6 +103,9 @@ fn attach_xml(
     };
     for v in variants.iter_mut() {
         let Some(el) = source(v) else { continue };
+        if v["function_type"] == 6 {
+            continue;
+        }
         let records = functions(el);
         if records.is_empty() {
             continue;
@@ -111,7 +126,33 @@ fn attach_xml(
     )?;
     for v in variants {
         if let Some(el) = source(v) {
-            super::ema_topology::attach(el, v, remaining)?;
+            if v["function_type"] != 6 {
+                super::ema_topology::attach(el, v, remaining)?;
+            }
+            // Source coordinates are strings in the original EPLAN frame.
+            // Panel placement objects must never enter the schematic pin graph.
+            let mut view = json!({});
+            for (key, field) in [
+                ("ReferencePoint", "reference_point"),
+                ("SelectionArea", "selection_area"),
+            ] {
+                if let Some(value) = el.attribute(key) {
+                    view[field] = json!(value);
+                }
+            }
+            if v["function_type"] == 6 {
+                let objects = functions(el);
+                if !objects.is_empty() {
+                    view["layout_objects"] = Value::Array(objects);
+                }
+            }
+            if view.as_object().is_some_and(|m| !m.is_empty()) {
+                let size = serde_json::to_vec(&view).map_err(|e| e.to_string())?.len();
+                *remaining = remaining
+                    .checked_sub(size)
+                    .ok_or("EMA 视图元数据超出预算")?;
+                v["ema_view"] = view;
+            }
         }
     }
     Ok(())
@@ -125,7 +166,7 @@ pub fn attach(
 ) -> Result<(), String> {
     let mut by_name = BTreeMap::<String, Vec<&mut Value>>::new();
     for v in variants.iter_mut().filter(|v| {
-        matches!(v["function_type"].as_u64(), Some(1 | 2 | 4)) || v.get("unresolved").is_some()
+        matches!(v["function_type"].as_u64(), Some(1 | 2 | 4 | 6)) || v.get("unresolved").is_some()
     }) {
         let Some(path) = v["macro_source"]["path"].as_str() else {
             continue;
@@ -175,6 +216,25 @@ mod tests {
         );
         assert_eq!(r[2]["plc"], json!({"channel":"2"}));
         assert!(r[3].get("plc_frame").is_none());
+    }
+
+    #[test]
+    fn panel_metadata_is_separate_from_electrical_functions() {
+        let xml = br#"<Root>
+          <MacroVariant MacroFuncType="6" VariantId="0" ReferencePoint="5/10" SelectionArea="0/10/5/0">
+            <O17 A1="17/1" A1381="8" A1382="1" A1383="1"/>
+          </MacroVariant>
+          <MacroVariant MacroFuncType="1" VariantId="0">
+            <O17 A1="17/2"><P11 P20100_1="MFG.OTHER"/></O17>
+          </MacroVariant></Root>"#;
+        let mut panel = json!({"function_type":6,"variant_id":0});
+        let mut schematic = json!({"function_type":1,"variant_id":0});
+        attach_xml(xml, &mut [&mut panel, &mut schematic], &mut 4096).unwrap();
+        assert_eq!(panel["ema_view"]["reference_point"], "5/10");
+        assert_eq!(panel["ema_view"]["selection_area"], "0/10/5/0");
+        assert_eq!(panel["ema_view"]["layout_objects"][0]["object"], "17/1");
+        assert!(panel.get("ema_functions").is_none() && panel.get("topology").is_none());
+        assert_eq!(schematic["ema_functions"][0]["part_reference"], "MFG.OTHER");
     }
 
     #[test]

@@ -273,12 +273,12 @@ pub fn extract_bytes(bytes: &[u8], filename: &str, limits: &ResourceLimits) -> R
     let edz = read(bytes).map_err(|e| anyhow::anyhow!("EDZ 解析失败: {e}"))?;
     build(&edz, limits, &mut package)?;
     drop(edz);
-    if limits.max_inline_asset_bytes > 1 {
-        if let Err(reason) = crate::source_xml::attach(bytes, &mut package.parts) {
-            package.diagnostic(DiagnosticSeverity::Warning, "SOURCE_XML_SKIPPED",
-                format!("无法保留原始部件属性和功能模板：{reason}"));
-        }
+    if let Err(reason) = crate::source_xml::attach(bytes, &mut package, limits.max_inline_asset_bytes > 1) {
+        package.diagnostic(DiagnosticSeverity::Warning, "SOURCE_XML_SKIPPED",
+            format!("无法保留原始部件属性和功能模板：{reason}"));
     }
+    anyhow::ensure!(package.metadata.expanded_bytes <= limits.max_expanded_size,
+        "解包后过大: {} bytes（上限 {}）", package.metadata.expanded_bytes, limits.max_expanded_size);
     Ok(package)
 }
 
@@ -294,7 +294,7 @@ pub(super) fn build(edz: &Edz, limits: &ResourceLimits, pkg: &mut IntermediatePa
         pkg.diagnostic(
             DiagnosticSeverity::Warning,
             "FILE_COUNT",
-            format!("归档文件数 {} 超过上限 {}，仍全部登记", edz.files.len(), limits.max_file_count),
+            format!("部件附件引用数 {} 超过上限 {}，仍全部登记", edz.files.len(), limits.max_file_count),
         );
     }
     let expanded: usize = edz.files.iter().map(|f| f.data.len()).sum();

@@ -13,6 +13,26 @@ const source = JSON.parse(convert_edz(readFileSync(input), basename(input)))
 const { bytes, validation, report } = convertToAdsResult(source, { emitMacros: true, nameOverride: 'name-wins' })
 assert.deepEqual(validation.errors, [])
 const { materials, resources } = unpackAds(bytes)
+// Independent inventory of the original 7z. Shared photos account for 21
+// material links, not 21 physical image files.
+assert.equal(source.metadata.file_count, 49)
+assert.equal(source.metadata.expanded_bytes, 3893341)
+assert.deepEqual(source.metadata.archive, {
+  xml_files: 23, ema_files: 19, image_files: 7, other_files: 0, attachment_references: 40,
+  manifest: { packages: 21, items: 101, unresolved: 0 },
+})
+assert.deepEqual(report.summary.archive, source.metadata.archive)
+const coverage = report.summary.coverage
+assert.equal(coverage.sourceAttributes, 1674)
+assert.equal(coverage.preservedAttributes, 1674)
+assert.equal(coverage.sourceTemplates, 817)
+assert.equal(coverage.parsedTemplates, 817)
+assert.equal(coverage.deviceBoxTemplates, 19)
+assert.equal(coverage.mappedTemplates, 798)
+assert.equal(coverage.noteFields, 114)
+const photos = new Map(resources.pictures.map(p => [p.refKey, p]))
+const photoFiles = new Set()
+let dimensionsChecked = 0
 const macros = new Map(resources.macros.map(m => [m.refKey, m]))
 const layouts = new Map(resources.layouts.map(l => [l.refKey, l]))
 const graphics = { dashed: 0, rotated: 0, extraLines: 0, panels: 0 }
@@ -20,12 +40,56 @@ const parts = new Map(source.parts.map(p => [p.part_number, p]))
 const counts = { materials: materials.length, macros: macros.size, variants: 0, rows: 0, signals: 0, points: 0, breaks: 0, uniqueRows: 0, repeatedPE: 0 }
 
 for (const material of materials) {
-  const { edzImport: ext, features } = JSON.parse(material.otherAttributes)
+  const { edzImport: ext, features, attributes } = JSON.parse(material.otherAttributes)
   const part = parts.get(material.materialNo)
   assert.deepEqual(ext.eplanSource, part.eplan_source)
+  assert.equal(ext.eplanSource.length_unit, 'mm')
+  assert.equal(ext.eplanSource.weight_unit, 'kg')
+  const article = Object.fromEntries(ext.eplanSource.part.attributes)
+  assert.equal(article.P_ARTICLE_PARTNR, material.brandName + '.' + material.materialNo)
+  assert.equal(article.P_ARTICLE_ORDERNR, material.orderNo)
+  assert.equal(article.P_ARTICLE_TYPENR, material.model)
+  for (const key of ['width', 'height', 'depth', 'weight', 'spaceRequirement']) {
+    const sourceKey = key === 'spaceRequirement' ? 'MOUNTINGSPACE' : key.toUpperCase()
+    const value = Number(article['P_ARTICLE_' + sourceKey])
+    if (value > 0) {
+      assert.equal(attributes[key], value)
+      dimensionsChecked++
+    }
+  }
+  const items = ext.eplanSource.manifest_items
+  assert.equal(items.length, features.length ? 5 : 3)
+  assert(items.every(i => i.resolved))
+  const file = items.find(i => i.role === 'picturefile').locator.split(/[\\/]/).pop()
+  const original = source.assets.find(a => part.image_asset_ids.includes(a.id) && a.filename === file)
+  assert(original?.data && original.metadata.role === 'picture')
+  const content = JSON.parse(photos.get(material.pictureRefKey).variants[0].content)
+  assert(content.symbol.includes('data:image/jpeg;base64,' + original.data + '"'))
+  photoFiles.add(file)
   const raw = ext.eplanSource.variant.function_templates.map(attrs => Object.fromEntries(attrs))
   assert.deepEqual(features.map(row => row.linkPointIndex), raw.map(t => t.connectionDesignation).filter(Boolean))
   if (!features.length) continue
+  assert(!part.features[0].is_main, 'U1 should not replace the device box as the main function')
+  assert.deepEqual(ext.eplanSource.device_boxes, [
+    { template_index: 0, position: '1', definition: ['1303', '1', '1'] },
+  ])
+  assert.deepEqual(ext.eplanSource.note_fields.map(([label]) => label),
+    ['产品系列', '输入电压', '额定容量', '输出电流', '相位', '防护等级'])
+  for (const [key, value] of ext.eplanSource.note_fields) {
+    assert(article.P_ARTICLE_NOTE.includes(key) && article.P_ARTICLE_NOTE.includes(value))
+  }
+  assert.deepEqual(part.features.filter(f => f.pins[0] === 'PE').map(f => f.properties.sourcePosition), ['5', '9'])
+  for (const [i, feature] of part.features.entries()) {
+    const props = feature.properties
+    assert.equal(props.sourceTemplateIndex, String(i + 1))
+    assert.equal(props.sourcePosition, raw[i + 1].pos)
+    assert.equal(props.sourceDefinition, '1302/1/' + raw[i + 1].functiondefid)
+  }
+  assert.equal(ext.sourceViews.length, 4)
+  assert(ext.sourceViews.every(v => v.reference_point && v.selection_area))
+  const panelView = ext.sourceViews.find(v => v.functionType === 6)
+  assert.equal(panelView.layout_objects.length, 1)
+  assert.deepEqual(panelView.layout_objects[0].definition, ['8', '1', '1'])
   counts.rows += features.length
   assert.equal(features.filter(r => r.linkPointIndex === 'PE').length, 2)
   assert.equal(material.macroRefKey, undefined)
@@ -93,6 +157,9 @@ for (const material of materials) {
       }
     }
     const evidence = ext.emaConnections.find(v => v.functionType === 1 && v.variantId === i)
+    const box = evidence.objects.find(o => o.definition.join('/') === '1303/1/1')
+    assert.match(box.part_reference, /^ABB\.ACS550-/)
+    assert.match(material.materialNo, /^ACS510-/)
     assert.deepEqual(evidence.markers, view.connection_markers)
     assert.deepEqual(evidence.topology.candidates, [])
     assert.deepEqual(evidence.topology.blocked, [])
@@ -131,6 +198,10 @@ for (const material of materials) {
 assert.equal(report.summary.standaloneWindowMacros, macros.size)
 assert.equal(report.summary.windowPins, counts.points)
 assert.equal(report.summary.windowPinsWithUniqueRow, counts.uniqueRows)
+assert.equal(photoFiles.size, 7)
+assert.equal(dimensionsChecked, 82)
+assert.equal(photos.size, 21)
+console.log('Source: 49 files, 101 manifest references, 798 designated templates + 19 boxes, 114 note fields, 21 original photos placed.')
 assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1520, repeatedPE: 76 })
 assert.deepEqual(graphics, { dashed: 1482, rotated: 38, extraLines: 114, panels: 19 })
 console.log(counts, graphics)

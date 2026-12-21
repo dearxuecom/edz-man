@@ -325,7 +325,10 @@ export class AdsMapper {
       resources,
     }
     this.validateReferences(out)
-    this.report = buildReport({ parts: this.partReports, producer: this.standalone ? 'openecraft-ema→ads' : undefined })
+    this.report = buildReport({
+      parts: this.partReports, archive: pkg.metadata.archive,
+      producer: this.standalone ? 'openecraft-ema→ads' : undefined,
+    })
     return out
   }
 
@@ -584,8 +587,17 @@ export class AdsMapper {
     return poleCountFromTokens(pins)
   }
 
-  /** 主图候选：优先 thumbnail，其次首个有位图的 image 资产 */
+  /** Prefer the manifest's one unambiguous, in-budget product photo. */
   private pickPictureAsset(part: Part): Asset | null {
+    const photos = part.eplan_source?.manifest_items?.filter(item =>
+      item.kind.toLowerCase() === 'picture' && item.role.toLowerCase() === 'picturefile')
+    if (photos?.length === 1 && photos[0].resolved) {
+      const filename = photos[0].locator.split(/[\\/]/).pop()?.toLowerCase()
+      const originals = [...new Set(part.image_asset_ids)].map(id => this.assetById.get(id))
+        .filter((a): a is Asset => !!a && a.metadata.role === 'picture' &&
+          a.filename.toLowerCase() === filename && ['image/jpeg', 'image/png'].includes(a.mime_type ?? ''))
+      if (originals.length === 1 && originals[0].data.length) return originals[0]
+    }
     const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean) as string[]
     for (const id of ids) {
       const a = this.assetById.get(id)
@@ -825,6 +837,10 @@ export class AdsMapper {
         }
       }
       if (part.eplan_source) ext.eplanSource = part.eplan_source
+      const sourceViews = part.variants?.flatMap(v => v.ema_view ? [{
+        path: v.macro_source?.path, functionType: v.function_type, variantId: v.variant_id, ...v.ema_view,
+      }] : [])
+      if (sourceViews?.length) ext.sourceViews = sourceViews
       ;(other as Record<string, unknown>)[EXTENSION_KEY] = ext
     }
 
@@ -1090,7 +1106,10 @@ export class AdsMapper {
             part.eplan_source.part.function_templates.length,
           mappedTemplateCount: part.features.some(f => f.feature_type === 'function-template')
             ? featureRows.filter(row => !!row.featureDefinition).length : 0,
-          parsedTemplateCount: part.features.filter(f => f.feature_type === 'function-template').length,
+          parsedTemplateCount: part.features.filter(f => f.feature_type === 'function-template' || f.feature_type === 'terminal').length
+            + (source?.device_boxes?.length ?? 0),
+          deviceBoxTemplateCount: source?.device_boxes?.length ?? 0,
+          noteFieldCount: source?.note_fields?.length ?? 0,
           sourcePreserved: this.opts.emitExtensionRemark && !!plan,
         }),
         macroSymbols: hasMacro

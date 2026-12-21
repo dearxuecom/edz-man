@@ -31,6 +31,14 @@ export interface PackageMetadata {
   container?: string
   file_count?: number
   expanded_bytes?: number
+  archive?: {
+    xml_files: number
+    ema_files: number
+    image_files: number
+    other_files: number
+    attachment_references: number
+    manifest?: { packages: number; items: number; unresolved: number }
+  }
   /** 例如 `openecraft-edz 0.1.0` */
   engine?: string
 }
@@ -78,6 +86,12 @@ export interface XmlScope {
 export interface EplanSource {
   part: XmlScope
   variant?: XmlScope
+  length_unit?: string
+  weight_unit?: string
+  manifest_items?: { kind: string; role: string; locator: string; resolved: boolean }[]
+  /** Zero-based indices in the effective XML template scope. Boxes have no pins. */
+  device_boxes?: { template_index: number; position: string | null; definition: [string, string, string] }[]
+  note_fields?: [string, string][]
 }
 
 export interface Part {
@@ -192,6 +206,7 @@ export interface Diagnostic {
 /** Source O17 metadata, ordered as in the selected schematic EMA variant. */
 export interface EmaFunction {
   object: string
+  part_reference?: string
   definition: [string, string, string]
   special: boolean
   master: string
@@ -237,6 +252,7 @@ export interface EplanVariant {
     }
   }>
   ema_functions?: EmaFunction[]
+  ema_view?: { reference_point?: string; selection_area?: string; layout_objects?: EmaFunction[] }
   topology?: EmaTopology
   connection_markers?: Array<{
     object: string; kind: string; position: XY; properties: Record<string, string>; designations?: string[]

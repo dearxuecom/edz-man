@@ -19,7 +19,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 | 模块 | 职责 |
 |---|---|
-| `mapper.ts` | 主编排：材料/资源/属性白名单 + 诊断 + 无声明时按名合成功能行 |
+| `mapper.ts` | 主编排：材料/资源/属性白名单、清单原图选择、诊断、无声明时按名合成功能行 |
 | `packager.ts` | zod 校验 + SVG 重复属性检查 + pako gzip 打包/解包（`import * as pako from 'pako'`，pnpm 正常解析） |
 | `refkeys.ts` | refKey 生成（`::` 拼接、trim、空段丢弃；材料 `mat::{materialNo\|\|id}`；资源末段必须 Number() 可化） |
 | `content.ts` | 主图/图片内容（`_de(uuid)` 固定 offset、800×800） |
@@ -52,7 +52,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 
 ```bash
 pnpm --filter ads-mapper build   # tsc → dist/（apps 消费 dist，改源码必须 build）
-pnpm --filter ads-mapper test    # vitest run：382 用例 / 11 文件
+pnpm --filter ads-mapper test    # vitest run：384 用例 / 11 文件
 pnpm test:mapper                 # 根目录等价
 ```
 

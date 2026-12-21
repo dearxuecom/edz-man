@@ -47,7 +47,7 @@
  */
 
 import type { emaConnections } from './ema-connections.js'
-import type { EplanSource } from './types/intermediate.js'
+import type { EplanSource, EplanVariant, PackageMetadata } from './types/intermediate.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { MacroNote, MacroPlan } from './macro-map.js'
 
@@ -116,8 +116,11 @@ export interface EdzImportFeatureRemark {
 }
 
 export interface EdzImportExtension {
-  /** 原始 XML 属性和模板，仅供追溯，不参与系统功能定义匹配。 */
+  /** Original part and variant scopes and manifest evidence. */
   eplanSource?: EplanSource
+  sourceViews?: Array<NonNullable<EplanVariant['ema_view']> & {
+    path?: string; functionType: number; variantId: EplanVariant['variant_id']
+  }>
   standaloneEma?: { syntheticPartNumber: true; macroName: string; version?: string; pxfVersion?: string }
   windowMacroRefKey?: string
   emaConnections?: ReturnType<typeof emaConnections>
@@ -243,6 +246,8 @@ export interface PartFacts {
   graphicOnlyCount?: number
   sourceTemplateCount?: number
   parsedTemplateCount?: number
+  deviceBoxTemplateCount?: number
+  noteFieldCount?: number
   sourcePreserved?: boolean
   macro: boolean
   macroRowCount: number
@@ -305,6 +310,7 @@ export interface ConvertReport {
   generatedAt: string
   /** 汇总计数 */
   summary: {
+    archive?: PackageMetadata['archive']
     parts: number
     withMacro: number
     withoutMacro: number
@@ -338,6 +344,7 @@ export interface ConvertReport {
 }
 
 export interface BuildReportInput {
+  archive?: PackageMetadata['archive']
   producer?: string
   parts: PartReport[]
 }
@@ -348,6 +355,7 @@ export interface BuildReportInput {
 function summarizeCoverage(parts: PartReport[]) {
   const counts = {
     sourceAttributes: 0, preservedAttributes: 0, sourceTemplates: 0, parsedTemplates: 0,
+    deviceBoxTemplates: 0, noteFields: 0,
     mappedTemplates: 0, approximateTemplates: 0, schematicViews: 0, windowViews: 0, graphicOnlyViews: 0,
     multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
     source3DViews: 0, layouts: 0, pictures: 0,
@@ -360,6 +368,8 @@ function summarizeCoverage(parts: PartReport[]) {
   }
   for (const { facts: f } of parts) {
     counts.sourceAttributes += f.sourceAttributeCount ?? 0
+    counts.deviceBoxTemplates += f.deviceBoxTemplateCount ?? 0
+    counts.noteFields += f.noteFieldCount ?? 0
     if (f.sourcePreserved) counts.preservedAttributes += f.sourceAttributeCount ?? 0
     if (f.sourceTemplateCount) {
       counts.sourceTemplates += f.sourceTemplateCount
@@ -399,6 +409,7 @@ export function coverageLines(summary: ConvertReport['summary']): string[] {
   const ratio = (n: number, total: number) => total ? `${n}/${total}（${(100 * n / total).toFixed(1)}%）` : '—'
   return [
     `原始属性留存 ${ratio(c.preservedAttributes, c.sourceAttributes)}｜功能模板解析 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
+    ...(c.deviceBoxTemplates || c.noteFields ? [`其中无引脚设备盒模板 ${c.deviceBoxTemplates} 个（不新增端子）｜备注键值 ${c.noteFields} 条`] : []),
     `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行`,
     `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中纯图形 ${c.graphicOnlyViews} 个`,
     `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts}｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
@@ -432,6 +443,7 @@ export function buildReport(input: BuildReportInput): ConvertReport {
     producer: input.producer ?? 'openecraft-edz→ads',
     generatedAt: new Date().toISOString(),
     summary: {
+      ...(input.archive && { archive: input.archive }),
       coverage: summarizeCoverage(input.parts),
       parts: input.parts.length,
       withMacro,

@@ -40,15 +40,35 @@ pub struct PackageMetadata {
     /// 容器类型："7z" | "zip" | "ema"
     #[serde(default)]
     pub container: String,
-    /// 归档内归属到部件的文件数
+    /// Physical files in the archive, excluding directory entries.
     #[serde(default)]
     pub file_count: usize,
-    /// 解包后总字节数（附件原始大小之和）
+    /// Uncompressed bytes, counting each archive entry once.
     #[serde(default)]
     pub expanded_bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<ArchiveInventory>,
     /// 引擎版本（openecraft-edz crate 版本）
     #[serde(default)]
     pub engine: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ArchiveInventory {
+    pub xml_files: usize,
+    pub ema_files: usize,
+    pub image_files: usize,
+    pub other_files: usize,
+    pub attachment_references: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<ManifestCounts>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ManifestCounts {
+    pub packages: usize,
+    pub items: usize,
+    pub unresolved: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +118,33 @@ pub struct EplanSource {
     pub part: XmlScope,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<XmlScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manifest_items: Vec<ManifestItem>,
+    /// Zero-based indices in the effective template scope. These are boxes, never pins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub device_boxes: Vec<DeviceBoxTemplate>,
+    /// Label/value pairs from a multi-line catalog note. Retain repeated labels and units.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_fields: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceBoxTemplate {
+    pub template_index: usize,
+    pub position: Option<String>,
+    pub definition: [String; 3],
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManifestItem {
+    pub kind: String,
+    pub role: String,
+    pub locator: String,
+    pub resolved: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,6 +358,7 @@ impl IntermediatePackage {
                 container: String::new(),
                 file_count: 0,
                 expanded_bytes: 0,
+                archive: None,
                 engine: String::new(),
             },
             brands: Vec::new(),

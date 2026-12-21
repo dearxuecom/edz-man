@@ -182,9 +182,11 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 转换报告的 `parts[].facts` 可分别核对以下计数。
 
 - `sourceTemplateCount` 统计变体声明的模板。变体没有模板时按父部件统计，共用父模板可能被多个变体计入。
-- `parsedTemplateCount` 统计 OpenECraft 输出的功能模板。
+- `parsedTemplateCount` 统计 OpenECraft 读出的功能、端子模板和适配层识别的无代号设备盒（`deviceBoxTemplateCount`）。`noteFieldCount` 统计按行识别的备注键值对。
 - `featureRowCount` 统计映射后的 ADS 行，可能含推断或合成的行。
 - `sourcePreserved` 表示源属性是否已写入备注。备注不产生可用功能行，以上数量不能直接换算为语义覆盖率。
+
+`metadata.file_count`、`expanded_bytes` 按归档中的实际文件统计，排除目录。附件引用次数见 `metadata.archive.attachment_references`。完整提取时，`metadata.archive.manifest` 统计部件包、清单项及未唯一匹配的引用。`eplan_source` 另存单位、清单角色、无代号设备盒与备注键值对。清单指定的原始 JPEG 或 PNG 唯一可用时优先用作主图，否则沿用缩略图优先的选择规则。
 
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
@@ -201,7 +203,7 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 - 开启 `--macros` 时，`ema-window.ts` 检查同一 EMA 内单盒子、单端设备连接点、端子位置和方向。SPECIAL/17 还需检查成对的圆环与短线，A 变体必须覆盖所有功能行。纯 SPECIAL/391 需核对源对象、槽位和上下 4 mm 的偏移，A 变体必须覆盖全部设备连接点，其他继电器触点保留在材料中。后续变体允许为子集。用原始轮廓、文字和 SPECIAL/DCP 的 A 或 C 变体生成独立 `WINDOW_MACRO`，保留 3003 和 3004，不覆盖系统 pins。任一视图校验失败时整组放弃。EMA 多线局部坐标已由 OpenECraft 转为 y 向下。
 - 独立宏的键见 `edzImport.windowMacroRefKey`，汇总见 `summary.standaloneWindowMacros`。材料不写 `macroRefKey`，避免导入器重建并覆盖功能行。原报告的 `withMacro`、`facts.macro` 仍指绑定材料的宏。
 
-ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控制盘无模板。817 条模板中，798 条写入功能行，19 条无代号的盒子只保留原值。19 个原始宏文件均引用 ACS550，须核对 `MACRO_SERIES_MISMATCH` 提示。19 个独立窗口宏各含 3 个多线变体，另有 19 个布局资源。共核对 1,596 个端点、608 条材料信号和 75 个自动连接断点。ACS510-01-03A3-4 的 C 变体只有 1 个断点。
+ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控制盘无模板。817 条模板中，798 条写入功能行，19 条无代号的设备盒单独写入 `edzImport.eplanSource.device_boxes`。同名 PE 保留源位置 5 和 9。19 个原始宏文件均引用 ACS550，须核对 `MACRO_SERIES_MISMATCH` 提示。19 个独立窗口宏各含 3 个多线变体，另有 19 个布局资源。`edzImport.sourceViews` 保留视图参考点、选区和面板放置对象。共核对 1,596 个端点、608 条材料信号和 75 个自动连接断点。ACS510-01-03A3-4 的 C 变体只有 1 个断点。
 
 ### EMA 库引用的定位与核对
 
@@ -444,7 +446,7 @@ edz convert plc.edz --macros --keep-plc-symbols -o .scratch/original.ads
 ```bat
 pnpm test            REM = test:rust + test:mapper
 pnpm test:rust       REM cargo test（引擎 16 + 集成 8 + XML 留存 2）
-pnpm test:mapper     REM vitest run（382 用例 / 11 文件，含 0.7.0 新增 85 + #36 + #45 边界 17）
+pnpm test:mapper     REM vitest run（384 用例 / 11 文件）
 pnpm --filter @edz/web exec tsc --noEmit   REM web 类型检查
 ```
 

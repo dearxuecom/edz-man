@@ -33,12 +33,20 @@ A fresh local conversion of the supplied ABB ACS510 EDZ using the [CLI](../../ap
 
 | Observation | Result | Interpretation |
 |---|---:|---|
-| Source attributes retained in remarks | 1,674 / 1,674 | The original values are available for comparison. Native field coverage still needs checking. |
-| Templates written as feature rows | 798 / 817 (97.7%) | The other 19 are box templates (`1303/1/1`) without terminal designations. Their original values remain in remarks. Check the box representation separately. |
+| Physical files accounted for | 49 / 49 | 23 XML files, 19 EMA files and 7 JPEGs. The former count of 40 measured repeated photo and macro references. All 101 manifest entries resolved. |
+| Part and variant attributes retained in remarks | 1,674 / 1,674 | All pairs matched the XML. Of 80 fields, 57 contained only zeros or blanks for this sample. A zero can be meaningful. |
+| Positive dimensions, mounting areas and weights | 82 / 82 | Matched the product attributes in the ADS. This checks width, height, depth, area and weight wherever the source value was positive. |
+| Templates parsed | 817 / 817 | 798 numbered or named connections with XML slot positions and 19 device boxes without a terminal designation. Previously only the 798 connections were classified. |
+| Templates written as feature rows | 798 / 817 (97.7%) | The 19 boxes (`1303/1/1`) are kept separately in `edzImport.eplanSource.device_boxes`. They have no native material feature row. |
+| Material photos matching the source file byte for byte | 21 / 21 | Previously 0 / 21. The seven original JPEGs are shared across 21 materials. |
+| Drive specifications read from catalog notes | 114 / 114 | Series, input voltage, rated power, output current, phase count and protection rating are available as label/value pairs in remarks. They have no dedicated product fields in the generated ADS. |
 | Schematic views written | 57 / 57 | This checks the count. Compare geometry and labels separately. |
+| Panel placement objects retained | 19 / 19 | The layout graphics already existed. Each layout now retains its source placement record in `edzImport.sourceViews`. |
 | Drawn terminal occurrences with a unique feature link | 1,520 / 1,596 | Repeated PE labels account for 76 ambiguous occurrences. The same physical terminal can appear in several views. |
 
-The [ACS510 source notes](../development.md) also identify ACS550 references in the 19 macros. Keep the source reference and flag the mismatch for review. A valid ADS can still contain inconsistent manufacturer data.
+All 19 macros reference ACS550 parts internally. The converter now keeps the original reference in all 57 schematic views and leaves the ACS510 material numbers intact. The supplier role (19 drives) and package quantity (21 materials) remain in source metadata. The separate ABB address record's class and modification stamp are outside the part and variant attribute count.
+
+To repeat the [ACS510 check](../../scripts/e2e/acs510-verify.mjs), build the WASM reader and mapper, then run `node scripts/e2e/acs510-verify.mjs /path/to/ACS510.edz`. The check runs locally and does not import into Eleace.
 
 In the [earlier ten-file audit](../development.md), 1,145 of 1,202 templates produced rows. Removing 76 flagged approximations leaves 1,069/1,202 (88.9%). The mean of the ten individual file rates was 47.6%. Neither number proves that each resulting function was correct. See the worksheet's **Evidence** tab for the counts.
 

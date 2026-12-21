@@ -9,11 +9,11 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/lib.rs` | WASM 入口（wasm-bindgen 导出，见下表） |
 | `src/extractor.rs` | 核心：EDZ → 中间模型 + `AssetStore`（内容去重/双预算/跳过原因）。**修 bug 首选这里** |
 | `src/standalone.rs` | 独立 .ema 按 WindowMacro 解析，生成内容编号与分组，复用原始资产和 O17 定位 |
-| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源及端子逻辑，保留 P20400、P20405、P20407 与 S89x5 盒子边框，追加到 variants[].ema_functions |
+| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源、部件号及端子逻辑，保存至 variants[].ema_functions。参考点、选区和面板放置记录另存至 ema_view |
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |
-| `src/source_xml.rs` | 按部件与变体保留 XML 属性及功能模板，独立于功能行推断 |
+| `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒和备注字段 |
 | `src/intermediate.rs` | 中间模型数据结构（与 mapper `types/intermediate.ts` 契约对齐） |
 | `src/limits.rs` | 资源分档：wasm 512MB / native 2GB / meta 仅元数据；3D 独立子预算 |
 | `src/b64.rs` | 资产字节 base64 表示（**禁止 number[]**，4x 膨胀曾写爆磁盘） |

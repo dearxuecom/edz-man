@@ -13063,6 +13063,8 @@ var EdzMapper = (() => {
       preservedAttributes: 0,
       sourceTemplates: 0,
       parsedTemplates: 0,
+      deviceBoxTemplates: 0,
+      noteFields: 0,
       mappedTemplates: 0,
       approximateTemplates: 0,
       schematicViews: 0,
@@ -13090,6 +13092,8 @@ var EdzMapper = (() => {
     };
     for (const { facts: f } of parts) {
       counts.sourceAttributes += f.sourceAttributeCount ?? 0;
+      counts.deviceBoxTemplates += f.deviceBoxTemplateCount ?? 0;
+      counts.noteFields += f.noteFieldCount ?? 0;
       if (f.sourcePreserved)
         counts.preservedAttributes += f.sourceAttributeCount ?? 0;
       if (f.sourceTemplateCount) {
@@ -13130,6 +13134,7 @@ var EdzMapper = (() => {
     const ratio = (n2, total) => total ? `${n2}/${total}\uFF08${(100 * n2 / total).toFixed(1)}%\uFF09` : "\u2014";
     return [
       `\u539F\u59CB\u5C5E\u6027\u7559\u5B58 ${ratio(c.preservedAttributes, c.sourceAttributes)}\uFF5C\u529F\u80FD\u6A21\u677F\u89E3\u6790 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
+      ...c.deviceBoxTemplates || c.noteFields ? [`\u5176\u4E2D\u65E0\u5F15\u811A\u8BBE\u5907\u76D2\u6A21\u677F ${c.deviceBoxTemplates} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09\uFF5C\u5907\u6CE8\u952E\u503C ${c.noteFields} \u6761`] : [],
       `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C`,
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
       `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts}\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
@@ -13164,6 +13169,7 @@ var EdzMapper = (() => {
       producer: input.producer ?? "openecraft-edz\u2192ads",
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       summary: {
+        ...input.archive && { archive: input.archive },
         coverage: summarizeCoverage(input.parts),
         parts: input.parts.length,
         withMacro,
@@ -27194,7 +27200,11 @@ var EdzMapper = (() => {
         resources
       };
       this.validateReferences(out);
-      this.report = buildReport({ parts: this.partReports, producer: this.standalone ? "openecraft-ema\u2192ads" : void 0 });
+      this.report = buildReport({
+        parts: this.partReports,
+        archive: pkg.metadata.archive,
+        producer: this.standalone ? "openecraft-ema\u2192ads" : void 0
+      });
       return out;
     }
     getDiagnostics() {
@@ -27408,8 +27418,15 @@ var EdzMapper = (() => {
       const pins = main.pins?.length ? main.pins : this.pinsFromProperties(main);
       return poleCountFromTokens(pins);
     }
-    /** 主图候选：优先 thumbnail，其次首个有位图的 image 资产 */
+    /** Prefer the manifest's one unambiguous, in-budget product photo. */
     pickPictureAsset(part) {
+      const photos = part.eplan_source?.manifest_items?.filter((item) => item.kind.toLowerCase() === "picture" && item.role.toLowerCase() === "picturefile");
+      if (photos?.length === 1 && photos[0].resolved) {
+        const filename = photos[0].locator.split(/[\\/]/).pop()?.toLowerCase();
+        const originals = [...new Set(part.image_asset_ids)].map((id) => this.assetById.get(id)).filter((a) => !!a && a.metadata.role === "picture" && a.filename.toLowerCase() === filename && ["image/jpeg", "image/png"].includes(a.mime_type ?? ""));
+        if (originals.length === 1 && originals[0].data.length)
+          return originals[0];
+      }
       const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean);
       for (const id of ids) {
         const a = this.assetById.get(id);
@@ -27628,6 +27645,14 @@ var EdzMapper = (() => {
         }
         if (part.eplan_source)
           ext.eplanSource = part.eplan_source;
+        const sourceViews = part.variants?.flatMap((v) => v.ema_view ? [{
+          path: v.macro_source?.path,
+          functionType: v.function_type,
+          variantId: v.variant_id,
+          ...v.ema_view
+        }] : []);
+        if (sourceViews?.length)
+          ext.sourceViews = sourceViews;
         other[EXTENSION_KEY] = ext;
       }
       this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance));
@@ -27860,7 +27885,9 @@ var EdzMapper = (() => {
           ...part.eplan_source && {
             sourceTemplateCount: part.eplan_source.variant?.function_templates.length || part.eplan_source.part.function_templates.length,
             mappedTemplateCount: part.features.some((f) => f.feature_type === "function-template") ? featureRows.filter((row2) => !!row2.featureDefinition).length : 0,
-            parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template").length,
+            parsedTemplateCount: part.features.filter((f) => f.feature_type === "function-template" || f.feature_type === "terminal").length + (source?.device_boxes?.length ?? 0),
+            deviceBoxTemplateCount: source?.device_boxes?.length ?? 0,
+            noteFieldCount: source?.note_fields?.length ?? 0,
             sourcePreserved: this.opts.emitExtensionRemark && !!plan
           },
           macroSymbols: hasMacro ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))] : []

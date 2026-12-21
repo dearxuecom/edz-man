@@ -406,6 +406,25 @@ describe('几何：content.offset 与实际包围盒一致', () => {
  * ------------------------------------------------------------------ */
 
 describe('资产字节', () => {
+  it('按唯一清单恢复原图，未解析、超预算或重名时保留缩略图', () => {
+    const photo = { kind: 'picture', role: 'picturefile', locator: 'ABB\\part.jpg', resolved: true }
+    const src = { part: { attributes: [], function_templates: [] }, manifest_items: [photo] }
+    const a = { id: 'p', asset_type: 'image' as const, filename: 'part.jpg',
+      mime_type: 'image/jpeg', data: '/9j/AA==', metadata: { role: 'picture' } }
+    const thumb = { ...a, id: 't', data: '/9j/AQ==', metadata: { role: 'thumbnail' } }
+    const image = (assets = [thumb, a]) => {
+      const p = part({ eplan_source: src, image_asset_ids: assets.map(x => x.id), thumbnail_asset_id: 't' })
+      const ads = new AdsMapper({ emitExtensionRemark: false }).mapToAds(pkg({ parts: [p], assets }))
+      expect(JSON.parse(ads.materials[0].otherAttributes!).edzImport).toBeUndefined()
+      return JSON.parse(ads.resources.pictures[0].variants[0].content!).symbol
+    }
+    expect(image()).toContain(a.data)
+    expect(image([thumb, { ...a, data: '' }])).toContain(thumb.data)
+    expect(image([thumb, a, { ...a, id: 'other' }])).toContain(thumb.data)
+    photo.resolved = false
+    expect(image()).toContain(thumb.data)
+  })
+
   it('base64 串与 number[] 都得同一字节', () => {
     const bytes = [0, 1, 2, 250, 255]
     expect([...assetBytes('AAEC+v8=')]).toEqual(bytes)
@@ -600,6 +619,21 @@ describe('EPLAN 单设备连接点', () => {
       },
     })
   }
+
+  it('设备盒计入已解析模板，独立保留面板来源，不虚增功能行', () => {
+    const p = drive()
+    p.eplan_source!.device_boxes = [{ template_index: 0, position: '1', definition: ['1303', '1', '1'] }]
+    p.eplan_source!.note_fields = [['电压', '400 V'], ['防护等级', 'IP21']]
+    p.variants![1].ema_view = { reference_point: '20/50', selection_area: '0/50/20/0' }
+    const mapper = new AdsMapper()
+    const ads = mapper.mapToAds(pkg({ parts: [p] }))
+    const other = JSON.parse(ads.materials[0].otherAttributes!)
+    expect(other.features).toHaveLength(4)
+    expect(other.edzImport.sourceViews).toMatchObject([{ functionType: 6, reference_point: '20/50' }])
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({
+      sourceTemplates: 5, parsedTemplates: 5, deviceBoxTemplates: 1, mappedTemplates: 4, noteFields: 2,
+    })
+  })
 
   it('按源顺序保留两条 PE，避免把首个连接点当主功能或用宏覆盖代号', () => {
     const mapper = new AdsMapper({ emitMacros: true })
