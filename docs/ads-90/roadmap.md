@@ -13,6 +13,10 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 4 findings
+
+The [19-package comparison](phase4.md) identifies the next work in order. Recover the 217 unmatched schematic variants and two panel variants. Address 132 approximate and 153 unmatched functions, then recheck 125 terminal slots. Map nonzero variant properties, restore five original pictures and retain six external accessory links. Repeat the same per-file checks and add multi-variant and assembly exports before claiming 90% coverage.
+
 ## Run a local conversion
 
 For ACS510, the [source comparison](README.md#what-we-verified) now covers all 1,596 drawn terminal occurrences. The converter matches the 76 repeated PE occurrences by checking both the source template groups and their geometry across views.

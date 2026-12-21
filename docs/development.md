@@ -172,6 +172,12 @@ node scripts\e2e\wasm-e2e.mjs <file.edz> <out.ads>   REM WASM 通道同链
 
 看 `validate === valid=true errors=0 warnings=0` + `roundTrip=true` 即通过。
 
+### 跨厂商 EDZ 转换核验
+
+[第四阶段报告](ads-90/phase4.md) 提供依赖、样本哈希与复现命令。先运行 `scripts/e2e/edz-coverage.mjs` 生成并校验 ADS，再用 `scripts/e2e/edz-coverage.py` 独立读取 EDZ 中的 XML、宏变体和原图，逐文件对照落盘的 ADS。按来源哈希核对两份日志。读取失败或分母未知的文件必须保留为待核验。功能行候选、备注留存、原始图片和视图匹配分别计数。
+
+19 个 EPLAN 导出包共 94 个材料。另有 49 个模拟器生成包和一个 DEMO 测试包单列。下方 v8 历史口径含 DEMO，不能直接与此处的导出包作比例比较。
+
 ### 功能模板留存检查
 
 对同一文件运行 `edz extract input.edz -o .scratch/input.json` 和 `edz convert input.edz -o .scratch/output.ads`。

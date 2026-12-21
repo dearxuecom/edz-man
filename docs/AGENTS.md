@@ -21,6 +21,8 @@
 
 ## EDZ → ADS 转换范围
 
+[第四阶段实测](ads-90/phase4.md) 与 [逐文件结果](ads-90/phase4-files.csv) 分开列出 19 个 EPLAN 导出包与 50 个测试包。新增样本先核对 XML 类型与来源，保留各文件的分母，原件及生成的 ADS 留在本地。
+
 [`ads-90/README.md`](ads-90/README.md) 记录部件库文件转换的范围与统计口径。[`ads-90/roadmap.md`](ads-90/roadmap.md) 与同目录 Excel 核对表用于逐文件比较六类源数据。提案不改变现行 ADS 1.0 规格。
 
 ## spec/（规格 + 史料）

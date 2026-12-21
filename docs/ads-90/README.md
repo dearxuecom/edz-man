@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Phase 4 manufacturer comparison](phase4.md)** · [Per-file data](phase4-files.csv). The main set covers 19 EPLAN packages from ABB, Pilz and Siemens. All 94 materials matched, but only 178/395 schematic variants had matching macro content. The report keeps 50 generated or demo controls separate.
+
 **One job.** Convert an EPLAN Data Portal `.edz` parts library into a valid, importable `.ads` file locally, without an EPLAN installation. Preserve the supplied part data, images and supported 2D macros. Tell the user exactly what changed or could not be converted.
 
 ```text

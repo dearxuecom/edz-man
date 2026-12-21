@@ -31,6 +31,8 @@
 | `ema-polyline.mjs` | 由 `ema-verify.mjs` 调用 | 仅折线采样坐标留出 0.001 mm 浮点容差，端点等其他数据严格比较 |
 | `ema-verify.mjs` | `node scripts/e2e/ema-verify.mjs <file.ema> [file.ads]` | 直读独立 EMA，核对资产、编号、端点和可选 CLI 输出 |
 | `acs510-verify.mjs` | `node scripts/e2e/acs510-verify.mjs <ACS510.edz>` | 原始样本及最新 WASM、mapper 构建产物，核对归档、清单、原图、品牌系列、材料规格、原生设备盒、端点、材料行、76 处重复 PE 的跨视图行号、面板、虚线和文字。另测关闭备注 |
+| `edz-coverage.mjs` | `node scripts/e2e/edz-coverage.mjs .scratch/ads a.edz b.edz` | 逐文件运行 WASM 和 mapper，开启宏和备注，解包校验，拒绝覆盖旧文件，输出 JSON Lines |
+| `edz-coverage.py` | `python3 scripts/e2e/edz-coverage.py .scratch/ads a.edz b.edz` | 从原始 EDZ 对照 ADS，使用 libarchive 及 requirements-coverage.txt。按 [第四阶段口径](../docs/ads-90/phase4.md) 核对匹配项和缺口 |
 | `ads-routes-verify.mjs` | `node scripts/e2e/ads-routes-verify.mjs [--wire-models pins.json] <file.ads> [another.ads ...]` | 使用带扩展备注的新版 ADS。按段顺序检查路径连续性、转向规则、断点、材料行、双端宏的槽位与导线引用。有模型时逐端核对 ID、方向、列位置及 T 形通路 |
 | `ads-svg-verify.py` | `python3 scripts/e2e/ads-svg-verify.py <file.ads> [another.ads ...]` | Python 3 标准库。逐个解析宏、符号、布局和图片中的 SVG 片段，发现无效 XML 时退出码非零 |
 | `ads-e2e.mjs` | `node scripts/e2e/ads-e2e.mjs <intermediate.json> <out.ads>` | `pnpm build:mapper` |
