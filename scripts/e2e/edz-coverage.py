@@ -31,7 +31,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
          "componentposition": "componentGroupItems"}
 
 
-def source_inventory(path, evidence=None):
+def source_inventory(path, evidence=None, earth=None):
     parts, photos, views = [], {}, {}
     tags = Counter()
     definitions = defaultdict(list)
@@ -56,12 +56,17 @@ def source_inventory(path, evidence=None):
                 root = ET.fromstring(data)
                 if root.tag == "partsmanagement":
                     tags.update(t.tag for t in root.iter())
+                    if earth is not None:
+                        for terminal in root.findall("terminal"):
+                            pattern = terminal.get("P_PART_TERMINAL_NAME")
+                            if pattern:
+                                earth["patterns"][pattern].append(terminal)
                     for node in root.findall("propertydefinition"):
                         if node.get("identname"):
                             definitions[node.get("identname")].append(node.attrib)
                     parts.extend((p, root.attrib) for p in root.findall("part"))
             elif suffix == ".ema":
-                variants, objects, libraries, points = [], [], {}, []
+                variants, objects, libraries, points, overview = [], [], {}, [], []
                 try:
                     for _, node in ET.iterparse(BytesIO(data)):
                         if node.tag == "MacroVariant":
@@ -69,6 +74,9 @@ def source_inventory(path, evidence=None):
                             variants.append((ft, view))
                             if ft == 1:
                                 points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
+                            if ft == 4 and earth is not None:
+                                overview.extend(dict(o, variant=view) for lib, o in objects
+                                                if libraries.get(lib) == "SPECIAL" and o["master"] == "13")
                             objects, libraries = [], {}
                         elif evidence is not None:
                             if node.tag == "ESymLib":
@@ -89,6 +97,8 @@ def source_inventory(path, evidence=None):
                 views[name] = variants
                 if evidence is not None and variants:
                     evidence[name] = points
+                    if earth is not None:
+                        earth["overviews"][name] = overview
             else:
                 photos[name] = hashlib.sha256(data).hexdigest()
     if not parts:
@@ -553,8 +563,23 @@ def relationships(part, variant, material, other, src, detail, targets):
             positions = src.get(scope, {}).get(kind + "_positions", [])
             nodes = [e for e in xml if LINKS.get(e.tag.lower()) == group]
             for i, link in enumerate(nodes):
-                counts["relationships"] += 1
                 number = link.get("partnr", "").strip()
+                raw = [list(a) for a in link.items()]
+                if component:
+                    raw = dict(kind=link.tag, attributes=raw)
+                    if link.text:
+                        raw["text"] = link.text
+                # A blank accessory slot (e.g. HIR.934888101) has no target.
+                # Its original record must survive at the same index. Consume
+                # no ADS row or pointer, so an invented link still fails.
+                if not number and not component:
+                    retained = i < len(positions) and positions[i] == raw
+                    counts["empty_accessories"] += 1
+                    counts["empty_accessories_retained"] += retained
+                    detail["empty_accessories"].append(dict(scope=scope, index=i, attrs=link.attrib,
+                                                            retained=retained))
+                    continue
+                counts["relationships"] += 1
                 target_variant = link.get("variant", "").strip()
                 options = [m for v, m in targets.get(number, []) if not target_variant or v == target_variant]
                 local = options[0] if len(options) == 1 else None
@@ -570,11 +595,6 @@ def relationships(part, variant, material, other, src, detail, targets):
                 else:
                     counts["target_match"] += 1
                     rows.remove(match)
-                raw = [list(a) for a in link.items()]
-                if component:
-                    raw = dict(kind=link.tag, attributes=raw)
-                    if link.text:
-                        raw["text"] = link.text
                 qualified = bool(match and ref and i < len(positions) and positions[i] == raw
                                  and ref.get("resolved") is bool(local)
                                  and ref.get("targetRefKey") == (local or {}).get("refKey")
@@ -608,9 +628,54 @@ def relationships(part, variant, material, other, src, detail, targets):
         counts["extra_pointers"] += len(refs)
 
 
-def compare(path, output):
+def sibling_checks(part, variant, material, src):
+    """A distinct key alone would still allow two variants to exchange templates."""
+    key = variant.attrib["P_ARTICLE_VARIANT"].strip()
+    number = material.get("materialNo", "")
+    order = variant.get("P_ARTICLE_ORDERNR", part.get("P_ARTICLE_ORDERNR", "")).strip()
+    labels = (material.get("specification") or "").split(" · ")
+    # The worker prefers the order number for materialNo. The full EPLAN
+    # identifier remains the source lookup key, including the manufacturer.
+    checks = dict(number=bool(number) and number == (order or part.attrib["P_ARTICLE_PARTNR"].strip()),
+                  order=not order or order == material.get("orderNo"),
+                  key=material.get("refKey") == f"mat::{number}::variant::{key}",
+                  label=[s for s in labels if s.startswith("Variant: ")] == [f"Variant: {key}"])
+    for name, xml in (("part", part), ("variant", variant)):
+        saved = src.get(name, {})
+        checks[name + "_fields"] = dict(saved.get("attributes", [])) == xml.attrib
+        templates = [[list(pair) for pair in node.items()] for node in xml.findall("functiontemplate")]
+        checks[name + "_templates"] = saved.get("function_templates") == templates
+    return checks
+
+
+def earth_checks(article, paths, earth, detail):
+    """Independent locations within an EDZ. Geometry cannot classify an earth pin."""
+    for match in detail["function_matches"]:
+        if match["definition"] not in ("300/2/4", "300/3/4") or match["description"] != "FE":
+            continue
+        pattern = article.get("P_ARTICLE_REF_TERMINAL_NAME")
+        terminals = earth["patterns"].get(pattern, [])
+        plug, pin = match["plug"], match["designation"]
+        positions = [p for t in terminals for p in t.findall("terminalPosition")
+                     if p.get("devicetag") == plug and p.get("name") == pin]
+        views = [o for path in paths for o in resolve(earth["overviews"], path) or []
+                 if o["plug"] == plug and o["designation"] == pin]
+        location = positions[0] if len(terminals) == len(positions) == 1 else None
+        overview = views[0] if len(views) == 1 else {}
+        verified = bool(plug and pin and location is not None and match["status"] == "signal_conflict"
+                        and match["matched"] == 1 and overview.get("definition") == match["definition"]
+                        and overview.get("description") == match["description"])
+        match["earth"] = dict(pattern=pattern, overview=overview, verified=verified,
+                              position={k: location.get(k) for k in ("pos", "xpos", "ypos", "zpos")}
+                              if location is not None else None)
+        detail["counts"]["earth_pins"] += 1
+        detail["counts"]["earth_verified"] += verified
+
+
+def compare(path, output, check_earth=False):
     evidence = {}
-    parts, photos, views, tags, definitions = source_inventory(path, evidence)
+    earth = dict(patterns=defaultdict(list), overviews={}) if check_earth else None
+    parts, photos, views, tags, definitions = source_inventory(path, evidence, earth)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
@@ -633,7 +698,8 @@ def compare(path, output):
         number = part.attrib["P_ARTICLE_PARTNR"]
         variants = part.findall("variant")
         ids = [v.get("P_ARTICLE_VARIANT", "").strip() for v in variants]
-        if len(ids) > 1 and all(ids) and len(set(ids)) == len(ids):
+        siblings = len(ids) > 1 and all(ids) and len(set(ids)) == len(ids)
+        if siblings:
             total["multi_variant_parts"] += 1
             total["sibling_variants"] += len(ids)
         for i, variant in enumerate(variants or [None]):
@@ -642,9 +708,13 @@ def compare(path, output):
             material, other, src = options.pop() if len(options) == 1 else ({}, {}, {})
             counts = Counter(expected=1, paired=int(bool(material)))
             detail = dict(part=number, variant=key, material=material.get("materialNo"), counts=counts,
-                          variant_fields=[], accessory_links=[], component_links=[], texts=[], nested=[], matched_views=[], unmatched_views=[],
+                          variant_fields=[], accessory_links=[], empty_accessories=[], component_links=[],
+                          texts=[], nested=[], matched_views=[], unmatched_views=[],
                           definitions=defaultdict(Counter), missing_links=[])
             result["details"].append(detail)
+            if siblings:
+                detail["sibling_checks"] = sibling_checks(part, variant, material, src)
+                counts["sibling_match"] += all(detail["sibling_checks"].values())
             if i == 0:
                 properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, result, detail)
             if variant is not None:
@@ -656,6 +726,8 @@ def compare(path, output):
             paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             functions(templates or part.findall("functiontemplate"), other, boxes, detail, objects)
+            if earth is not None:
+                earth_checks(article, paths, earth, detail)
             catalog(part, variant, src, material, definitions, detail)
             relationships(part, variant, material, other, src, detail, targets)
             total.update(counts)
@@ -667,7 +739,9 @@ def check_catalog(counts):
              ("secondary_names", "name_match"), ("nested", "nested_match"),
              ("property_values", "property_labels"), ("definitions", "definition_match"),
              ("accessories", "accessory_qualified"), ("components", "component_qualified"),
-             ("quantities", "quantity_match"), ("quantities", "quantity_labels")]
+             ("empty_accessories", "empty_accessories_retained"),
+             ("quantities", "quantity_match"), ("quantities", "quantity_labels"),
+             ("sibling_variants", "sibling_match")]
     unexpected = ("extra_text_fields", "extra_properties", "unexpected_definitions",
                   "extra_relationships", "extra_pointers", "invented_quantities")
     errors = [f"{b}={counts[b]}/{counts[a]}" for a, b in pairs if counts[a] != counts[b]]
@@ -684,6 +758,8 @@ if __name__ == "__main__":
                         help="Require complete template and terminal matches, including Phase 9 evidence and flags")
     parser.add_argument("--check-details", action="store_true",
                         help="Check Phase 10 function roles, raw designations, source objects and risk notices")
+    parser.add_argument("--check-earth", action="store_true",
+                        help="Require PE/FE cases with matching physical pins, multiline and overview, and check details")
     parser.add_argument("--require-variants", action="store_true",
                         help="Require sibling part variants in the input set and check the catalog")
     parser.add_argument("--require-quantities", action="store_true",
@@ -697,14 +773,17 @@ if __name__ == "__main__":
         record = {"file": path.name}
         try:
             record["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-            record.update(compare(path, args.ads_dir / (path.stem + ".ads")))
+            record.update(compare(path, args.ads_dir / (path.stem + ".ads"), args.check_earth))
             c = record["counts"]
             if c["paired"] != c["expected"] or c["paired"] != c["materials"]:
                 raise ValueError("Missing, extra or ambiguous material/variant")
             if args.check_catalog or args.require_variants or args.require_quantities:
                 check_catalog(c)
-            if args.check_details and (c["detail_match"] != c["detail_expected"] or c["unexpected_details"]
-                                       or c["missing_review_warning"] or c["quality_mismatch"]):
+            if args.check_earth and c["earth_verified"] != c["earth_pins"]:
+                raise ValueError(f"Earth evidence: {c['earth_verified']}/{c['earth_pins']} verified")
+            if (args.check_details or args.check_earth) and (
+                    c["detail_match"] != c["detail_expected"] or c["unexpected_details"]
+                    or c["missing_review_warning"] or c["quality_mismatch"]):
                 raise ValueError(f"Function details: {c['detail_match']}/{c['detail_expected']} matched, "
                                  f"{c['unexpected_details']} extra, {c['missing_review_warning']} warnings missing, "
                                  f"{c['quality_mismatch']} flags incorrect")
@@ -722,5 +801,8 @@ if __name__ == "__main__":
         failed = True
     if args.require_quantities and not verified["quantity_match"]:
         print("No verified component quantity in this set", file=sys.stderr)
+        failed = True
+    if args.check_earth and not verified["earth_verified"]:
+        print("No verified PE/FE location in this set", file=sys.stderr)
         failed = True
     raise SystemExit(int(failed))

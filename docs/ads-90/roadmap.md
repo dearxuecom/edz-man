@@ -13,6 +13,10 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 11 findings
+
+[Hirschmann results](phase11.md) establish sibling identity for 135 manufacturer parts in split EDZs. The next mapping work is to verify `103/1` plug definitions and `101/2` contact roles, then test the 1,258 templates and 988 supplied terminal labels across variants `1` and `CS`. Keep `NFD` empty. Check all 18 photo discrepancies. A manufacturer assembly with explicit per-component quantities and pin-specific PE/FE documentation remain outstanding.
+
 ## Phase 10 findings
 
 [Phase 10](phase10.md) verifies all 33 qualified function records. Keep the 14 source discrepancies visible. The available manuals establish one exact FE label and ten ground pins. Obtain the later G2 CPU 1216 and 1217 and CSM 1277 pin tables before classifying the remaining three. Test the [four proposed ADS definitions](ads-evolution.md) with importer support. Qualify independent manufacturer packages with `--require-variants` and `--require-quantities` before counting either case as tested.

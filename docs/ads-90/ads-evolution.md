@@ -1,12 +1,22 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 11 · Stable variant identity and empty templates
+
+The [Hirschmann run](phase11.md) provides 135 manufacturer examples for the variant proposal. A consumer that uses the order number as its only key could merge all three variants. The ADS 1.0 files use separate package keys and preserve the original variant ID in optional source data. Live importer behavior remains untested.
+
+| Proposed behavior | Acceptance check |
+|---|---|
+| Give a material a persistent source part and variant ID, independent of its displayed order number. Let component rows reference that pair with an explicit quantity. | Import and re-export HIR.14640 with three separate identities under order number 14640. Confirm that a missing quantity stays unspecified and that a sales pack never populates an assembly. |
+| Preserve an explicit empty function list separately from an unavailable list. | Keep NFD empty while variants 1 and CS each retain five different source templates. |
+| Keep connector mapping work in the converter until a catalog limitation is demonstrated. | Test the existing plug and contact definitions with the 988 terminal labels first. No ADS schema change is justified by the missing rows alone. |
 
 ## Phase 10 · Four missing definitions in ADS 1.0
 
