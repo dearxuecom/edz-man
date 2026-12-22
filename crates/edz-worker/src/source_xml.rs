@@ -18,6 +18,15 @@ use std::{
 const MAX_SOURCE: usize = 16 * 1024 * 1024;
 type Pairs = [(String, String)];
 
+/// Some EDZ exports (e.g. ABB SX-ARC1) carry the brand in the part XML
+/// and leave the optional manufacturer file explicitly blank in the manifest.
+/// A named file still needs to resolve. An omitted attribute is malformed.
+pub fn is_manufacturer_placeholder(kind: &str, role: &str, locator: Option<&str>) -> bool {
+    kind.eq_ignore_ascii_case("partxml")
+        && role.eq_ignore_ascii_case("manufacturer")
+        && locator == Some("")
+}
+
 fn attr<'a>(attrs: &'a Pairs, key: &str) -> Option<&'a str> {
     attrs
         .iter()
@@ -507,6 +516,10 @@ impl Collector {
             for item in entries {
                 let field = |k| attr(&item.attributes, k).unwrap_or_default().to_owned();
                 let kind = field("type");
+                let role = field("name");
+                if is_manufacturer_placeholder(&kind, &role, item.attribute("locator")) {
+                    continue;
+                }
                 let locator = field("locator");
                 let path = normalize(&format!("items/{kind}/{locator}"));
                 let resolved = inv.paths.get(&path) == Some(&1);
@@ -514,7 +527,7 @@ impl Collector {
                 counts.unresolved += usize::from(!resolved);
                 items.push(ManifestItem {
                     kind,
-                    role: field("name"),
+                    role,
                     locator,
                     resolved,
                 });

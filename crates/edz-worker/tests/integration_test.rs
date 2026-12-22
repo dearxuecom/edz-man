@@ -156,6 +156,8 @@ fn siemens_5sy_parse() {
 fn abb_single_part_parse() {
     let Some(pkg) = extract("ABB.2CSA255908R9135.edz") else { return };
     assert_eq!(pkg.parts.len(), 1);
+    let manifest = pkg.metadata.archive.as_ref().unwrap().manifest.as_ref().unwrap();
+    assert_eq!((manifest.items, manifest.unresolved), (5, 0));
     let p = &pkg.parts[0];
     assert!(!p.source_number.is_empty());
     assert!(!p.connection_points.is_empty(), "ABB 样本应有连接点");

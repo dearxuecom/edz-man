@@ -18,6 +18,8 @@ mod ema_anchors;
 mod ema_topology;
 mod picture;
 
+pub use source_xml::is_manufacturer_placeholder;
+
 use intermediate::IntermediatePackage;
 use limits::ResourceLimits;
 

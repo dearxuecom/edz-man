@@ -250,6 +250,11 @@ impl Catalog {
                 ensure!(!ty.contains(['/', '\\']), "清单 {key} 条目类型无效 {ty:?}");
                 relative_file(ty)?;
                 let role = node.attribute("name").unwrap_or("");
+                // Keep the placeholder in the raw package XML for EDZ round trips.
+                // It names no file, so it must not participate in lookup or CRC checks.
+                if edz_worker::is_manufacturer_placeholder(ty, role, node.attribute("locator")) {
+                    continue;
+                }
                 let mut path = format!("items/{ty}/");
                 if let Some(attr) = node
                     .attribute_node("locator")

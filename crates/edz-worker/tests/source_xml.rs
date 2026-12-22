@@ -57,7 +57,7 @@ fn metadata_probe_omits_source_payload() {
 
 #[test]
 fn inventory_is_physical_and_source_roles_are_distinct() {
-    // Two references to one file, a missing resource, a box and duplicate PE.
+    // Two references to one file, a blank ABB placeholder, a missing resource, a box and duplicate PE.
     let part = r#"<partsmanagement length-unit="mm" weight-unit="kg">
         <part P_ARTICLE_PARTNR="ABB.A" P_ARTICLE_NOTE="Voltage: 400 V&#10;Power：5.5 kW">
           <functiontemplate pos="1" functiondefcategory="1303" functiondefgroup="1" functiondefid="1"/>
@@ -67,6 +67,7 @@ fn inventory_is_physical_and_source_roles_are_distinct() {
         </part></partsmanagement>"#;
     let manifest = r#"<manifest><packages><package type="part" key="ABB.A"><items>
       <item type="partxml" name="part" locator="a.part.xml"/>
+      <item type="partxml" name="manufacturer" locator=""/>
       <item type="partxml" name="manufacturer" locator="ABB\a.xml"/>
       <item type="partxml" name="supplier" locator="ABB\a.xml"/>
       <item type="picture" name="picturefile" locator="gone.jpg"/>
@@ -104,6 +105,7 @@ fn inventory_is_physical_and_source_roles_are_distinct() {
         let src = part.eplan_source.as_ref().unwrap();
         assert_eq!(src.length_unit.as_deref(), Some("mm"));
         assert_eq!(src.weight_unit.as_deref(), Some("kg"));
+        assert_eq!(src.manifest_items.len(), 4);
         assert_eq!(src.manifest_items.iter().filter(|i| i.resolved).count(), 3);
         assert_eq!(
             src.note_fields,

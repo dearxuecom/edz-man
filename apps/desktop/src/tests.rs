@@ -142,6 +142,40 @@ fn directory_markers_and_relative_names_survive_selection() -> anyhow::Result<()
 }
 
 #[test]
+fn abb_empty_manufacturer_is_not_a_file_but_survives_edz_export() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let placeholder = r#"<item type="partxml" name="manufacturer" locator=""/>"#;
+    let catalog = fixture(dir.path(), placeholder)?;
+    let subset = catalog.select(&[0], false)?;
+    assert!(subset.manifest.contains(placeholder));
+    assert!(subset.files.contains("items/partxml/TEST.manufacturer.xml"));
+    assert!(!subset.files.contains("items/partxml/"));
+    assert_eq!(catalog.rows[0].brand, "TEST");
+    let control = Control::default();
+    let result = export::run(&catalog, &opts(), dir.path(), &control, |_| {})?;
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    let copy = Catalog::open(&result.files[0], |_, _| {})?;
+    assert!(copy.select(&[0], false)?.manifest.contains(placeholder));
+    assert_eq!(
+        export::convert_ads(&copy, &[0], &control, true, true)?.count,
+        1
+    );
+
+    for invalid in [
+        r#"<item type="partxml" name="manufacturer" locator="missing.xml"/>"#,
+        r#"<item type="partxml" name="manufacturer"/>"#,
+        r#"<item type="partxml" name="part" locator=""/>"#,
+        r#"<item type="macro" name="manufacturer" locator=""/>"#,
+    ] {
+        assert!(
+            fixture(dir.path(), invalid)?.select(&[0], false).is_err(),
+            "{invalid}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_locator_is_a_missing_file_on_its_own_part() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let c = fixture(

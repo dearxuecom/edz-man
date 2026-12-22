@@ -1,7 +1,7 @@
 {
   "name": "@edz/extension",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "description": "EDZ → ADS 浏览器转换器（Chrome MV3 侧栏，纯 WASM 本地转换）",
   "scripts": {

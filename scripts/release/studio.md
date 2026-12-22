@@ -1,6 +1,6 @@
 ## EDZ Studio
 
-0.3.3 兼容更多 EDZ 包内目录写法。清单缺少文件名时，可以继续浏览和导出其他完整部件。点击部件号旁的双页图标复制完整编号。窗口四周新增 1 像素边线。
+0.3.4 修复 ABB 等部件包中空制造商引用引起的 `items/partxml/` 报错，兼容更多 EDZ 目录写法。点击部件号旁的双页图标即可复制完整编号。窗口四周新增 1 像素边线。
 
 下载 **edz-studio-windows-x64** 或 **edz-studio-macos-universal** 开头的 ZIP，完整解压后运行 `edz-desktop.exe` 或 `EDZ Studio.app`。桌面包已包含 Chrome 扩展。无需另装 CLI、EPLAN 或 WebView2。
 
