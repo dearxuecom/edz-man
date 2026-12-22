@@ -43,6 +43,10 @@ const cardPe = leaf(3943, card, 'PLC 连接点, PLC卡电源(PE)')
 const supplyPe = leaf(3954, supply, 'PLC 连接点, PLC电源(PE)')
 const cardL = leaf(3940, card, 'PLC 连接点, PLC卡电源(L)')
 const supplyL = leaf(3952, supply, 'PLC 连接点, PLC电源(L)')
+const cardNeutral = leaf(3942, card, 'PLC 连接点, PLC卡电源(N)')
+const cardUnspecified = leaf(3492, card, 'PLC 连接点, PLC卡电源(未定义)')
+const cardMinus = leaf(3939, card, 'PLC 连接点, PLC卡电源(-)')
+const supplyMinus = leaf(3951, supply, 'PLC 连接点, PLC电源(-)')
 const plcTargets = new Map([
   ['1/1', regular],
   ['1/2', leaf(3487, io, 'PLC 连接点, 数字输入')],
@@ -51,8 +55,8 @@ const plcTargets = new Map([
   ['1/5', leaf(3491, io, 'PLC 连接点, 模拟输出')],
   ['1/6', leaf(3935, io, 'PLC 连接点, 多功能')],
   ['2/2', cardL],
-  ['2/3', leaf(3942, card, 'PLC 连接点, PLC卡电源(N)')],
-  ['2/4', leaf(3492, card, 'PLC 连接点, PLC卡电源(未定义)')],
+  ['2/3', cardNeutral],
+  ['2/4', cardUnspecified],
   ['2/5', cardL],
   ['2/6', leaf(3941, card, 'PLC 连接点, PLC卡电源(M)')],
   ['3/2', supplyL],
@@ -92,7 +96,7 @@ export function isConnectorDefinition(name: string | undefined): boolean {
 }
 
 export function isSourcePoint(name: string | undefined): boolean {
-  return [...plcTargets.values(), switchPort, doublePlc, variablePlc, cardPe, supplyPe,
+  return [...plcTargets.values(), switchPort, doublePlc, variablePlc, cardPe, supplyPe, cardMinus, supplyMinus,
     specialNo, specialNc, delayedNo, delayedNc, mainNo].some(t => t.featureDefinition === name)
 }
 
@@ -190,6 +194,32 @@ function validSwitchPort(t: ReturnType<typeof fields>) {
     !/^\.+$/.test(t.plug) && !/^\.+$/.test(t.raw.trim())
 }
 
+// A /7 alone cannot select a polarity. Hirschmann uses it for 0V, N
+// and dual-rated N/-. Check the companion pin within the same variant.
+function powerPoint(t: ReturnType<typeof fields>, source: ReturnType<typeof sourceTemplates>) {
+  const { plug, raw, desc, definition: [, group, id] } = t
+  const pin = raw.trim()
+  if (!pin || /[;¶\s]/.test(plug + raw) || /^\.+$/.test(pin) || /^\.+$/.test(plug)) return
+  const at = (designation: string) => source.filter(s => s.plug === plug && s.raw.trim() === designation)
+  if (at(pin).length !== 1) return
+  if (id === '1') {
+    // idx1 can say "n.c." even on R1_in. Preserve connectiondescription.
+    if (/^(?:n\.c\.|R\d+_(?:in|out))$/.test(desc)) return cardUnspecified
+    return
+  }
+  if (/^0 ?V(?:_P\d+| GND)?$/.test(desc)) return group === '2' ? cardMinus : supplyMinus
+  if (!plug || pin !== '2') return
+  const mates = at('1')
+  if (mates.length !== 1 || !mates[0].unique) return
+  const code = mates[0].definition.join('/')
+  const pair = mates[0].desc
+  if (group === '3' && code === '300/1/2' && pair === 'DI+' && desc === 'DI-') return supplyMinus
+  if (group === '2' && code === '300/2/5') {
+    if (pair === 'L' && desc === 'N') return cardNeutral
+    if (pair === 'L/+' && desc === 'N/-') return cardUnspecified
+  }
+}
+
 // Check the owner's multiline O17 objects independently of drawing export.
 // Variable PLC points use the primary view. A power pin can occur only in
 // another representation. Reject ambiguous objects before comparing codes.
@@ -284,25 +314,33 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
   if (!source) return matches
   const physical = new Set(part.connection_points?.map(c => c.pin))
   let index = 0
-  for (const [sourceIndex, t] of sourceTemplates(part).entries()) {
+  const records = sourceTemplates(part)
+  for (const [sourceIndex, t] of records.entries()) {
     const { raw, plug: terminal, desc, definition: [category, group, id] } = t
     const designation = raw.trim()
     if (!designation) continue
     const f = part.features[index++]
     if (!f || f.index !== index - 1 || f.feature_type !== 'function-template' || !f.pins?.length) continue
     const pin = terminal ? terminal + '.' + designation : designation
-    if (pin.split(/\s+/).join(' ') !== f.pins.join(' ')) continue
     const key = group + '/' + id
+    const powerTemplate = category === '300' && (key === '2/7' || key === '2/1' || key === '3/7')
+    const samePin = pin.split(/\s+/).join(' ') === f.pins.join(' ')
+    if (!samePin && !powerTemplate) continue
     const description = desc.includes('@') ? f.name : desc
     const connection = category === '1302' || category === '300'
     const match = (target: FeatureTarget | null, approximate = false,
       extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'detail'>) =>
       matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
-    const linked = verifiedTemplate(f, sourceIndex, t)
+    const linked = samePin && verifiedTemplate(f, sourceIndex, t)
     if (linked) indices?.set(f, sourceIndex)
     const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
     const labels = slots.filter(Boolean).map(s => terminal ? terminal + '.' + s : s)
-    if (category === '300' && key === '4/5') {
+    if (powerTemplate) {
+      const target = linked && powerPoint(t, records)
+      if (!target) match(null)
+      else match(target, desc === 'N/-', { labels, plug: terminal,
+        featureDesc: desc === 'N/-' ? '源信号 N/-，请核对中性线或负极' : undefined })
+    } else if (category === '300' && key === '4/5') {
       // Keep the part template authoritative even if a drawing uses a
       // different port label. Never substitute the general 4/1 symbol.
       if (linked && validSwitchPort(t)) match(switchPort, false, { labels, plug: terminal })

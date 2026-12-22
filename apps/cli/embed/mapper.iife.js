@@ -855,6 +855,10 @@ var EdzMapper = (() => {
   var supplyPe = leaf(3954, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(PE)");
   var cardL = leaf(3940, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(L)");
   var supplyL = leaf(3952, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(L)");
+  var cardNeutral = leaf(3942, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(N)");
+  var cardUnspecified = leaf(3492, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(\u672A\u5B9A\u4E49)");
+  var cardMinus = leaf(3939, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(-)");
+  var supplyMinus = leaf(3951, supply, "PLC \u8FDE\u63A5\u70B9, PLC\u7535\u6E90(-)");
   var plcTargets = /* @__PURE__ */ new Map([
     ["1/1", regular],
     ["1/2", leaf(3487, io, "PLC \u8FDE\u63A5\u70B9, \u6570\u5B57\u8F93\u5165")],
@@ -863,8 +867,8 @@ var EdzMapper = (() => {
     ["1/5", leaf(3491, io, "PLC \u8FDE\u63A5\u70B9, \u6A21\u62DF\u8F93\u51FA")],
     ["1/6", leaf(3935, io, "PLC \u8FDE\u63A5\u70B9, \u591A\u529F\u80FD")],
     ["2/2", cardL],
-    ["2/3", leaf(3942, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(N)")],
-    ["2/4", leaf(3492, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(\u672A\u5B9A\u4E49)")],
+    ["2/3", cardNeutral],
+    ["2/4", cardUnspecified],
     ["2/5", cardL],
     ["2/6", leaf(3941, card, "PLC \u8FDE\u63A5\u70B9, PLC\u5361\u7535\u6E90(M)")],
     ["3/2", supplyL],
@@ -914,6 +918,8 @@ var EdzMapper = (() => {
       variablePlc,
       cardPe,
       supplyPe,
+      cardMinus,
+      supplyMinus,
       specialNo,
       specialNc,
       delayedNo,
@@ -997,6 +1003,37 @@ var EdzMapper = (() => {
   }
   function validSwitchPort(t) {
     return t.unique && !!t.plug && !/[;¶\r\n]/.test(t.plug + t.raw) && !/^\.+$/.test(t.plug) && !/^\.+$/.test(t.raw.trim());
+  }
+  function powerPoint(t, source) {
+    const { plug, raw, desc, definition: [, group, id] } = t;
+    const pin = raw.trim();
+    if (!pin || /[;¶\s]/.test(plug + raw) || /^\.+$/.test(pin) || /^\.+$/.test(plug))
+      return;
+    const at = (designation) => source.filter((s) => s.plug === plug && s.raw.trim() === designation);
+    if (at(pin).length !== 1)
+      return;
+    if (id === "1") {
+      if (/^(?:n\.c\.|R\d+_(?:in|out))$/.test(desc))
+        return cardUnspecified;
+      return;
+    }
+    if (/^0 ?V(?:_P\d+| GND)?$/.test(desc))
+      return group === "2" ? cardMinus : supplyMinus;
+    if (!plug || pin !== "2")
+      return;
+    const mates = at("1");
+    if (mates.length !== 1 || !mates[0].unique)
+      return;
+    const code = mates[0].definition.join("/");
+    const pair = mates[0].desc;
+    if (group === "3" && code === "300/1/2" && pair === "DI+" && desc === "DI-")
+      return supplyMinus;
+    if (group === "2" && code === "300/2/5") {
+      if (pair === "L" && desc === "N")
+        return cardNeutral;
+      if (pair === "L/+" && desc === "N/-")
+        return cardUnspecified;
+    }
   }
   function evidence(part, t, master) {
     const slots = t.raw.split(/\r?\n|¶/).map((s) => s.trim());
@@ -1083,7 +1120,8 @@ var EdzMapper = (() => {
       return matches;
     const physical = new Set(part.connection_points?.map((c) => c.pin));
     let index = 0;
-    for (const [sourceIndex, t] of sourceTemplates(part).entries()) {
+    const records = sourceTemplates(part);
+    for (const [sourceIndex, t] of records.entries()) {
       const { raw, plug: terminal, desc, definition: [category, group, id] } = t;
       const designation = raw.trim();
       if (!designation)
@@ -1092,18 +1130,30 @@ var EdzMapper = (() => {
       if (!f || f.index !== index - 1 || f.feature_type !== "function-template" || !f.pins?.length)
         continue;
       const pin = terminal ? terminal + "." + designation : designation;
-      if (pin.split(/\s+/).join(" ") !== f.pins.join(" "))
-        continue;
       const key3 = group + "/" + id;
+      const powerTemplate = category === "300" && (key3 === "2/7" || key3 === "2/1" || key3 === "3/7");
+      const samePin = pin.split(/\s+/).join(" ") === f.pins.join(" ");
+      if (!samePin && !powerTemplate)
+        continue;
       const description = desc.includes("@") ? f.name : desc;
       const connection = category === "1302" || category === "300";
       const match = (target, approximate = false, extra) => matches.set(f, { target, approximate, connection, description, definition: category + "/" + key3, ...extra });
-      const linked = verifiedTemplate(f, sourceIndex, t);
+      const linked = samePin && verifiedTemplate(f, sourceIndex, t);
       if (linked)
         indices?.set(f, sourceIndex);
       const slots = raw.split(/\r?\n|¶/).map((s) => s.trim());
       const labels = slots.filter(Boolean).map((s) => terminal ? terminal + "." + s : s);
-      if (category === "300" && key3 === "4/5") {
+      if (powerTemplate) {
+        const target = linked && powerPoint(t, records);
+        if (!target)
+          match(null);
+        else
+          match(target, desc === "N/-", {
+            labels,
+            plug: terminal,
+            featureDesc: desc === "N/-" ? "\u6E90\u4FE1\u53F7 N/-\uFF0C\u8BF7\u6838\u5BF9\u4E2D\u6027\u7EBF\u6216\u8D1F\u6781" : void 0
+          });
+      } else if (category === "300" && key3 === "4/5") {
         if (linked && validSwitchPort(t))
           match(switchPort, false, { labels, plug: terminal });
         else

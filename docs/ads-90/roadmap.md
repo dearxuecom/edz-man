@@ -13,6 +13,12 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 15 findings
+
+[Phase 15](phase15.md) recovered all [297 power rows](phase15-rows.csv) in [133 files](phase15-files.csv). Keep the six `N/-` ratings marked for review until ADS can express both possible roles. Unflagged function candidates reached 4,156 of 4,518 (92.0%) for this catalog.
+
+Next, review the 35 `430/1/1` and 13 `1302/99/1` templates against their physical designations and original macros. Together they account for 48 of the 63 remaining gaps. Track the 299 approximate rows separately, starting with 216 `300/2/5` records. Recheck both ends of any dual AC/DC input before changing the positive side.
+
 ## Phase 14 findings
 
 [Phase 14](phase14.md) recovered all 392 cable templates. Keep [the 98 cable parts](phase14-files.csv) as a regression set. Next, investigate the 215 unmatched `300/2/7` templates. Review their power designations and check the related `300/3/7` records separately before selecting native ADS entries. Of the other unmatched templates, 66 are `300/2/1` and 35 are `430/1/1`. The 293 approximate mappings remain a separate task.

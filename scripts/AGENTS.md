@@ -33,6 +33,7 @@
 | `acs510-verify.mjs` | `node scripts/e2e/acs510-verify.mjs <ACS510.edz>` | 原始样本及最新 WASM、mapper 构建产物，核对归档、清单、原图、品牌系列、材料规格、原生设备盒、端点、材料行、76 处重复 PE 的跨视图行号、面板、虚线和文字。另测关闭备注 |
 | `edz-coverage.mjs` | `node scripts/e2e/edz-coverage.mjs .scratch/ads a.edz b.edz` | 逐文件运行 WASM 和 mapper，开启宏和备注，解包校验，拒绝覆盖旧文件，输出 JSON Lines |
 | `edz-panel-verify.mjs` | `node scripts/e2e/edz-panel-verify.mjs .scratch/ads F17.edz F18.edz` | 对照两个双面板样本的 A、B 变体，独立核对等比拟合、端点、顶点和文字 |
+| [第十五阶段实测](../docs/ads-90/phase15.md) | `python3 scripts/e2e/edz-coverage.py --require-power-points .scratch/power-ads .scratch/power/*.edz` | 检查三类电源行的源索引、类型、插头、编号、信号、顺序、近似标志及复核提示。至少须有一条目标记录，多线图证据另计 |
 | [第十四阶段实测](../docs/ads-90/phase14.md) | `python3 scripts/e2e/edz-coverage.py --require-cables --check-functions .scratch/cable-ads .scratch/cables/*.edz` | 核验电缆主行、芯线顺序、颜色、截面积、单位、原始模板及宏绑定。输入集必须包含电缆定义和芯线 |
 | [第十三阶段实测](../docs/ads-90/phase13.md) | `python3 scripts/e2e/edz-coverage.py --require-switch-ports .scratch/phase13-ads .scratch/hir/*.edz` | 要求存在 `300/4/5`，逐行核对开关端口的定义、编号、说明、顺序、宏绑定和原模板。多线与总览图的一致性独立统计，其他功能族允许存在缺口 |
 | [第十二阶段实测](../docs/ads-90/phase12.md) | `python3 scripts/e2e/edz-coverage.py --require-connectors --require-variants .scratch/connector-ads .scratch/connectors/*.edz` | 对 135 份多变体包核对插头主功能、插针符号、PE 叶名、代号、顺序和空变体 |

@@ -304,6 +304,43 @@ def connector_match(code, header, props, index, row):
 
 
 SWITCH_PORT = "网络电缆连接点/总线电缆连接点, 开关连接点"
+POWER_CODES = {"300/2/7", "300/2/1", "300/3/7"}
+POWER_NAMES = {
+    "card_minus": "PLC 连接点, PLC卡电源(-)",
+    "card_neutral": "PLC 连接点, PLC卡电源(N)",
+    "card_dual": "PLC 连接点, PLC卡电源(未定义)",
+    "card_unspecified": "PLC 连接点, PLC卡电源(未定义)",
+    "supply_minus": "PLC 连接点, PLC电源(-)",
+}
+
+
+def power_match(code, plug, pin, desc, row, approx, terminals):
+    """Verify the observed signal pairs independently of the mapper and of idx1."""
+    if (not pin or re.search(r"[;\s¶]", plug + pin) or re.fullmatch(r"\.+", pin)
+            or re.fullmatch(r"\.+", plug) or len(terminals[plug, pin]) != 1):
+        return
+    kind = None
+    if code == "300/2/1" and re.fullmatch(r"n\.c\.|R[0-9]+_(in|out)", desc or ""):
+        kind = "card_unspecified"
+    elif code in ("300/2/7", "300/3/7") and re.fullmatch(r"0 ?V(_P[0-9]+| GND)?", desc or ""):
+        kind = "card_minus" if code == "300/2/7" else "supply_minus"
+    elif plug and pin == "2":
+        mates = terminals.get((plug, "1"), [])
+        if len(mates) == 1:
+            kind = {
+                ("300/2/7", "N", ("300/2/5", "L")): "card_neutral",
+                ("300/2/7", "N/-", ("300/2/5", "L/+")): "card_dual",
+                ("300/3/7", "DI-", ("300/1/2", "DI+")): "supply_minus",
+            }.get((code, desc, mates[0]))
+    dual = kind == "card_dual"
+    if (kind and row.get("featureDefinition") == POWER_NAMES[kind] and row.get("isMainFunction") is False
+            and row.get("linkPointIndex") == (plug + "." + pin if plug else pin)
+            and row.get("plugLocationAuto") == (plug or None) and row.get("linkPointDesc") == desc
+            and row.get("featureDesc") == ("源信号 N/-，请核对中性线或负极" if dual else None)
+            and (row["id"] in approx) == dual
+            and not any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "symbolName",
+                                           "symbolLibraryName", "potentialType"))):
+        return kind
 
 
 def cable_match(code, index, props, row, article):
@@ -433,11 +470,18 @@ def functions(templates, other, boxes, detail, objects, article=None):
         used.add(rid)
     header = None
     switch_ids = []
+    power_ids = []
+    terminals = defaultdict(list)
+    records = []
+    for t in templates:
+        attrs = {k.lower(): v.strip() for k, v in t.attrib.items()}
+        code = "/".join(attrs.get("functiondef" + k, "?") for k in ("category", "group", "id"))
+        records.append((t, attrs, code))
+        terminals[attrs.get("terminalnr", ""), attrs.get("connectiondesignation", "")].append(
+            (code, attrs.get("connectiondescription")))
     positions = Counter(t.get("pos", "").strip() for t in templates)
     wire_count = (article or {}).get("P_ARTICLE_CABLEWIRECOUNT", "").strip()
-    for i, template in enumerate(templates):
-        props = {k.lower(): v.strip() for k, v in template.attrib.items()}
-        definition = "/".join(props.get("functiondef" + k, "?") for k in ("category", "group", "id"))
+    for i, (template, props, definition) in enumerate(records):
         if i == 0:
             header = definition
         counts["templates"] += 1
@@ -474,6 +518,23 @@ def functions(templates, other, boxes, detail, objects, article=None):
                     counts["slots_cable"] += 1
                     counts["cable_sized" if "cabDiameter" in row else "cable_unsized"] += 1
                     proof = dict(color=row["cableColor"], size=row.get("cabDiameter"), unit=row.get("cabUnit"))
+        elif definition in POWER_CODES:
+            counts["power_templates"] += 1
+            hits = [o for o in objects if not o.get("overview") and o["master"] == "34"
+                    and o["definition"] == definition and o["plug"] == plug and o["designation"] == raw
+                    and o["description"] == desc]
+            proof = dict(multiline=hits[0]["object"] if len(hits) == 1 else None, idx1=props.get("idx1"))
+            counts["power_multiline"] += int(bool(proof["multiline"]))
+            if (i in references and props.get("pos") and positions[props["pos"]] == 1
+                    and len(props) == len(template.attrib) and len(by_pin[pin]) == 1):
+                kind = power_match(definition, plug, raw, desc, row, approx, terminals)
+            if kind:
+                power_ids.append(row["id"])
+                counts["power_match"] += 1
+                counts[kind] += 1
+                counts["slots_label"] += 1
+                counts["slots_desc"] += 1
+                slots = 1
         elif definition == "300/4/5":
             counts["switch_templates"] += 1
             # Drawings may omit or contradict the part designation. Report
@@ -567,6 +628,13 @@ def functions(templates, other, boxes, detail, objects, article=None):
     saved_ports = [r["id"] for r in other.get("features", []) if r.get("featureDefinition") == SWITCH_PORT]
     if saved_ports != switch_ids or switch_ids != sorted(switch_ids):
         counts["switch_mismatch"] += 1
+    if power_ids:
+        # Include other families in the position check. Even the sole
+        # power point on a part must retain its place in the saved list.
+        order = list(by_id)
+        if power_ids != sorted(power_ids) or any(
+                rid not in range(1, len(order) + 1) or order[rid - 1] != rid for rid in power_ids):
+            counts["power_mismatch"] += 1
     counts["unexpected_details"] += sum(details.values())
     for key, ids in quality_rows.items():
         if sorted(ext.get(key, [])) != sorted(ids):
@@ -863,12 +931,14 @@ def compare(path, output, check_earth=False):
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             effective = templates or part.findall("functiontemplate")
             functions(effective, other, boxes, detail, objects, article)
-            if counts["switch_templates"] or counts["cable_templates"]:
+            if counts["switch_templates"] or counts["cable_templates"] or counts["power_templates"]:
                 saved = src.get("variant" if templates else "part", {}).get("function_templates")
                 expected = [[list(pair) for pair in node.items()] for node in effective]
                 mismatch = material.get("macroRefKey") or saved != expected
                 if counts["switch_templates"] and mismatch:
                     counts["switch_mismatch"] += 1
+                if counts["power_templates"] and mismatch:
+                    counts["power_mismatch"] += 1
                 if counts["cable_templates"] and (mismatch or counts["cable_templates"] != len(effective)
                                                   or len(other.get("features", [])) != len(effective)):
                     counts["cable_mismatch"] += 1
@@ -917,6 +987,8 @@ if __name__ == "__main__":
                         help="Require 300/4/5 templates and verify each native switch port independently of other families")
     parser.add_argument("--require-cables", action="store_true",
                         help="Require and verify native 400/1/1 cable definitions and 4/1/4 cores")
+    parser.add_argument("--require-power-points", action="store_true",
+                        help="Verify 300/2/7, 300/2/1 and 300/3/7 power rows including N/- review flags")
     parser.add_argument("--require-quantities", action="store_true",
                         help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
@@ -939,6 +1011,10 @@ if __name__ == "__main__":
             if args.require_switch_ports and (c["switch_match"] != c["switch_templates"] or c["switch_mismatch"]):
                 raise ValueError(f"Switch ports: {c['switch_match']}/{c['switch_templates']} verified, "
                                  f"{c['switch_mismatch']} order, source or binding errors")
+            if (args.require_power_points or args.check_functions) and (
+                    c["power_match"] != c["power_templates"] or c["power_mismatch"]):
+                raise ValueError(f"Power points: {c['power_match']}/{c['power_templates']} verified, "
+                                 f"{c['power_mismatch']} order, source or binding errors")
             if (args.require_cables or args.check_functions) and (
                     c["cable_match"] != c["cable_templates"] or c["cable_mismatch"]):
                 raise ValueError(f"Cables: {c['cable_match']}/{c['cable_templates']} verified, "
@@ -968,6 +1044,9 @@ if __name__ == "__main__":
         failed = True
     if args.require_switch_ports and not verified["switch_match"]:
         print("No verified 300/4/5 switch ports in this set", file=sys.stderr)
+        failed = True
+    if args.require_power_points and not verified["power_match"]:
+        print("No verified 300/2/7, 300/2/1 or 300/3/7 power points in this set", file=sys.stderr)
         failed = True
     if args.require_cables and not (verified["cable_definition"] and verified["cable_core"]):
         print("No verified 400/1/1 cable definition and 4/1/4 cores in this set", file=sys.stderr)

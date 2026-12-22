@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Phase 15 · Hirschmann power connections](phase15.md)** · [133 parts](phase15-files.csv) · [297 rows](phase15-rows.csv). All 297 have saved power rows and matching multiline objects. Six `N/-` rows retain an explicit review note and count as approximate. Across all 474 files, 4,156 of 4,518 templates (92.0%) have unflagged native candidates.
+
 **[Phase 14 · Cable definitions and conductor fields](phase14.md)** · [98 parts](phase14-files.csv) · [392 rows](phase14-rows.csv). The converter now writes 98 cable definitions and 294 cores, including 291 with verified cross-sections. The other three retain their colors without a size. Across 474 files, 3,865 of 4,518 templates have native candidates, 293 remain approximate and 360 remain unmatched.
 
 **[Phase 13 · Native Hirschmann switch ports](phase13.md)** · [174 affected files](phase13-files.csv) · [19 drawing exceptions](phase13-review.csv). All 1,712 `300/4/5` ports now have native rows. The 101 plug-only rows keep a null pin. Across 474 files, 3,473 of 4,518 templates have native candidates, 293 remain approximate and 752 remain unmatched.

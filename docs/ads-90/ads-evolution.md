@@ -1,12 +1,20 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 14 evidence](phase14.md) · [Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 15 evidence](phase15.md) · [Phase 14 evidence](phase14.md) · [Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 15 · Dual AC/DC ratings and unspecified contacts
+
+[Six Hirschmann pins](phase15-rows.csv) carry `N/-` opposite `L/+` on the same connector. The [ADS catalog](../../packages/ads-mapper/src/system-catalog.json) offers neutral, negative and unspecified card power separately. Selecting just neutral or just negative loses one supported use. ADS 1.0 currently gets the unspecified definition, `N/-` in `linkPointDesc` and a review note in `featureDesc`. The optional extension flags the approximation.
+
+Add a structured way to preserve a pair of alternative ratings on a connection, linked to its companion by plug and pin. Keep the manufacturer's signal text independent of the power family and allow an unknown role. The 66 unspecified card points include 22 labeled `n.c.` and 44 labeled `R1_in`, `R1_out`, `R2_in` or `R2_out`. For the latter, the source `idx1` also reads `n.c.`. A label alone cannot establish a contact type.
+
+For acceptance, import and re-export HIR.GRS1030-16T9SM9Z9HHSE2SXX.X with both ratings intact and no forced polarity. Check HIR.MS20-0800SAAEHHXX.X. for distinct relay signals after attaching its drawing. These are proposed importer tests. Phase 15 changes the EDZ converter only.
 
 ## Phase 14 · Preserve cable columns when a macro is present
 

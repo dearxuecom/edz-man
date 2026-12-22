@@ -1215,6 +1215,68 @@ describe('EPLAN 源模板与窗口宏', () => {
     }
   })
 
+  it('300 电源按卡电源和电源分组，保留回路后缀、未接和继电器信号', () => {
+    const p = linked([
+      ['300/2/7', '2', '0V'], ['300/2/7', '2-', '0V_P1', 'X1'], ['300/2/7', '1b', '0 V', 'X1'],
+      ['300/2/1', '3', 'R1_in', 'X1'], ['300/2/1', '4', 'R1_out', 'X1'],
+      ['300/2/1', '2', 'n.c.', 'X2'], ['300/3/7', '4', '0V GND', 'X2'],
+      ['300/1/2', '1', 'DI+', 'X3'], ['300/3/7', '2', 'DI-', 'X3'],
+    ])
+    p.eplan_source!.part.function_templates[3].push(['idx1', 'n.c.'])
+    multiline(p, 0, [['300/2/7', '34', '2-', 'X1', '0V_P1']])
+    const { ads, rows, ext } = convert(p)
+    const card = 'PLC 连接点, PLC卡电源(-)'
+    const other = 'PLC 连接点, PLC卡电源(未定义)'
+    const supply = 'PLC 连接点, PLC电源(-)'
+    for (const [name, featureId] of [[card, 3939], [other, 3492], [supply, 3951]] as const) {
+      const path = ads.resources.features.find(f => f.name === name)!.featurePath
+      expect([...catalog.withSymbol, ...catalog.nameOnly].filter(f => f.name === name))
+        .toEqual([expect.objectContaining({ featureId, path, leaf: true })])
+    }
+    expect(rows).toEqual([
+      [card, '2', '0V'], [card, 'X1.2-', '0V_P1'], [card, 'X1.1b', '0 V'],
+      [other, 'X1.3', 'R1_in'], [other, 'X1.4', 'R1_out'], [other, 'X2.2', 'n.c.'],
+      [supply, 'X2.4', '0V GND'], ['PLC 连接点, 数字输入', 'X3.1', 'DI+'], [supply, 'X3.2', 'DI-'],
+    ].map(([featureDefinition, linkPointIndex, linkPointDesc], i) => ({
+      id: i + 1, isMainFunction: false, featureDefinition, linkPointIndex, linkPointDesc,
+      plugLocationAuto: featureDefinition !== 'PLC 连接点, 数字输入' && linkPointIndex.includes('.')
+        ? linkPointIndex.split('.')[0] : undefined,
+    })))
+    expect(ext.templateRows).toEqual(rows.map((_: unknown, i: number) => ({ templateIndex: i, rowId: i + 1 })))
+    expect(ext.approximateRowIds).toBeUndefined()
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(convert(p, false, false).rows).toEqual(rows)
+  })
+
+  it('同插头 L/N 可以确认中性线，L/+ 和 N/- 用未定义卡电源并保留复核提示', () => {
+    const p = linked([
+      ['300/2/5', '1', 'L', 'X1'], ['300/2/7', '2', 'N', 'X1'],
+      ['300/2/5', '1', 'L/+', 'X2'], ['300/2/7', '2', 'N/-', 'X2'],
+    ])
+    const { rows, ext } = convert(p)
+    expect(rows[1]).toMatchObject({ featureDefinition: 'PLC 连接点, PLC卡电源(N)', linkPointDesc: 'N' })
+    expect(rows[3]).toEqual({ id: 4, isMainFunction: false, plugLocationAuto: 'X2', linkPointIndex: 'X2.2',
+      linkPointDesc: 'N/-', featureDefinition: 'PLC 连接点, PLC卡电源(未定义)', featureDesc: '源信号 N/-，请核对中性线或负极' })
+    expect(ext.approximateRowIds).toEqual([3, 4])
+    expect(convert(p, false, false).rows).toEqual(rows)
+  })
+
+  it('电源不跨插头配对，不猜测未知信号、重复引脚、多槽或源索引失配的模板', () => {
+    const p = linked([
+      ['300/2/5', '1', 'L', 'X1'], ['300/2/7', '2', 'N', 'X2'], ['300/3/7', '2', 'DI-', 'X1'],
+      ['300/2/7', '3', 'PE'], ['300/2/1', '4', '24V'], ['300/2/7', '5\n6', '0V'],
+      ['300/2/7', '7', '0V'], ['300/2/1', '7', 'n.c.'], ['300/2/7', '8', '0V'],
+      ['300/3/7', '9', '0V GND'], ['300/2/1', '.', 'n.c.'], ['300/2/7', '10', '0V'],
+    ])
+    p.features[8].properties.sourceTemplateIndex = '7'
+    p.features[9].properties.sourceDefinition = '300/2/7'
+    p.features[11].pins = ['12']
+    const { rows, diagnostics } = convert(p)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].linkPointIndex).toBe('X1.1')
+    expect(diagnostics.filter(d => d.code === 'FEATURE_UNMAPPED')).toHaveLength(11)
+  })
+
   it('300/4/5 保留原始端口顺序，范围和串口信号不拆分，空代号不从图形补号', () => {
     const p = linked([
       ['301/1/1', ''], ['300/4/5', '1-8', 'Ethernet 1', 'X101'],

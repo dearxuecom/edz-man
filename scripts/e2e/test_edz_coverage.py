@@ -9,6 +9,50 @@ audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 
 
 class CoverageTest(unittest.TestCase):
+    def test_power_rows_require_literal_signals_and_review_flags(self):
+        check = audit["power_match"]
+        card = dict(id=2, featureDefinition="PLC 连接点, PLC卡电源(-)", linkPointDesc="0V_P2",
+                    linkPointIndex="X11.2", plugLocationAuto="X11", isMainFunction=False)
+        terminals = {("X11", "2"): [("300/2/7", "0V_P2")]}
+        self.assertEqual(check("300/2/7", "X11", "2", "0V_P2", card, set(), terminals), "card_minus")
+        for field, value in (("plugLocationAuto", "X1"), ("linkPointIndex", "2"), ("linkPointDesc", "0V"),
+                             ("featureDefinition", "PLC 连接点, PLC电源(-)"), ("isMainFunction", True),
+                             ("symbolName", "PLCC"), ("featureId", 3939), ("potentialType", "PE")):
+            with self.subTest(field=field):
+                self.assertIsNone(check("300/2/7", "X11", "2", "0V_P2", {**card, field: value}, set(), terminals))
+        dual = dict(card, featureDefinition="PLC 连接点, PLC卡电源(未定义)", linkPointDesc="N/-",
+                    featureDesc="源信号 N/-，请核对中性线或负极")
+        terminals["X11", "2"] = [("300/2/7", "N/-")]
+        self.assertIsNone(check("300/2/7", "X11", "2", "N/-", dual, {2}, terminals))
+        terminals["X11", "1"] = [("300/2/5", "L/+")]
+        self.assertEqual(check("300/2/7", "X11", "2", "N/-", dual, {2}, terminals), "card_dual")
+        self.assertIsNone(check("300/2/7", "X11", "2", "N/-", dual, set(), terminals))
+        del dual["featureDesc"]
+        self.assertIsNone(check("300/2/7", "X11", "2", "N/-", dual, {2}, terminals))
+
+    def test_power_rows_need_unique_links_and_source_order(self):
+        templates = fromstring('<part><functiontemplate functiondefcategory="300" functiondefgroup="2" '
+                               'functiondefid="1" pos="1" connectionDesignation="3" connectiondescription="R1_in" '
+                               'idx1="n.c."/><functiontemplate functiondefcategory="300" functiondefgroup="3" '
+                               'functiondefid="7" pos="2" connectionDesignation="4" connectiondescription="0V GND"/></part>')
+        relay = dict(id=1, featureDefinition="PLC 连接点, PLC卡电源(未定义)", isMainFunction=False,
+                     linkPointIndex="3", linkPointDesc="R1_in")
+        supply = dict(id=2, featureDefinition="PLC 连接点, PLC电源(-)", isMainFunction=False,
+                      linkPointIndex="4", linkPointDesc="0V GND")
+        links = [dict(templateIndex=i, rowId=i + 1) for i in range(2)]
+        for rows, refs, matched, errors in (([relay, supply], links, 2, 0), ([supply, relay], links, 2, 1),
+                                            ([relay, supply], [], 0, 0), ([relay, supply, dict(relay, id=3)], links, 1, 0)):
+            other = dict(features=rows, edzImport=dict(templateRows=refs))
+            detail = dict(counts=Counter(), definitions=defaultdict(Counter))
+            audit["functions"](templates, other, [], detail, [])
+            self.assertEqual(detail["counts"]["power_match"], matched)
+            self.assertEqual(detail["counts"]["power_mismatch"], errors)
+        other = dict(features=[dict(id=2, linkPointIndex="5"), relay], edzImport=dict(templateRows=links[:1]))
+        detail = dict(counts=Counter(), definitions=defaultdict(Counter))
+        audit["functions"](templates[:1], other, [], detail, [])
+        self.assertEqual(detail["counts"]["power_match"], 1)
+        self.assertEqual(detail["counts"]["power_mismatch"], 1)
+
     def test_cable_definition_and_core_fields_are_not_pin_labels(self):
         check = audit["cable_match"]
         article = dict(P_ARTICLE_CABLEWIRECOUNT="3", P_ARTICLE_CABLEWIRECROSSSECTION="0,75",
