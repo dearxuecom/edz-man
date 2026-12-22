@@ -490,7 +490,7 @@ export function checkDrawingBindings(
   extra: unknown,
   rep: string,
   letter: string,
-  artwork: Set<string>,
+  artwork: ReadonlyMap<string, string | undefined>,
 ): boolean {
   const d = (
     extra as {
@@ -503,6 +503,7 @@ export function checkDrawingBindings(
         resolved: string[]
         artwork?: { refKey: string; variant: string }
         pinlessGroup?: string
+        referencePoint?: string
         tagFields?: unknown[]
         omittedFields?: number
         tagLabels?: { index: number; object: string; graphId: string; mark: string; counter: string }[]
@@ -592,7 +593,19 @@ export function checkDrawingBindings(
       return false
     count++
   }
-  if (d.artwork && (count || !artwork.has(JSON.stringify([d.artwork.refKey, d.artwork.variant])))) return false
+  if (d.artwork) {
+    const raw = artwork.get(JSON.stringify([d.artwork.refKey, d.artwork.variant]))
+    if (count || !raw) return false
+    if (d.referencePoint) {
+      const point = (extra as { designPointPosition?: number[] }).designPointPosition
+      if (!point || !d.pinlessGroup) return false
+      try {
+        const { pins, offset } = JSON.parse(raw)
+        if (!Array.isArray(pins) || pins.length || !Array.isArray(offset) || offset.length !== 2 ||
+            offset.some((mm, i) => !Number.isFinite(mm) || Math.abs(mm * EA_MM_TO_PX + point[i]) > .001)) return false
+      } catch { return false }
+    }
+  }
   return (
     ids.size === graphs.length &&
     count === d.symbols &&

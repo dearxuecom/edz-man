@@ -1,6 +1,8 @@
 # EDZ → ADS conversion report
 
-**[Current strict results](strict-gaps/README.md)** · [34-file comparison](strict-gaps/coverage-threshold.csv) · [53 device labels](strict-gaps/coverage-tags.csv) · [63 templates](strict-gaps/coverage-functions.csv) · [497 files](strict-gaps/coverage-files.csv). Six additional exports passed. The strict result is 469/497 (94.37%). Twenty-eight files remain below threshold. The saved source labels are editable and do not automatically renumber.
+**[Current strict results](pinless-review/README.md)** · [28-file comparison](pinless-review/coverage-threshold.csv) · [77 drawings](pinless-review/coverage-drawings.csv) · [48 templates](pinless-review/coverage-functions.csv) · [497 files](pinless-review/coverage-files.csv) · [Excel review](pinless-review/EDZ-ADS-28-review.xlsx?raw=true). Five more files passed, bringing the strict result to **474/497 (95.37%)**. Twenty-three files and 27 function templates remain under review.
+
+**[Previous 34-file review](strict-gaps/README.md)** · [53 device labels](strict-gaps/coverage-tags.csv) · [63 templates](strict-gaps/coverage-functions.csv). Six additional exports passed at that stage. The saved source labels are editable and do not automatically renumber.
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 

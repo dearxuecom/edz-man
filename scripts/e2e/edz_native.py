@@ -36,7 +36,7 @@ def inventory(node, libraries, records):
     for r in records:
         r["master"] = "/".join((libraries.get(r["lib"]) or "?", r["number"] or "?", r["orientation"] or "?"))
         by_id[r["object"]].append(r)
-    return node.get("ReferencePoint"), by_id
+    return node.get("ReferencePoint"), by_id, node.get("SelectionArea")
 
 
 def catalog():
@@ -197,9 +197,8 @@ def product_geometry(item):
     return (kind, style, None), [(x/5, y/5) for x, y in pts]
 
 
-def verify_artwork(shapes, graphs):
-    """The same geometry can have different origins in the symbol and window."""
-    shift = None
+def verify_artwork(shapes, graphs, shift=None):
+    """Check every point against a known insertion point or a legacy relative shift."""
 
     def geometry(item):
         if "svg" not in item:
@@ -307,7 +306,7 @@ def point_groups(graphs, bindings):
 
 
 def verify(content, drawing, source, symbols, records):
-    origin, by_id = source
+    origin, by_id, selection = source
     graphs = {g["id"]: g for g in content["graphs"]}
     bindings = drawing["bindings"]
     bound = set()
@@ -334,6 +333,7 @@ def verify(content, drawing, source, symbols, records):
     if group:
         check(not placed and not pending and not drawing.get("anchors") and
               all(b["role"] == "outline" for b in bindings), "electrical data in pinless group")
+    offset = None
     if artwork:
         variants = [v for v in symbols[artwork["refKey"]]["variants"] if v["type"] == artwork["variant"]]
         check(len(variants) == 1 and not placed, "ambiguous artwork")
@@ -344,7 +344,23 @@ def verify(content, drawing, source, symbols, records):
         if design is not None:
             check(data.get("featureCategoryName", "") == ("PLC盒子" if bindings else ""),
                   "pinless frame category")
-        verify_artwork(shapes, children)
+        shift = None
+        if "referencePoint" in drawing:
+            check(group and drawing["referencePoint"] == origin and drawing.get("selectionArea") == selection,
+                  "pinless selection area or reference")
+            check(set(by_id) == {b["object"] for b in bindings} and
+                  all(r["record"] == "O17" and r["number"] in ("1", "14") and not r["label"]
+                      for records_for_id in by_id.values() for r in records_for_id), "pinless source inventory")
+            fields = graphs[group].get("fields", {})
+            role = "PLC盒子" if bindings else None
+            check(fields.get("featureCategoryName") == fields.get("featureDefinition") == role
+                  and fields.get("markLetter") == data.get("markLetter"), "pinless group classification")
+            if design is not None:
+                offset = data["offset"]
+                check(all(abs(mm + px / 5) <= .001 for mm, px in zip(offset, design, strict=True)),
+                      "pinless symbol origin")
+                shift = (design[0]/5 - 112, design[1]/5 - 80)
+        verify_artwork(shapes, children, shift)
     references = []
     for b in bindings:
         if b["object"] in resolved:
@@ -362,7 +378,7 @@ def verify(content, drawing, source, symbols, records):
                 check(letter == by_id[b["object"]][0]["mark"].removesuffix("?"), "device frame mark")
                 marks[b["object"]] = letter
     return dict(recovered=len(resolved), references=references, artwork=int(bool(artwork)), outlines=len(bound - placed),
-                frame_marks=marks, design_point=design,
+                frame_marks=marks, design_point=design, symbol_offset=offset, selection=drawing.get("selectionArea"),
                 tag_labels=labels, point_groups={} if group else point_groups(graphs, bindings),
                 pinless_group=group or "", group_shapes=len(children) if group else 0,
                 groups=sum(b["role"] == "group" for b in bindings))

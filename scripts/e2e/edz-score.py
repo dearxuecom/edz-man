@@ -211,9 +211,10 @@ def write_csv(path, rows, keys):
             table.writerow({k: " | ".join(v.splitlines()) if isinstance(v, str) else v for k, v in r.items()})
 
 
-def strict_gaps(output, rows, inspected):
+def strict_gaps(output, rows, inspected, pinless_review=False):
     """Reconcile earlier exceptions by material, variant, view or template position."""
-    with Path("docs/ads-90/strict-native/coverage-files.csv").open(encoding="utf-8") as f:
+    baseline = Path("docs/ads-90") / ("strict-gaps" if pinless_review else "strict-native")
+    with (baseline / "coverage-files.csv").open(encoding="utf-8") as f:
         previous = keyed(csv.DictReader(f))
     with Path("docs/ads-90/native-2d/coverage-review.csv").open(encoding="utf-8") as f:
         cases = list(csv.DictReader(f))
@@ -222,7 +223,12 @@ def strict_gaps(output, rows, inspected):
         name = row["file"]
         old = previous[name]
         require(row["input_sha256"] == old["input_sha256"] and not row["omitted_tags"]
-                and row["tag_defaults"] == int(old["omitted_tags"]), f"{name}: source tags changed")
+                and row["tag_defaults"] == int(old["tag_defaults" if pinless_review else "omitted_tags"]),
+                f"{name}: source tags changed")
+        if pinless_review:
+            audit = Counter(inspected[name]["counts"])
+            for field in ("variable_groups", "transfer_targets", "voltage_sources", "review_signals"):
+                row[field] = audit[field]
         for key in ("functions_ok", "views_with_symbols_or_layout", "native_images_ok"):
             require(row[key] >= int(old[key]), f"{name}: {key} regressed")
         row["previous_strict"] = old["stricter_result"]
@@ -242,6 +248,11 @@ def strict_gaps(output, rows, inspected):
                     drawings.append(dict(**item, source=src, group=v["pinless_group"], outlines=v["outlines"],
                                          shapes=v["group_shapes"], design_x_px=x, design_y_px=y,
                                          tags=len(v["tag_labels"])))
+                    if pinless_review:
+                        require(v.get("symbol_offset") and v.get("selection"), f"{name}: missing source placement")
+                        dx, dy = v["symbol_offset"]
+                        drawings[-1].update(offset_x_mm=dx, offset_y_mm=dy, selection=v["selection"],
+                                            strict_views_below_90="views" in row["stricter_below_90"])
             for t in d["function_matches"]:
                 if not t.get("geometry") and t["status"] in ("candidate", "box"):
                     continue
@@ -249,7 +260,14 @@ def strict_gaps(output, rows, inspected):
                 obj = proof.get("object") or proof["multiline"]
                 view = views.get("1/" + str(proof.get("variant", 0)), {})
                 geom = t.get("geometry")
-                if geom:
+                if geom and t["kind"] == "variable_device":
+                    group = view["point_groups"][obj]
+                    require(geom["graphId"] == group["group"] and len(geom["pins"]) == t["slots"]
+                            and t["status"] == "candidate" and t["copies"], f"{name}: missing transfer evidence")
+                    action = "group + pin transfers"
+                elif geom and t["kind"] in ("voltage_source", "device_box"):
+                    action = "frame " + geom["graphId"] + " mark " + view["frame_marks"][obj]
+                elif geom:
                     action = "typed role + " + ("two library pins" if "pins" in geom else "DCP2")
                     require(t["status"] == "candidate", f"{name}: missing typed candidate")
                 elif t["kind"] == "variable_device":
@@ -268,6 +286,10 @@ def strict_gaps(output, rows, inspected):
                 functions.append(dict(**item, source=t["definition"], position=str(t["position"]), row=str(t["row"]),
                                       object=obj, target=t["target"], pin=t["designation"], signal=t["description"],
                                       action=action, status=t["status"], note=t["role"]))
+                if pinless_review:
+                    functions[-1].update(library_pin=t.get("signal_pin") or "", groups=t["copies"],
+                                         transfer_targets=t["copies"] * t["slots"] * (t["slots"] - 1),
+                                         graph=(geom or {}).get("graphId", ""))
 
     def key(r):
         return r["file"], r["part"], r["variant"], r["source"]
@@ -281,6 +303,20 @@ def strict_gaps(output, rows, inspected):
             "Changed template inventory")
     require(sum(r["supply_pairs"] * 2 for r in rows) == sum(t["status"] == "approx" for t in functions),
             "Incomplete dual rating evidence")
+    if pinless_review:
+        with (baseline / "coverage-functions.csv").open(encoding="utf-8") as f:
+            flagged = {template(t): t for t in csv.DictReader(f) if t["status"] != "candidate"}
+        require(all(template(t) in flagged or t["status"] == "candidate" for t in functions),
+                "Previously resolved template regressed")
+        functions = [t for t in functions if template(t) in flagged]
+        require(Counter(map(template, functions)) == Counter(flagged.keys()), "Flagged template inventory changed")
+        for t in functions:
+            old = flagged[template(t)]
+            require(t["object"] == old["object"] and (t["graph"] if old["status"] == "described"
+                    else t["library_pin"] and t["status"] == old["status"]), f"{t['file']}: missing evidence")
+            t["previous"] = old["status"]
+        require(sum(t["transfer_targets"] for t in functions) == 68 and sum(t["groups"] for t in functions) == 19,
+                "Incomplete variable transfer groups")
     for name, data in [("tags", tags), ("functions", functions), ("threshold", misses), ("drawings", drawings)]:
         write_csv(output / ("coverage-" + name + ".csv"), data, data[0].keys())
         print(name, len(data))
@@ -295,11 +331,15 @@ def main():
                      help="Also require all pinless groups, native document variants and 90%% strict file coverage")
     cli.add_argument("--strict-gaps", action="store_true",
                      help="Run strict checks and reconcile the 34 previous misses, 53 tags and 63 functions")
+    cli.add_argument("--pinless-review", action="store_true",
+                     help="Also check 28 strict misses, 77 insertion points and 48 flagged templates")
     cli.add_argument("--manifest", type=Path, default=Path("docs/ads-90/completion-files.csv"))
     cli.add_argument("output", type=Path)
     cli.add_argument("conversion", type=Path)
     cli.add_argument("inventories", nargs="+", type=Path)
     args = cli.parse_args()
+    if args.pinless_review:
+        args.strict_gaps = True
     if args.strict_gaps:
         args.strict_native = True
     if args.strict_native:
@@ -372,7 +412,7 @@ def main():
               [dict(field=k, **{col: v[col] for col in columns}) for k, v in sorted(fields.items())],
               ["field", *columns])
     if args.strict_gaps:
-        strict_gaps(args.output, rows, inspected)
+        strict_gaps(args.output, rows, inspected, args.pinless_review)
     write_csv(args.output / "coverage-files.csv", rows, rows[0].keys())
     write_csv(args.output / "coverage-groups.csv", totals, totals[0].keys())
     write_csv(args.output / "coverage-review.csv", review,

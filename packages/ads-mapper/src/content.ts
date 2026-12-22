@@ -165,7 +165,7 @@ export interface SymbolVariantResult {
  * OpenECraft 符号变体 → ADS 变体（原理图符号 / 布局）。
  *
  * 坐标处理：`symbolToEaShapes` 统一 y 方向并平移到非负象限（保 4 mm 网格，不缩放），
- * 再整体平移到画布中心，使 `content.offset = [-w/2, -h/2]`。
+ * 默认居中。无端子窗口图的独立副本按源参考点定位，允许参考点在图形外。
  *
  * @param repType `'1'` 原理图符号 / `'10'` 布局
  */
@@ -174,17 +174,20 @@ export function symbolVariant(
   name: string,
   repType: '1' | '10',
   idPrefix: string,
+  options?: { useEmaOrigin?: boolean; pinData?: Map<number, { desc?: string; transfer?: string[] }> },
 ): SymbolVariantResult | null {
   const symbol: UserSymbol | undefined = v.symbol
   if (!symbol?.prims?.length) return null
-  const geo = symbolToEaShapes(symbol, { prefix: `${idPrefix}g` })
+  // Match the window bounds, including labels outside the frame.
+  const geo = symbolToEaShapes(symbol, { prefix: `${idPrefix}g`, allowFlatDrawing: options?.useEmaOrigin })
   if (!geo) return null
 
   const canvas = repType === '1' ? SYMBOL_CANVAS_MM : PAGE_CANVAS_MM
   const center: [number, number] = [canvas[0] / 2, canvas[1] / 2]
-  // geo 坐标已在 [0,w]×[0,h]；平移到画布中心
-  const dx = center[0] - geo.width / 2
-  const dy = center[1] - geo.height / 2
+  const [ox, oy] = options?.useEmaOrigin && !geo.pins.length && repType === '1'
+    ? geo.originShift : [geo.width / 2, geo.height / 2]
+  const dx = center[0] - ox
+  const dy = center[1] - oy
 
   const shapes = geo.shapes.map((s) => shiftShape(s, dx, dy))
   const records = devicePins(v)
@@ -194,7 +197,7 @@ export function symbolVariant(
     x: p.x + dx,
     y: p.y + dy,
     index: p.label || String(i + 1),
-    desc: records?.[i].description || p.description || p.label || `连接点描述[${i + 1}]`,
+    desc: options?.pinData?.get(i + 1)?.desc || records?.[i].description || p.description || p.label || `连接点描述[${i + 1}]`,
   }))
   // ABB/Siemens 的 ft6 符号 pins 为空（引擎未解出 native pin）；
   // 此时不产 pin shape（避免 pinId 无意义），由 features 行承载连接点代号。
@@ -202,10 +205,15 @@ export function symbolVariant(
   const allShapes = [...shapes, ...pinShapes]
 
   const content: AdsSymbolVariantContent = {
-    offset: [-geo.width / 2, -geo.height / 2],
-    // shapes 已在画布内居中，预览与编辑坐标必须完全一致。
+    offset: [-ox, -oy],
+    // 预览与编辑坐标必须完全一致。
     symbol: shapesToSvgGroup(shapes),
-    pins: pins.map((p) => contentPin(p.pinId, p.x, p.y, p.index, p.desc, center)),
+    pins: pins.map((p) => {
+      const pin = contentPin(p.pinId, p.x, p.y, p.index, p.desc, center)
+      const transfer = options?.pinData?.get(p.pinId)?.transfer
+      if (transfer) pin.transfer = transfer
+      return pin
+    }),
     pinTexts: pinTexts(pins, center),
     markLetter: symbol.letter || undefined,
     featureCategoryName: '',

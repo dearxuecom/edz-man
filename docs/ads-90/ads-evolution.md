@@ -8,6 +8,16 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## Findings from the 28-file review
+
+The [saved ADS results](pinless-review/README.md) isolate three importer and catalog changes worth testing. The converter continues to emit ADS 1.0.
+
+| Evidence | Proposed change | Acceptance test |
+|---|---|---|
+| 22 files miss the strict view threshold. Both copies now share a reference point, but 63 of their views have no contacts. | Let a material reference a non-electrical drawing with a native selection area and insertion point. Preserve its group role without deriving feature rows. | Place both HIR.943733102 copies on one point. All 11 children must align. No terminal or feature row may appear. |
+| The 13 variable contacts use concrete pin transfers. Eight voltage sources use the unique category. The 801 housing still depends on a note. | Give variable roles stable catalog keys, including a separate housing key. Preserve ordered slot membership across the material and symbol. Accept a source role independent of the drawing master. | Save and reopen HIR.943874001. All three four-pin groups and their 36 directed targets must survive. Searching for voltage sources must exclude the housing. |
+| 26 library pins now show the source signal. The declared protection and dual supply alternatives still require review. | Retain a read-only declared role, a literal signal and a review state. Let two pins share mutually exclusive operating modes. | Reopen F10 with FE still visible alongside the PE warning. A GRS1042 import must leave AC and DC undecided on the same plug. |
+
 ## What the 34-file check still needs from ADS
 
 The [local results](strict-gaps/README.md) separate the cases already representable in ADS 1.0 from the following proposed importer and catalog changes.

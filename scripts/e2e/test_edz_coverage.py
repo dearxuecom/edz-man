@@ -13,6 +13,49 @@ scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
 
 
 class NativeDrawingTest(unittest.TestCase):
+    def test_pinless_absolute_shift_detects_uniform_displacement(self):
+        shape = dict(type="line", svg='<line x1="124" y1="80" x2="144" y2="82"/>')
+        graph = dict(type="line", svg='<line x1="0" y1="1.7" x2="20" y2="3.7"/>')
+        edz_native.verify_artwork([shape], [graph], (-124, -78.3))
+        with self.assertRaisesRegex(ValueError, "artwork geometry"):
+            edz_native.verify_artwork([shape], [graph], (-124, -80))
+
+    def test_transfer_targets_are_absolute_pin_ids_on_the_same_source_object(self):
+        proof = dict(designation="1;1.1", transfers=[("2", "1"), ("1", "2")])
+        pins = [dict(id=1, index="other"), dict(id=2, index="1.1", transfer=["3"]),
+                dict(id=3, index="1", transfer=["2"])]
+
+        def verify():
+            return audit["transfer_pins"](dict(content=json.dumps(dict(pins=pins))), proof)
+
+        self.assertEqual(verify(), [3, 2])
+        for bad in (["1"], ["2"], ["3", "3"], []):
+            pins[1]["transfer"] = bad
+            with self.assertRaisesRegex(ValueError, "contact transfer"):
+                verify()
+        pins[1]["transfer"] = ["3"]
+        proof["transfers"][1] = ("2", "1")
+        with self.assertRaisesRegex(ValueError, "contact slots"):
+            verify()
+
+    def test_signal_label_must_survive_in_all_three_native_pin_fields(self):
+        pin = dict(id=2, index="X2.1", desc="L/+")
+        text = dict(type="desc", pinId=2, value="L/+")
+        shape = dict(type="pin", pinId=2, index="X2.1", desc="L/+")
+        variant = dict(type="C", shapes=json.dumps(dict(shapes=[shape])))
+        index = dict(macros=dict(m=dict(folderPath=[], name="p_窗口宏")),
+                     symbols=dict(s=dict(folderPath=[], name="p_符号", variants=[variant])))
+
+        def verify():
+            variant["content"] = json.dumps(dict(pins=[pin], pinTexts=[text]))
+            return audit["signal_pin"](index, dict(windowMacroRefKey="m"),
+                                       dict(linkPointIndex="X2.1", linkPointDesc="L/+"))
+
+        self.assertEqual(verify(), "C/2")
+        text["value"] = "L"
+        with self.assertRaisesRegex(ValueError, "library signal"):
+            verify()
+
     def test_tag_needs_its_own_xml_default_and_actual_text_at_the_offset(self):
         node = fromstring('<O17 A1="17/8" A1262="1" A145="[20012]&lt;20013&gt;&lt;20014&gt;">'
                           '<S40x1201 A762="10/12"/><P144 P20013="K" P20014="01"/>'

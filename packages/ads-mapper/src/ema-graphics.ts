@@ -22,6 +22,16 @@ function groupArtwork(v: EplanVariant, prims: Prim[], geo: SymbolGeometry, prefi
     id: prefix + '_group', type: 'group', transform: { ...IDENTITY_TRANSFORM_PX },
     macroInfo: {}, hideType: 0, children: children.map(g => g.id), wires: [],
   }
+  // A PLC frame is selectable and carries the declared role even when
+  // the library copy is disabled. It has no PLCC placement or contacts.
+  const [owner] = v.ema_functions ?? []
+  if (v.ema_functions?.length === 1 && owner.special && owner.library === 'SPECIAL' &&
+      owner.definition.join('/') === '301/1/1' && ((owner.master === '1' && owner.plc_frame) ||
+        (owner.master === '14' && owner.plc_envelope))) {
+    const mark = owner.plc_frame?.mark
+    group.fields = { featureCategoryName: 'PLC盒子', featureDefinition: 'PLC盒子' }
+    if (mark && /^[A-Z]{1,8}$/.test(mark)) group.fields.markLetter = mark
+  }
   return { id: group.id, graphs: [...children, group] }
 }
 
@@ -119,7 +129,8 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
       ? geo.originShift.map(mm => Number((mm * EA_MM_TO_PX).toFixed(6))) : undefined
     const extra = { designPointPosition, edzGraphic: { functionType: v.function_type, variantId: v.variant_id,
       omittedFields, symbols, resolved, unresolved, originShift: geo.originShift, bindings,
-      ...(group && { pinlessGroup: group.id }),
+      ...(group && { pinlessGroup: group.id, selectionArea: v.ema_view?.selection_area,
+        referencePoint: designPointPosition && v.ema_view?.reference_point }),
       ...(labels.length && { tagLabels: labels }),
       ...(tagFields.length && { tagFields }), ...(anchors.length && { anchors }) } }
     const content = JSON.stringify({ graphs: group?.graphs ?? graphs, wires: [], linkInfos: [], defs: [], extra })

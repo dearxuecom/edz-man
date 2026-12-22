@@ -348,9 +348,9 @@ export class AdsPackager {
       }
     }
 
-    const artwork = new Set<string>()
+    const artwork = new Map<string, string | undefined>()
     for (const symbol of r.symbols ?? []) for (const v of symbol.variants ?? []) {
-      artwork.add(JSON.stringify([symbol.refKey, v.type]))
+      artwork.set(JSON.stringify([symbol.refKey, v.type]), v.content)
     }
     this.checkMacros(r.macros as never, errors, warnings, materialRows, artwork)
     return { valid: errors.length === 0, errors, warnings };
@@ -381,7 +381,7 @@ export class AdsPackager {
     errors: string[],
     warnings: string[],
     materialRows: MaterialRows,
-    artwork: Set<string>,
+    artwork: Map<string, string | undefined>,
   ): void {
     const REP_OK = new Set(['Multi-line', 'Single-line', 'Overview', 'D2_layout']);
     const CAT_OK = new Set(['WINDOW_MACRO', 'SYMBOL_MACRO', 'PAGE_MACRO']);
@@ -727,8 +727,16 @@ export class AdsPackager {
         errors.push(`${at} content.${key} 必须是数组`);
         continue;
       }
+      const ids = key === 'pins' ? new Set(list.map(p => String(p?.id))) : null
       for (const [i, item] of (list as Array<Record<string, unknown>>).entries()) {
         if (item?.offset != null) pair(item.offset, `content.${key}[${i}].offset`);
+        if (ids && item?.transfer != null) {
+          const refs = item.transfer
+          if (!Array.isArray(refs) || ids.size !== list.length || new Set(refs.map(String)).size !== refs.length ||
+              refs.some(id => !/^[1-9]\d*$/.test(String(id)) || !ids.has(String(id)) || String(id) === String(item.id))) {
+            errors.push(`${at} content.pins[${i}].transfer 引脚目标无效或重复`)
+          }
+        }
       }
     }
     if (c.symbol != null && typeof c.symbol !== 'string') {

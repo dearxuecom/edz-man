@@ -48,7 +48,10 @@ assert.equal(coverage.nativeDeviceBoxViews, 57)
 assert.equal(coverage.mappedTemplates, 798)
 assert.equal(coverage.noteFields, 114)
 assert.equal(coverage.seriesFromNotes, 19)
-assert.equal(coverage.specificationValues, 95)
+// The counter excludes the variant prefix. The original 95 ratings and
+// the 82 additional catalog values are both checked against XML below.
+assert.equal(coverage.specificationValues, 95 + 82)
+let ratingsChecked = 0, catalogChecked = 0
 const abb = resources.brands.find(b => b.name === 'ABB')
 assert.deepEqual(abb.series, [{ refKey: 'series::brand::ABB::ACS510', name: 'ACS510' }])
 const photos = new Map(resources.pictures.map(p => [p.refKey, p]))
@@ -67,6 +70,15 @@ for (const material of materials) {
   assert.equal(ext.eplanSource.length_unit, 'mm')
   assert.equal(ext.eplanSource.weight_unit, 'kg')
   const article = Object.fromEntries(ext.eplanSource.part.attributes)
+  const variant = Object.fromEntries(ext.eplanSource.variant.attributes)
+  const ratings = (ext.eplanSource.note_fields ?? []).slice(1).map(([key, value]) => key + ': ' + value)
+  const fields = ['EPLAN part type: ' + article.P_ARTICLE_PARTTYPE,
+    'Electrical trade flag: ' + article.P_ARTICLE_CRAFT_ELECTRICAL,
+    'Pack quantity: ' + article.P_ARTICLE_PACKAGINGQUANTITY]
+  if (article.P_ARTICLE_SUPPLIER) fields.push('Supplier: ' + article.P_ARTICLE_SUPPLIER)
+  assert.equal(material.specification, [...ratings, 'Variant: ' + variant.P_ARTICLE_VARIANT, ...fields].join(' · '))
+  ratingsChecked += ratings.length
+  catalogChecked += fields.length
   assert.equal(article.P_ARTICLE_PARTNR, material.brandName + '.' + material.materialNo)
   assert.equal(article.P_ARTICLE_ORDERNR, material.orderNo)
   assert.equal(article.P_ARTICLE_TYPENR, material.model)
@@ -91,7 +103,7 @@ for (const material of materials) {
   assert.deepEqual(features.map(row => row.linkPointIndex), raw.map(t => t.connectionDesignation).filter(Boolean))
   if (!features.length) {
     assert.equal(material.seriesRefKey, undefined)
-    assert.equal(material.specification, undefined)
+    assert.equal(ratings.length, 0)
     continue
   }
   assert(!part.features[0].is_main, 'U1 should not replace the device box as the main function')
@@ -102,8 +114,6 @@ for (const material of materials) {
     ['产品系列', '输入电压', '额定容量', '输出电流', '相位', '防护等级'])
   assert.equal(material.seriesName, ext.eplanSource.note_fields[0][1])
   assert.equal(material.seriesRefKey, abb.series[0].refKey)
-  assert.equal(material.specification, ext.eplanSource.note_fields.slice(1)
-    .map(([key, value]) => key + ': ' + value).join(' · '))
   for (const [key, value] of ext.eplanSource.note_fields) {
     assert(article.P_ARTICLE_NOTE.includes(key) && article.P_ARTICLE_NOTE.includes(value))
   }
@@ -255,6 +265,8 @@ for (const material of materials) {
     counts.variants++
   }
 }
+assert.equal(ratingsChecked, 95)
+assert.equal(catalogChecked, 82)
 assert.equal(report.summary.standaloneWindowMacros, macros.size)
 assert.equal(report.summary.windowPins, counts.points)
 assert.equal(report.summary.windowPinsWithUniqueRow, counts.uniqueRows)
@@ -263,7 +275,7 @@ assert.equal(photoFiles.size, 7)
 assert.equal(dimensionsChecked, 82)
 assert.equal(photos.size, 21)
 console.log('Source: 49 files, 101 manifest references, 798 designated templates + 19 boxes, 114 note fields, 21 original photos placed.')
-console.log('ADS: 19 series links, 95 values in specification text, 19 native SPECIAL/DC boxes across 57 views.')
+console.log('ADS: 19 series links, 95 ratings, 82 catalog values, 21 variants, 19 native SPECIAL/DC boxes across 57 views.')
 assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1596, repeatedPE: 76 })
 assert.deepEqual(graphics, { dashed: 1482, rotated: 38, extraLines: 114, panels: 19 })
 console.log(counts, graphics)

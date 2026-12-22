@@ -18,7 +18,7 @@ import { assetBytes, symbolVariant, toDataUrl } from './content.js'
 import { pinSemantics, declaredContacts, auxPinGroups } from './pin-codes.js'
 import { fitSymbol, prim2dBounds, symbolToEaShapes } from './geometry.js'
 import { inferFeature, FN_KIND_TARGETS, KEYWORD_RULES } from './feature-map.js'
-import { typedDevicePoint } from './device-points.js'
+import { typedDevicePoint, typedVariable } from './device-points.js'
 import type { EdzFunctionDetail } from './report.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { EmaFunction, IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
@@ -1367,6 +1367,81 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(convert(linked([['430/1/1', '1\n2', 'WLAN 1'], ['430/1/1', '2', 'PE']])).rows).toEqual([])
   })
 
+  it('maps local transfer slots to exported pin IDs after filtering and rejects partial evidence', () => {
+    const p = linked([['1302/99/1', '+1\n+2']])
+    const [o] = multiline(p, 0, [['1302/99/1', '512', '+1;+2', '', ';']])
+    const v = p.variants![0]
+    o.library = 'SPECIAL'
+    o.logic = { attributes: [], rows: [[['A161','2'],['A163','1']], [['A161','1'],['A163','2']]] }
+    v.transfers = [1, 2].map(slot => ({ object: o.object, slot, target: String(3-slot),
+      label: '+' + slot, status: 'device transfer behavior not verified' }))
+    v.symbol.pins = [
+      { pos:{x:0,y:0}, label:'internal', internal:true },
+      { pos:{x:1,y:2}, label:'N' },
+      { pos:{x:8,y:1}, label:'+2', source_object:o.object, source_slot:2 },
+      { pos:{x:4,y:1}, label:'+1', source_object:o.object, source_slot:1 },
+    ]
+    const { ads, ext } = convert(p)
+    // No placed DCP group in this fixture, so the row still needs review.
+    expect(ext.describedRowIds).toEqual([1])
+    const resource = ads.resources.symbols[0].variants[0]
+    const content = JSON.parse(resource.content!)
+    expect(content.pins.map((pin: {transfer?: string[]}) => pin.transfer)).toEqual([undefined,['3'],['2']])
+    for (const bad of [['1','1'], ['2'], ['4']]) {
+      content.pins[1].transfer = bad
+      resource.content = JSON.stringify(content)
+      expect(validateAds(ads).valid).toBe(false)
+    }
+    const read = () => JSON.parse(convert(p).ads.resources.symbols[0].variants[0].content!).pins
+    for (const ref of ['2', '3', '1,1', 'N']) {
+      o.logic.rows[0][1][1] = ref
+      expect(read().every((pin: {transfer?: string[]}) => !pin.transfer)).toBe(true)
+    }
+    o.logic.rows[0][1][1] = '1'
+    v.transfers[0].status = 'unmapped endpoint'
+    expect(read()[1].transfer).toBeUndefined()
+  })
+
+  it('requires the owner frame, mark and a real DC member before selecting the voltage source category', () => {
+    const row = { id:1, isMainFunction:true, symbolName:'DC', symbolLibraryName:'SPECIAL',
+      featureDesc:'电压源,可变', linkPointIndex:null }
+    const detail = { kind:'voltageSource', code:'700/99/1', rowId:1, templateIndex:0,
+      connectionCount:'variable', designations:[], multiline:{variantId:0,object:'17/1'} } as const
+    const frame = { id:'f', type:'symbol', fields:{mainFunction:true, markLetter:'G'},
+      symbolInfo:{symbolName:'DC', symbolLibraryName:'SPECIAL'} }
+    const member = { id:'p', type:'symbol', boxGraph:'f', symbolInfo:{symbolName:'DCP',symbolLibraryName:'SPECIAL'} }
+    const resolve = () => typedVariable({ ...detail, designations:[] }, row,
+      [{ name:'A', type:'A', representationType:'Multi-line', content: JSON.stringify({
+        graphs:[frame, member], extra:{ edzGraphic:{ bindings:[{object:'17/1',graphId:'f',role:'frame'}] } },
+      }) }], new Map())
+    member.boxGraph = 'x'
+    expect(resolve()).toBeUndefined()
+    member.boxGraph = 'f'
+    frame.fields.markLetter = 'A'
+    expect(resolve()).toBeUndefined()
+    frame.fields.markLetter = 'G'
+    const target = resolve()!
+    expect([...catalog.withSymbol, ...catalog.nameOnly].filter(f => f.name === target.featureDefinition))
+      .toEqual([expect.objectContaining({featureId:3298, leaf:false, path:target.featurePath})])
+    expect(row).toMatchObject({ featureDefinition:'电压源', isMainFunction:true })
+    expect(row.symbolName).toBeUndefined()
+  })
+
+  it('copies FE to the exact measured pin while retaining the conflicting PE declaration', () => {
+    const p = linked([['300/2/4','3','FE','X10']])
+    const [o] = multiline(p, 1, [['300/2/4','13','3','X10','FE']])
+    o.library = 'SPECIAL'
+    o.placement = {x:32,y:4}
+    const pins = p.variants![0].symbol.pins = [{ label:'X10.3', pos:{x:32,y:0} }]
+    const { ads, ext } = convert(p)
+    expect(ext.signalConflictRowIds).toEqual([1])
+    const resource = ads.resources.symbols[0].variants[0]
+    expect(JSON.parse(resource.content!).pins[0].desc).toBe('FE')
+    expect(JSON.parse(resource.shapes!).shapes.at(-1)).toMatchObject({index:'X10.3',desc:'FE'})
+    pins[0].pos.y = 1
+    expect(JSON.parse(convert(p).ads.resources.symbols[0].variants[0].content!).pins[0].desc).toBe('X10.3')
+  })
+
   it('1302/99/1 保留一个功能的两个或四个有序引脚，按主视图核对全部代号和信号', () => {
     const p = linked([
       ['1302/99/1', '+1\n+2'], ['1302/99/1', '1\n1.1', 'L\nL'],
@@ -2019,6 +2094,8 @@ describe('EPLAN 源模板与窗口宏', () => {
     const c = JSON.parse(view.content!)
     expect(view.description).toBe('Rack layout')
     expect(c.extra.designPointPosition).toEqual([10,0])
+    expect(c.graphs.at(-1).fields).toEqual({featureCategoryName:'PLC盒子', featureDefinition:'PLC盒子', markLetter:'K'})
+    expect(JSON.parse(ads.resources.symbols[0].variants[0].content!).offset).toEqual([-2,0])
     expect(c.extra.edzGraphic).toMatchObject({ omittedFields: 0, tagLabels: [{ object: '17/1', counter: '01' }] })
     const label = c.graphs.find((g: { id: string }) => g.id === c.extra.edzGraphic.tagLabels[0].graphId)
     expect(label).toMatchObject({ type: 'text', text: 'K01', position: [0,0] })
@@ -2050,6 +2127,28 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(c.graphs[0]).toMatchObject({ startPoint:[0,0], endPoint:[50,0] })
     expect(c.graphs[1]).toMatchObject({ startPoint:[0,0], endPoint:[0,100] })
     ads.resources.symbols = []
+    expect(validateAds(ads).valid).toBe(false)
+  })
+
+  it('places reference points outside the artwork and includes outlying text in both origins', () => {
+    const p = antenna(), v = p.variants![0]
+    v.ema_functions = []
+    v.unresolved = []
+    v.ema_view = { reference_point:'12/50/0', selection_area:'20/60/40/20' }
+    v.symbol.prims = [
+      { Line:{a:{x:12,y:0},b:{x:24,y:20},dashed:false} },
+      { Text:{pos:{x:15,y:-1.7},text:'ID',size:2,angle:90,anchor:'Right'} },
+    ]
+    const { ads } = convert(p, true, false)
+    const window = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    const resource = ads.resources.symbols[0].variants[0]
+    const data = JSON.parse(resource.content!)
+    expect(window.extra).toMatchObject({designPointPosition:[-60,8.5], edzGraphic:{selectionArea:'20/60/40/20'}})
+    expect(window.graphs.at(-1).fields).toBeUndefined()
+    expect(data.offset).toEqual([12,-1.7])
+    expect(data.symbol).toContain('x1="124" y1="80"')
+    expect(data.symbol).toContain('rotate(-90 127 78.3)')
+    resource.content = JSON.stringify({...data,offset:[0,0]})
     expect(validateAds(ads).valid).toBe(false)
   })
 

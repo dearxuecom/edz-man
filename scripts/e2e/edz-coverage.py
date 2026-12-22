@@ -97,7 +97,8 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                                                 if libraries.get(lib) == "SPECIAL" and o["master"] == "13")
                             objects, libraries = [], {}
                         elif evidence is not None:
-                            if node.tag in ("P11", "P144", "P150", "S40x1201", "S89x5", "S142x5", "S53x5"):
+                            if node.tag in ("P11", "P144", "P150", "S40x1201", "S89x5", "S142x5", "S53x5",
+                                            "S61x183", "S16x1062"):
                                 continue  # Needed when the owning placement closes.
                             if node.tag in ("O17", "O42", "O59", "O130") and drawings is not None:
                                 placements.append(edz_native.source_object(node))
@@ -107,8 +108,12 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                                     "0", "13", "22", "23", "34", "36", "43", "385", "408", "427", "512", "529", "1573"):
                                 props = node.find("P11")
                                 attrs = props.attrib if props is not None else {}
+                                logic = {}
+                                if node.get("A1262") in ("427", "512", "529"):
+                                    logic["transfers"] = [(r.get("A161"), r.get("A163"))
+                                                          for r in node.findall("S61x183/S16x1062")]
                                 objects.append((node.get("A1261"), dict(
-                                    object=node.get("A1"), master=node.get("A1262"),
+                                    **logic, object=node.get("A1"), master=node.get("A1262"),
                                     definition="/".join(node.get("A" + str(i), "") for i in (1381, 1382, 1383)),
                                     plug=attrs.get("P20406") or node.get("A194", ""), owner=attrs.get("P20100_1"),
                                     designation=node.get("A185", ""), description=node.get("A186", ""))))
@@ -645,10 +650,10 @@ def connection_evidence(code, props, row, objects, terminals, approx):
             return
         kind = "variable_device"
         note = f"设备连接点，可变（{len(slots)} 个连接点）"
-        if len(slots) == 2:
+        if len(slots) == 2 and row.get("symbolName"):
             symbol, masters = ("SPECIAL", "DCP2"), {"427", "512"}
         else:
-            leaf, masters = "设备连接点，常规", {"529"}
+            leaf, masters = "设备连接点，常规", ({"529"} if len(slots) == 4 else {"427", "512"})
         if not desc:
             signal = ";" * (len(slots) - 1)
     elif code == "1302/1/2" and plug and raw.isdecimal() and desc == "PE":
@@ -708,6 +713,10 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
             masters.add("23")
         elif code == "300/2/4" and desc == "PE":
             masters.add("34")
+    elif code == "700/99/1" and leaf:
+        if leaf != "电压源" or symbol != (None, None) or row.get("featureDesc") != DESCRIBED[code]:
+            return
+        masters = {"0"}
     elif code in DEVICE_ROLES and leaf:
         if leaf != DEVICE_ROLES[code] or symbol != (None, None) or row.get("featureDesc") != DESCRIBED[code]:
             return
@@ -789,6 +798,98 @@ def device_geometry(index, ext, proof, leaf):
     return dict(graphId=graph["id"], symbolRefKey=symbol["refKey"], variant="A", pins=[a+1, b+1])
 
 
+def library_symbol(index, ext):
+    window = index["macros"][ext["windowMacroRefKey"]]
+    symbol, = [s for s in index["symbols"].values() if s["folderPath"] == window["folderPath"]
+               and s["name"] == window["name"].removesuffix("_窗口宏") + "_符号"]
+    return symbol
+
+
+def check_feature_path(index, path):
+    matches = [f["featurePath"] for f in index["features"].values() if f["name"] == path[-1]]
+    if matches != [path]:
+        raise ValueError("Missing or ambiguous native function path")
+
+
+def transfer_pins(variant, proof):
+    """Compare A161/A163 on this one source object to absolute ADS pin IDs."""
+    pins = json.loads(variant["content"])["pins"]
+    labels = proof["designation"].split(";")
+    ids = []
+    for label in labels:
+        p, = [p for p in pins if p["index"] == label]
+        ids.append(p["id"])
+    logic = proof["transfers"]
+    slots = {str(i + 1) for i in range(len(ids))}
+    if len(logic) != len(ids) or set(dict(logic)) != slots or len(set(ids)) != len(ids):
+        raise ValueError("Variable contact slots")
+    for slot, raw in logic:
+        refs = raw.split(",")
+        p, = [p for p in pins if p["id"] == ids[int(slot) - 1]]
+        if (len(refs) != len(ids) - 1 or set(refs) != slots - {slot}
+                or p.get("transfer") != [str(ids[int(t) - 1]) for t in refs]):
+            raise ValueError("Variable contact transfer")
+    return ids
+
+
+def variable_geometry(index, ext, proof, views, objects):
+    check_feature_path(index, ["电气工程", "电气工程的特殊功能", "设备连接点", "设备连接点", "设备连接点，常规"])
+    symbol = library_symbol(index, ext)
+    results = []
+    for obj in objects:
+        if obj["definition"] != "1302/99/1" or obj["designation"] != proof["designation"] or obj["plug"]:
+            continue
+        view, = [v for v in views if v["source"] == "1/" + str(obj["variant"])]
+        group = view["point_groups"][obj["object"]]
+        variant, = [v for v in symbol["variants"] if v["type"] == chr(65 + obj["variant"])]
+        ids = transfer_pins(variant, obj)
+        if len(group["children"]) != len(ids) or obj["description"] != proof["description"]:
+            raise ValueError("Variable contact members")
+        results.append(dict(graphId=group["group"], symbolRefKey=symbol["refKey"], variant=variant["type"], pins=ids))
+    primary, = [g for g in results if g["variant"] == "A"]
+    return primary, len(results)
+
+
+def frame_geometry(index, ext, proof):
+    if proof["definition"] == "700/99/1":
+        check_feature_path(index, ["电气工程", "电压源和发电机", "电压源"])
+    window = index["macros"][ext["windowMacroRefKey"]]
+    variant, = [v for v in window["variants"] if v["representationType"] == "Multi-line"
+                and v["type"] == chr(65 + proof["variant"])]
+    content = json.loads(variant["content"])
+    binding, = [b for b in content["extra"]["edzGraphic"]["bindings"] if b["object"] == proof["object"]]
+    graphs = content["graphs"]
+    frame, = [g for g in graphs if g["id"] == binding["graphId"]]
+    members = [g for g in graphs if g.get("boxGraph") == frame["id"]]
+    if (binding["role"] != "frame" or frame["symbolInfo"]["symbolName"] != "DC" or
+            not frame["fields"]["mainFunction"] or not any(g["symbolInfo"]["symbolName"] == "DCP" for g in members)
+            or frame["fields"]["markLetter"] != ("G" if proof["definition"] == "700/99/1" else "A")):
+        raise ValueError("Variable frame or member")
+    return dict(graphId=frame["id"])
+
+
+def signal_pin(index, ext, row):
+    # Standalone symbols can have sparse letters. Require a single qualified
+    # label and signal across the material's variants, including both editors.
+    hits = []
+    for variant in library_symbol(index, ext)["variants"]:
+        data = json.loads(variant["content"])
+        for p in data["pins"]:
+            if p["index"] != row["linkPointIndex"] or p["desc"] != row["linkPointDesc"]:
+                continue
+            shape, = [s for s in json.loads(variant["shapes"])["shapes"]
+                      if s["type"] == "pin" and s["pinId"] == p["id"]]
+            text, = [t for t in data["pinTexts"] if t["type"] == "desc" and t["pinId"] == p["id"]]
+            if shape["index"] != p["index"] or shape["desc"] != p["desc"] or text["value"] != p["desc"]:
+                raise ValueError("Inconsistent library signal")
+            hits.append(f'{variant["type"]}/{p["id"]}')
+    if len(hits) > 1:
+        raise ValueError("Ambiguous library signal")
+    # Legacy packages may only carry the signal in the material. The
+    # pinless-review audit requires every one of the 26 library matches.
+    return hits[0] if hits else None
+
+
 def check_supply_pairs(ext, matches, rows, objects):
     pairs = []
     for line in matches:
@@ -826,6 +927,7 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
     approx = set(ext.get("approximateRowIds", []))
     quality_rows = {"describedRowIds": [], "signalConflictRowIds": []}
     details = Counter(json.dumps(d, sort_keys=True) for d in ext.get("functionDetails", []))
+    geometry_rows = {d["rowId"] for d in ext.get("functionDetails", []) if d.get("geometry")}
     # Use the index only as a locator. Verify the actual native fields below.
     indexed = "templateRows" in ext
     references, used = {}, set()
@@ -983,7 +1085,12 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
         if row and kind:
             status = "approx" if row["id"] in approx else "candidate"
         geometry = None
-        if kind == "variable_device":
+        copies = 0
+        if kind == "variable_device" and leaf and row["id"] not in ext.get("describedRowIds", []):
+            geometry, copies = variable_geometry(index, ext, proof, detail["matched_views"], objects)
+            counts["variable_groups"] += copies
+            counts["transfer_targets"] += copies * slots * (slots - 1)
+        elif kind == "variable_device":
             status = "described"
             quality_rows["describedRowIds"].append(row["id"])
         elif definition in PLC or definition in CONTACT or definition in DESCRIBED:
@@ -992,7 +1099,13 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
                 if definition in DEVICE_ROLES and leaf:
                     geometry = device_geometry(index, ext, proof, leaf)
                     counts["typed_points"] += 1
+                elif definition == "700/99/1" and leaf:
+                    geometry = frame_geometry(index, ext, proof)
+                    kind, status = "voltage_source", "candidate"
+                    counts["voltage_sources"] += 1
                 elif definition in DESCRIBED:
+                    if definition == "801/99/1" and row["id"] in geometry_rows:
+                        geometry = frame_geometry(index, ext, proof)
                     status = "described"
                     kind = {"700/99/1": "voltage_source", "801/99/1": "device_box"}.get(definition, "numbered")
                     quality_rows["describedRowIds"].append(row["id"])
@@ -1018,13 +1131,18 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
             if status == "signal_conflict" and row.get("featureDesc") not in (
                     "源定义 PE，信号 FE，请核对接地用途", f"源定义 PE，信号 FE，请核对接地用途 · {pin}（{definition}）"):
                 counts["missing_review_warning"] += 1
+        signal = None
+        if index and ext.get("windowMacroRefKey") and (status == "signal_conflict" or kind in ("card_dual", "card_dual_line")):
+            signal = signal_pin(index, ext, row)
+            counts["review_signals"] += bool(signal)
         counts["slots_native"] += slots
         counts[status] += 1
         detail["definitions"][definition][status] += 1
         matches.append(dict(index=i, position=props.get("pos"), definition=definition, status=status,
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
                             target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
-                            evidence=proof, geometry=geometry, slots=len(labels), matched=slots))
+                            evidence=proof, geometry=geometry, copies=copies, signal_pin=signal,
+                            slots=len(labels), matched=slots))
     if "supplyPairs" in ext or any("（AC " in (r.get("featureDesc") or "") for r in by_id.values()):
         counts["supply_pairs"] += check_supply_pairs(ext, matches, by_id, objects)
     saved_ports = [r["id"] for r in other.get("features", []) if r.get("featureDefinition") == SWITCH_PORT]
@@ -1337,7 +1455,7 @@ def compare(path, output, check_earth=False, check_pictures=False):
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
-             for kind in ("pictures", "macros", "layouts", "symbols")}
+             for kind in ("pictures", "macros", "layouts", "symbols", "features")}
     if len(index["pictures"]) != len(ads["resources"]["pictures"]):
         raise ValueError("Duplicate picture resource key")
     index["tiffs"] = tiffs

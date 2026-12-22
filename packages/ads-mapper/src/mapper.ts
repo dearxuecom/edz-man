@@ -80,7 +80,8 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { connectorTemplates, supplyPairs, switchPort, templateTargets, typedDevicePoint, unnumberedTemplates } from './device-points.js'
+import { connectorTemplates, sourceTemplates, supplyPairs, switchPort, templateTargets, typedDevicePoint, typedVariable, unnumberedTemplates } from './device-points.js'
+import { emaPinData } from './ema-pin-data.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
@@ -736,13 +737,14 @@ export class AdsMapper {
     if (this.opts.emitSymbols) {
       const ft1 = (part.variants ?? []).filter((v) => v.function_type === 1 && v.symbol?.prims?.length)
       if (ft1.length) {
+        const pinTemplates = this.standalone ? [] : sourceTemplates(part)
         const name = `${baseName}_符号`
         const seq = this.seq.alloc('symbol', folder, name)
         const refKey = symbolKey(folder, name, seq)
         const variants = ft1
           .map((v, i) => {
             const prefix = `s${seq}_${i}_`
-            const result = symbolVariant(v, variantName(i), '1', prefix)
+            const result = symbolVariant(v, variantName(i), '1', prefix, { pinData: emaPinData(v, pinTemplates) })
             if (result) symbolByView.set(v, { refKey, resource: result.variant, prefix })
             return result
           })
@@ -814,8 +816,10 @@ export class AdsMapper {
           const name = baseName + '_' + window.representationType + '_' + letter
           // Use precisely the window primitives for both copies. The earlier
           // multi-line pass did not have the resolved P20010 text yet.
+          const windowData = JSON.parse(window.content!)
           const shape = symbolVariant({ ...v, symbol: { ...v.symbol, prims } },
-            existing?.resource.name ?? letter, '1', existing?.prefix ?? `a${artwork.length + 1}_`)
+            existing?.resource.name ?? letter, '1', existing?.prefix ?? `a${artwork.length + 1}_`,
+            { useEmaOrigin: !!windowData.extra.designPointPosition })
           if (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length) return false
           if (!existing) out.symbolCount = (out.symbolCount ?? 0) + 1
           const frames = v.ema_functions ?? []
@@ -843,9 +847,8 @@ export class AdsMapper {
             const refKey = existing?.refKey ?? symbolKey(folder, name, this.seq.alloc('symbol', folder, name))
             if (!existing) symbols.push({ refKey, name, folderPath: folder, representationType: '1', type: 1,
               description: part.description || undefined, variants: [shape.variant] })
-            const content = JSON.parse(window.content!)
-            content.extra.edzGraphic.artwork = { refKey, variant: shape.variant.name }
-            window.content = JSON.stringify(content)
+            windowData.extra.edzGraphic.artwork = { refKey, variant: shape.variant.name }
+            window.content = JSON.stringify(windowData)
           })
           return true
         }) : undefined
@@ -937,11 +940,13 @@ export class AdsMapper {
       const pairs = supplyPairs(part, rows, out.templateRows, out.approximateRowIds)
       if (pairs.length) out.supplyPairs = pairs
     }
-    const windows = out.windowMacro && out.functionDetails?.some(d => d.kind === 'devicePoint') &&
+    const windows = out.windowMacro && out.functionDetails?.length &&
       macros.find(m => m.refKey === out.windowMacro!.refKey)?.variants
     for (const detail of out.functionDetails ?? []) {
-      const role = windows && typedDevicePoint(detail, rows[detail.rowId - 1], windows,
-        dual, dual && symbolByView.get(dual.view))
+      const row = rows[detail.rowId - 1]
+      const role = windows && (detail.kind === 'devicePoint'
+        ? typedDevicePoint(detail, row, windows, dual, dual && symbolByView.get(dual.view))
+        : typedVariable(detail, row, windows, symbolByView))
       if (role) {
         ;(out.deviceRoles ??= []).push(role)
         continue

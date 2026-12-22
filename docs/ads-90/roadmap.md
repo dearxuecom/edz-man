@@ -15,11 +15,11 @@
 
 ## Strict native coverage
 
-The [latest file checks](strict-gaps/README.md) reached 469/497 (94.37%). The [34-file comparison](strict-gaps/coverage-threshold.csv) shows six new passes, 20 remaining view failures, six function failures and two files missing both thresholds.
+The [latest file checks](pinless-review/README.md) reached 474/497 (95.37%). The [28-file comparison](pinless-review/coverage-threshold.csv) shows five new passes. Twenty files miss views alone, one misses functions alone and two miss both thresholds.
 
-1. Verify F01 and F18 retain searchable PE, N and SH roles and preserve the two physical ends after a real importer round trip. Check that the F04 break marker stays folded.
-2. Verify the group placement point and description in F09 and HIR.943733102. Confirm a selected group introduces no terminal and a literal placeholder stays editable.
-3. Test the [ADS proposals](ads-evolution.md) for live tag binding, variable connections, box roles and alternate supply modes against the [48 remaining flags](strict-gaps/coverage-functions.csv). Require explicit evidence before changing a protective role.
+1. Test whether Eleace preserves the voltage source category on HIR.943662003 and the three distinct transfer groups on HIR.943874001. Check the 801 housing against a documented catalog definition.
+2. Check that placing the two copies of HIR.943733102 at the same reference point aligns their geometry. Check the 1.7 mm text margin in HIR.943878301. Keep the 77 drawings out of the electrical count.
+3. Test [ADS support for dual ratings and unresolved grounding roles](ads-evolution.md) against the [remaining 27 flags](pinless-review/coverage-functions.csv). Require explicit evidence before changing a protective role or selecting an operating mode.
 
 ## Native 2D baseline
 

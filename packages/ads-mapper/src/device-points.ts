@@ -2,8 +2,8 @@ import type { EdzFunctionDetail, EdzFunctionMeaning, EdzImportExtension } from '
 import type { DualWindow } from './ema-dual.js'
 import { macroVariantLetter } from './representation.js'
 import type { FeatureTarget } from './feature-map.js'
-import type { Feature, Part } from './types/intermediate.js'
-import type { AdsMacroVariant, AdsMacroVariantContent, AdsMaterialFeatureItem, AdsPictureVariant } from './types/ads.js'
+import type { EplanVariant, Feature, Part } from './types/intermediate.js'
+import type { AdsMacroVariant, AdsMacroVariantContent, AdsMaterialFeatureItem, AdsPictureVariant, AdsSymbolPin } from './types/ads.js'
 
 // Name-only leaves verified against system-catalog.json in the tests. Numeric
 // ids are for offline validation only. Bare 设备连接点 is ambiguous.
@@ -313,6 +313,69 @@ export function typedDevicePoint(detail: EdzFunctionDetail, row: AdsMaterialFeat
   }
   delete row.symbolName
   delete row.symbolLibraryName
+  row.featureDefinition = target.featureDefinition
+  return target
+}
+
+// qHe resolves the unique category as well as leaves. The fixed two-pin
+// voltage source is a different definition. Keep the variable DC frame.
+const voltageSource = { ...leaf(3298, ['电压源和发电机'], '电压源'), leaf: false }
+
+export function typedVariable(detail: EdzFunctionDetail, row: AdsMaterialFeatureItem, windows: AdsMacroVariant[],
+  library: ReadonlyMap<EplanVariant, { refKey: string; resource: AdsPictureVariant }>) {
+  if ((detail.kind !== 'variableDevicePoint' && detail.kind !== 'voltageSource' && detail.kind !== 'deviceBox') ||
+      row?.id !== detail.rowId) return
+  const { variantId, object } = detail.multiline
+  const views = windows.filter(v => v.representationType === 'Multi-line' && v.type === macroVariantLetter(variantId))
+  if (views.length !== 1 || !views[0].content) return
+  const content: AdsMacroVariantContent = JSON.parse(views[0].content)
+  const graphic = content.extra?.edzGraphic as { bindings: {
+    object: string; graphId: string; role: string; slot?: number
+  }[] } | undefined
+  if (!graphic) return
+  const hits = graphic.bindings.filter(b => b.object === object)
+  const graphs = content.graphs
+  const placed = (id: string, name: string) => graphs.find(g => g.id === id && g.type === 'symbol' &&
+    g.symbolInfo?.symbolLibraryName === 'SPECIAL' && g.symbolInfo.symbolName === name)
+  let target: FeatureTarget
+  if (detail.kind !== 'variableDevicePoint') {
+    if (row.symbolLibraryName !== 'SPECIAL' || row.symbolName !== 'DC' || !row.isMainFunction ||
+        row.linkPointIndex != null || row.featureDefinition || hits.length !== 1 || hits[0].role !== 'frame') return
+    const frame = placed(hits[0].graphId, 'DC')
+    if (!frame?.fields?.mainFunction || !graphs.some(g => g.boxGraph === frame.id && placed(g.id, 'DCP'))) return
+    if (detail.kind === 'deviceBox' && detail.code === '801/99/1') {
+      // Verified enclosure geometry, no unique catalog definition for 801.
+      detail.geometry = { graphId: frame.id }
+      return
+    }
+    if (detail.code !== '700/99/1' || frame.fields.markLetter !== 'G' || row.featureDesc !== '电压源,可变') return
+    target = voltageSource
+    detail.geometry = { graphId: frame.id }
+  } else {
+    target = devices.get('1')!
+    const slots = detail.designations
+    if (detail.code !== '1302/99/1' || slots.length !== detail.connectionCount || hits.length !== slots.length ||
+        row.isMainFunction || row.linkPointIndex !== slots.join(' ') ||
+        (slots.length === 2 ? row.symbolLibraryName !== 'SPECIAL' || row.symbolName !== 'DCP2' || row.featureDefinition :
+          row.symbolName || row.symbolLibraryName || row.featureDefinition !== target.featureDefinition) ||
+        hits.some((h, i) => h.role !== 'contact' || h.slot !== i + 1 ||
+          placed(h.graphId, 'DCP')?.attributeRecord?.[3003] !== slots[i])) return
+    const groups = graphs.filter(g => g.type === 'group' && g.children?.length === slots.length &&
+      hits.every((h, i) => h.graphId === g.children![i]))
+    const entries = [...library].filter(([v]) => v.function_type === 1 && v.variant_id === variantId)
+    if (groups.length !== 1 || entries.length !== 1) return
+    const { refKey, resource } = entries[0][1]
+    if (!resource.content) return
+    const pins: AdsSymbolPin[] = JSON.parse(resource.content).pins
+    const selected = slots.map(label => pins.filter(p => p.index === label))
+    if (selected.some(matches => matches.length !== 1)) return
+    const ids = selected.map(([p]) => p.id)
+    if (selected.some(([p]) => p.transfer?.length !== ids.length - 1 ||
+        !ids.every(id => id === p.id || p.transfer!.includes(String(id))))) return
+    detail.geometry = { graphId: groups[0].id, symbolRefKey: refKey, variant: resource.name, pins: ids }
+  }
+  delete row.symbolLibraryName
+  delete row.symbolName
   row.featureDefinition = target.featureDefinition
   return target
 }

@@ -1198,6 +1198,62 @@ var EdzMapper = (() => {
     row2.featureDefinition = target.featureDefinition;
     return target;
   }
+  var voltageSource = { ...leaf(3298, ["\u7535\u538B\u6E90\u548C\u53D1\u7535\u673A"], "\u7535\u538B\u6E90"), leaf: false };
+  function typedVariable(detail, row2, windows, library) {
+    if (detail.kind !== "variableDevicePoint" && detail.kind !== "voltageSource" && detail.kind !== "deviceBox" || row2?.id !== detail.rowId)
+      return;
+    const { variantId: variantId2, object } = detail.multiline;
+    const views = windows.filter((v) => v.representationType === "Multi-line" && v.type === macroVariantLetter(variantId2));
+    if (views.length !== 1 || !views[0].content)
+      return;
+    const content = JSON.parse(views[0].content);
+    const graphic = content.extra?.edzGraphic;
+    if (!graphic)
+      return;
+    const hits = graphic.bindings.filter((b) => b.object === object);
+    const graphs = content.graphs;
+    const placed = (id, name) => graphs.find((g) => g.id === id && g.type === "symbol" && g.symbolInfo?.symbolLibraryName === "SPECIAL" && g.symbolInfo.symbolName === name);
+    let target;
+    if (detail.kind !== "variableDevicePoint") {
+      if (row2.symbolLibraryName !== "SPECIAL" || row2.symbolName !== "DC" || !row2.isMainFunction || row2.linkPointIndex != null || row2.featureDefinition || hits.length !== 1 || hits[0].role !== "frame")
+        return;
+      const frame = placed(hits[0].graphId, "DC");
+      if (!frame?.fields?.mainFunction || !graphs.some((g) => g.boxGraph === frame.id && placed(g.id, "DCP")))
+        return;
+      if (detail.kind === "deviceBox" && detail.code === "801/99/1") {
+        detail.geometry = { graphId: frame.id };
+        return;
+      }
+      if (detail.code !== "700/99/1" || frame.fields.markLetter !== "G" || row2.featureDesc !== "\u7535\u538B\u6E90,\u53EF\u53D8")
+        return;
+      target = voltageSource;
+      detail.geometry = { graphId: frame.id };
+    } else {
+      target = devices.get("1");
+      const slots = detail.designations;
+      if (detail.code !== "1302/99/1" || slots.length !== detail.connectionCount || hits.length !== slots.length || row2.isMainFunction || row2.linkPointIndex !== slots.join(" ") || (slots.length === 2 ? row2.symbolLibraryName !== "SPECIAL" || row2.symbolName !== "DCP2" || row2.featureDefinition : row2.symbolName || row2.symbolLibraryName || row2.featureDefinition !== target.featureDefinition) || hits.some((h, i) => h.role !== "contact" || h.slot !== i + 1 || placed(h.graphId, "DCP")?.attributeRecord?.[3003] !== slots[i]))
+        return;
+      const groups = graphs.filter((g) => g.type === "group" && g.children?.length === slots.length && hits.every((h, i) => h.graphId === g.children[i]));
+      const entries = [...library].filter(([v]) => v.function_type === 1 && v.variant_id === variantId2);
+      if (groups.length !== 1 || entries.length !== 1)
+        return;
+      const { refKey, resource } = entries[0][1];
+      if (!resource.content)
+        return;
+      const pins = JSON.parse(resource.content).pins;
+      const selected = slots.map((label2) => pins.filter((p) => p.index === label2));
+      if (selected.some((matches) => matches.length !== 1))
+        return;
+      const ids = selected.map(([p]) => p.id);
+      if (selected.some(([p]) => p.transfer?.length !== ids.length - 1 || !ids.every((id) => id === p.id || p.transfer.includes(String(id)))))
+        return;
+      detail.geometry = { graphId: groups[0].id, symbolRefKey: refKey, variant: resource.name, pins: ids };
+    }
+    delete row2.symbolLibraryName;
+    delete row2.symbolName;
+    row2.featureDefinition = target.featureDefinition;
+    return target;
+  }
   function supplyPairs(part, rows, links, approximate) {
     const source = sourceTemplates(part);
     const pairs = [];
@@ -2098,17 +2154,18 @@ var EdzMapper = (() => {
     }
     return out;
   }
-  function symbolVariant(v, name, repType, idPrefix) {
+  function symbolVariant(v, name, repType, idPrefix, options) {
     const symbol = v.symbol;
     if (!symbol?.prims?.length)
       return null;
-    const geo = symbolToEaShapes(symbol, { prefix: `${idPrefix}g` });
+    const geo = symbolToEaShapes(symbol, { prefix: `${idPrefix}g`, allowFlatDrawing: options?.useEmaOrigin });
     if (!geo)
       return null;
     const canvas = repType === "1" ? SYMBOL_CANVAS_MM : PAGE_CANVAS_MM;
     const center = [canvas[0] / 2, canvas[1] / 2];
-    const dx = center[0] - geo.width / 2;
-    const dy = center[1] - geo.height / 2;
+    const [ox, oy] = options?.useEmaOrigin && !geo.pins.length && repType === "1" ? geo.originShift : [geo.width / 2, geo.height / 2];
+    const dx = center[0] - ox;
+    const dy = center[1] - oy;
     const shapes = geo.shapes.map((s) => shiftShape(s, dx, dy));
     const records = devicePins(v);
     const pins = geo.pins.map((p, i) => ({
@@ -2117,15 +2174,21 @@ var EdzMapper = (() => {
       x: p.x + dx,
       y: p.y + dy,
       index: p.label || String(i + 1),
-      desc: records?.[i].description || p.description || p.label || `\u8FDE\u63A5\u70B9\u63CF\u8FF0[${i + 1}]`
+      desc: options?.pinData?.get(i + 1)?.desc || records?.[i].description || p.description || p.label || `\u8FDE\u63A5\u70B9\u63CF\u8FF0[${i + 1}]`
     }));
     const pinShapes = pins.map((p) => pinShape(p.id, p.pinId, p.x, p.y, p.index, p.desc));
     const allShapes = [...shapes, ...pinShapes];
     const content = {
-      offset: [-geo.width / 2, -geo.height / 2],
-      // shapes 已在画布内居中，预览与编辑坐标必须完全一致。
+      offset: [-ox, -oy],
+      // 预览与编辑坐标必须完全一致。
       symbol: shapesToSvgGroup(shapes),
-      pins: pins.map((p) => contentPin(p.pinId, p.x, p.y, p.index, p.desc, center)),
+      pins: pins.map((p) => {
+        const pin = contentPin(p.pinId, p.x, p.y, p.index, p.desc, center);
+        const transfer = options?.pinData?.get(p.pinId)?.transfer;
+        if (transfer)
+          pin.transfer = transfer;
+        return pin;
+      }),
       pinTexts: pinTexts(pins, center),
       markLetter: symbol.letter || void 0,
       featureCategoryName: ""
@@ -2291,6 +2354,70 @@ var EdzMapper = (() => {
       type: "text",
       svg: `<text x="${round(xMm)}" y="${round(yMm)}" font-size="${round(sizeMm)}" fill="#000000">${escapeXml(text)}</text>`
     };
+  }
+
+  // packages/ads-mapper/dist/ema-pin-data.js
+  function transfers(v, o, pins, data) {
+    const labels = o.designation.split(";");
+    const size = labels.length;
+    const rows = o.logic?.rows;
+    if (o.plug || !rows || rows.length !== size || !labels.every(Boolean) || new Set(labels).size !== size || new Set(o.description.split(";")).size !== 1 || !(size === 2 && ["427", "512"].includes(o.master) || size === 4 && o.master === "529"))
+      return;
+    const owned = v.symbol.pins.filter((p) => p.source_object === o.object);
+    const ids = labels.map((label2, i) => {
+      const hits = owned.filter((p) => p.source_slot === i + 1 && p.label === label2);
+      return hits.length === 1 ? pins.indexOf(hits[0]) + 1 : 0;
+    });
+    if (owned.length !== size || ids.includes(0) || new Set(ids).size !== size)
+      return;
+    const parsed = v.transfers?.filter((t) => t.object === o.object);
+    if (parsed?.length !== size * (size - 1) || parsed.some((t) => !["device transfer behavior not verified", "native bridge"].includes(t.status)))
+      return;
+    const result = /* @__PURE__ */ new Map();
+    for (const row2 of rows) {
+      const fields2 = new Map(row2);
+      const slot = fields2.get("A161") ?? "";
+      const refs = fields2.get("A163")?.split(",");
+      const id = ids[Number(slot) - 1];
+      if (fields2.size !== row2.length || !/^[1-4]$/.test(slot) || !id || result.has(id) || refs?.length !== size - 1 || new Set(refs).size !== size - 1)
+        return;
+      for (const ref of refs) {
+        if (!/^[1-4]$/.test(ref) || ref === slot || !ids[Number(ref) - 1] || !parsed.some((t) => t.slot === Number(slot) && t.label === labels[t.slot - 1] && t.target === ref))
+          return;
+      }
+      result.set(id, refs.map((ref) => String(ids[Number(ref) - 1])));
+    }
+    for (const [id, transfer] of result)
+      data.set(id, { transfer });
+  }
+  function emaPinData(v, templates) {
+    const data = /* @__PURE__ */ new Map();
+    const objects = v.ema_functions ?? [];
+    if (!v.symbol?.pins?.length || !objects.length || !templates.length)
+      return data;
+    const pins = v.symbol.pins.filter((p) => !p.internal && !p.unnamed);
+    for (const o of objects) {
+      const code = o.definition.join("/");
+      const variable = code === "1302/99/1";
+      const earth = (code === "300/2/4" || code === "300/3/4") && o.description === "FE" && o.master === "13";
+      const dual = o.master === "34" && (code === "300/2/5" && o.description === "L/+" || code === "300/2/7" && o.description === "N/-");
+      if (!(variable || earth || dual) || !o.object || !o.special || o.library !== "SPECIAL" || !o.designation || objects.filter((r) => r.object === o.object).length !== 1 || objects.filter((r) => r.plug === o.plug && r.designation === o.designation).length !== 1)
+        continue;
+      const hits = templates.filter((t) => t.plug === o.plug && t.raw.replace(/\r?\n|¶/g, ";") === o.designation);
+      if (hits.length !== 1 || !hits[0].unique || hits[0].definition.join("/") !== code || (hits[0].desc.replace(/\r?\n|¶/g, ";") || ";".repeat(o.designation.split(";").length - 1)) !== o.description)
+        continue;
+      if (variable) {
+        transfers(v, o, pins, data);
+        continue;
+      }
+      const label2 = o.plug ? o.plug + "." + o.designation : o.designation;
+      const matches = pins.filter((p2) => p2.label === label2);
+      const [p] = matches;
+      if (matches.length !== 1 || !o.placement || !["0", "2"].includes(o.orientation) || p.source_object && p.source_object !== o.object || p.description && p.description !== o.description || !(Math.abs(p.pos.x - o.placement.x) <= 1e-3 && Math.abs(p.pos.y - o.placement.y - (o.orientation === "0" ? -4 : 4)) <= 1e-3))
+        continue;
+      data.set(pins.indexOf(p) + 1, { desc: o.description });
+    }
+    return data;
   }
 
   // packages/ads-mapper/dist/feature-map-data.js
@@ -12058,7 +12185,7 @@ var EdzMapper = (() => {
   function emaConnections(part, rows, linkWindow, dual, plc2, ports = groupedPorts(part), drawings) {
     const linkRoutes = dual || part.variants?.some((v) => v.topology?.routes?.length) ? routeRowLookup(part, rows) : void 0;
     return (part.variants ?? []).flatMap((v) => {
-      const { symbol, connection_markers: markers, transfers, connections, unresolved } = v;
+      const { symbol, connection_markers: markers, transfers: transfers2, connections, unresolved } = v;
       if (!symbol)
         return [];
       const devices2 = v.devices?.filter((d) => d.symbol.bridges?.length).map((d) => ({
@@ -12068,7 +12195,7 @@ var EdzMapper = (() => {
       }));
       const objects = v.ema_functions;
       const graph = v.topology?.ports.length === symbol.pins?.length ? v.topology : void 0;
-      if (!(symbol.bridges?.length || devices2?.length || markers?.length || transfers?.length || connections || graph || objects?.length || unresolved?.length || v.library_anchors?.length))
+      if (!(symbol.bridges?.length || devices2?.length || markers?.length || transfers2?.length || connections || graph || objects?.length || unresolved?.length || v.library_anchors?.length))
         return [];
       const window = plc2?.get(v);
       const resolved = new Set(drawings?.find((d) => d.functionType === v.function_type && d.variantId === v.variant_id)?.resolved);
@@ -12091,7 +12218,7 @@ var EdzMapper = (() => {
         ...pinGraph(symbol, devicePins(v), graph, routeRows),
         objects,
         markers,
-        transfers,
+        transfers: transfers2,
         connections,
         devices: devices2,
         libraryAnchors: v.library_anchors,
@@ -27445,8 +27572,23 @@ var EdzMapper = (() => {
         return false;
       count++;
     }
-    if (d.artwork && (count || !artwork.has(JSON.stringify([d.artwork.refKey, d.artwork.variant]))))
-      return false;
+    if (d.artwork) {
+      const raw = artwork.get(JSON.stringify([d.artwork.refKey, d.artwork.variant]));
+      if (count || !raw)
+        return false;
+      if (d.referencePoint) {
+        const point = extra.designPointPosition;
+        if (!point || !d.pinlessGroup)
+          return false;
+        try {
+          const { pins, offset } = JSON.parse(raw);
+          if (!Array.isArray(pins) || pins.length || !Array.isArray(offset) || offset.length !== 2 || offset.some((mm, i) => !Number.isFinite(mm) || Math.abs(mm * EA_MM_TO_PX + point[i]) > 1e-3))
+            return false;
+        } catch {
+          return false;
+        }
+      }
+    }
     return ids.size === graphs.length && count === d.symbols && count === graphs.filter((g) => g?.type === "symbol").length && new Set(d.resolved).size === d.resolved.length && d.resolved.every((id) => objects.has(id));
   }
 
@@ -27467,6 +27609,13 @@ var EdzMapper = (() => {
       children: children.map((g) => g.id),
       wires: []
     };
+    const [owner] = v.ema_functions ?? [];
+    if (v.ema_functions?.length === 1 && owner.special && owner.library === "SPECIAL" && owner.definition.join("/") === "301/1/1" && (owner.master === "1" && owner.plc_frame || owner.master === "14" && owner.plc_envelope)) {
+      const mark = owner.plc_frame?.mark;
+      group.fields = { featureCategoryName: "PLC\u76D2\u5B50", featureDefinition: "PLC\u76D2\u5B50" };
+      if (mark && /^[A-Z]{1,8}$/.test(mark))
+        group.fields.markLetter = mark;
+    }
     return { id: group.id, graphs: [...children, group] };
   }
   function tagLabels(v, fields2, prims, prefix) {
@@ -27559,7 +27708,11 @@ var EdzMapper = (() => {
         unresolved,
         originShift: geo.originShift,
         bindings: bindings2,
-        ...group && { pinlessGroup: group.id },
+        ...group && {
+          pinlessGroup: group.id,
+          selectionArea: v.ema_view?.selection_area,
+          referencePoint: designPointPosition && v.ema_view?.reference_point
+        },
         ...labels.length && { tagLabels: labels },
         ...tagFields.length && { tagFields },
         ...anchors.length && { anchors }
@@ -28837,12 +28990,13 @@ var EdzMapper = (() => {
       if (this.opts.emitSymbols) {
         const ft1 = (part.variants ?? []).filter((v) => v.function_type === 1 && v.symbol?.prims?.length);
         if (ft1.length) {
+          const pinTemplates = this.standalone ? [] : sourceTemplates(part);
           const name = `${baseName}_\u7B26\u53F7`;
           const seq = this.seq.alloc("symbol", folder, name);
           const refKey = symbolKey(folder, name, seq);
           const variants = ft1.map((v, i) => {
             const prefix = `s${seq}_${i}_`;
-            const result = symbolVariant(v, variantName(i), "1", prefix);
+            const result = symbolVariant(v, variantName(i), "1", prefix, { pinData: emaPinData(v, pinTemplates) });
             if (result)
               symbolByView.set(v, { refKey, resource: result.variant, prefix });
             return result;
@@ -28902,7 +29056,8 @@ var EdzMapper = (() => {
           const existing = symbolByView.get(v);
           const letter = window.name;
           const name = baseName + "_" + window.representationType + "_" + letter;
-          const shape = symbolVariant({ ...v, symbol: { ...v.symbol, prims } }, existing?.resource.name ?? letter, "1", existing?.prefix ?? `a${artwork.length + 1}_`);
+          const windowData = JSON.parse(window.content);
+          const shape = symbolVariant({ ...v, symbol: { ...v.symbol, prims } }, existing?.resource.name ?? letter, "1", existing?.prefix ?? `a${artwork.length + 1}_`, { useEmaOrigin: !!windowData.extra.designPointPosition });
           if (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length)
             return false;
           if (!existing)
@@ -28934,9 +29089,8 @@ var EdzMapper = (() => {
                 description: part.description || void 0,
                 variants: [shape.variant]
               });
-            const content = JSON.parse(window.content);
-            content.extra.edzGraphic.artwork = { refKey, variant: shape.variant.name };
-            window.content = JSON.stringify(content);
+            windowData.extra.edzGraphic.artwork = { refKey, variant: shape.variant.name };
+            window.content = JSON.stringify(windowData);
           });
           return true;
         }) : void 0;
@@ -29025,9 +29179,10 @@ var EdzMapper = (() => {
         if (pairs.length)
           out.supplyPairs = pairs;
       }
-      const windows = out.windowMacro && out.functionDetails?.some((d) => d.kind === "devicePoint") && macros.find((m) => m.refKey === out.windowMacro.refKey)?.variants;
+      const windows = out.windowMacro && out.functionDetails?.length && macros.find((m) => m.refKey === out.windowMacro.refKey)?.variants;
       for (const detail of out.functionDetails ?? []) {
-        const role = windows && typedDevicePoint(detail, rows[detail.rowId - 1], windows, dual, dual && symbolByView.get(dual.view));
+        const row2 = rows[detail.rowId - 1];
+        const role = windows && (detail.kind === "devicePoint" ? typedDevicePoint(detail, row2, windows, dual, dual && symbolByView.get(dual.view)) : typedVariable(detail, row2, windows, symbolByView));
         if (role) {
           ;
           (out.deviceRoles ?? (out.deviceRoles = [])).push(role);
@@ -34591,10 +34746,10 @@ var EdzMapper = (() => {
           }
         }
       }
-      const artwork = /* @__PURE__ */ new Set();
+      const artwork = /* @__PURE__ */ new Map();
       for (const symbol of r.symbols ?? [])
         for (const v of symbol.variants ?? []) {
-          artwork.add(JSON.stringify([symbol.refKey, v.type]));
+          artwork.set(JSON.stringify([symbol.refKey, v.type]), v.content);
         }
       this.checkMacros(r.macros, errors, warnings, materialRows, artwork);
       return { valid: errors.length === 0, errors, warnings };
@@ -35007,9 +35162,16 @@ var EdzMapper = (() => {
           errors.push(`${at} content.${key3} \u5FC5\u987B\u662F\u6570\u7EC4`);
           continue;
         }
+        const ids = key3 === "pins" ? new Set(list.map((p) => String(p?.id))) : null;
         for (const [i, item] of list.entries()) {
           if (item?.offset != null)
             pair(item.offset, `content.${key3}[${i}].offset`);
+          if (ids && item?.transfer != null) {
+            const refs = item.transfer;
+            if (!Array.isArray(refs) || ids.size !== list.length || new Set(refs.map(String)).size !== refs.length || refs.some((id) => !/^[1-9]\d*$/.test(String(id)) || !ids.has(String(id)) || String(id) === String(item.id))) {
+              errors.push(`${at} content.pins[${i}].transfer \u5F15\u811A\u76EE\u6807\u65E0\u6548\u6216\u91CD\u590D`);
+            }
+          }
         }
       }
       if (c.symbol != null && typeof c.symbol !== "string") {
