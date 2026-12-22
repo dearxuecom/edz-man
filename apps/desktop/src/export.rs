@@ -2,8 +2,7 @@
 use super::catalog::{visit, Catalog, Subset, MB};
 use anyhow::{ensure, Context, Result};
 use edz_cli::embed;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sevenz_rust2::{
     encoder_options::Lzma2Options, ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod,
 };
@@ -138,14 +137,12 @@ pub fn decode(
     Ok(pkg)
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Format {
     Ads,
     Edz,
 }
 
-#[derive(Deserialize)]
 pub struct Options {
     pub ids: Vec<usize>,
     pub split: bool,
@@ -154,7 +151,7 @@ pub struct Options {
     pub verify: bool,
     pub workers: usize,
 }
-#[derive(Serialize, Default)]
+#[derive(Default)]
 pub struct Report {
     pub files: Vec<PathBuf>,
     pub errors: Vec<String>,
@@ -288,12 +285,18 @@ fn one(
     }
 }
 
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+    pub message: String,
+}
+
 pub fn run(
     c: &Catalog,
     o: &Options,
     dir: &Path,
     control: &Control,
-    notify: impl Fn(Value) + Sync,
+    notify: impl Fn(Progress) + Sync,
 ) -> Result<Report> {
     ensure!(dir.is_dir(), "输出目录不存在");
     ensure!(
@@ -309,33 +312,47 @@ pub fn run(
         .min(total);
     let next = AtomicUsize::new(0);
     let report = Mutex::new(Report::default());
-    notify(json!({"done":0,"total":total,"workers":workers}));
+    notify(Progress {
+        done: 0,
+        total,
+        message: String::new(),
+    });
     thread::scope(|scope| -> Result<()> {
         for _ in 0..workers {
-            thread::Builder::new().stack_size(16*1024*1024).spawn_scoped(scope,||{
-                while control.check().is_ok(){
-                    let i=next.fetch_add(1,Ordering::Relaxed);
-                    if i>=total{break}
-                    let ids=if o.split{&o.ids[i..=i]}else{&o.ids[..]};
-                    let result=one(c,o,ids,dir,control);
-                    let mut state=report.lock().unwrap();
-                    let message=match result{
-                        Ok((path,warnings))=>{
-                            let name=path.file_name().unwrap().to_string_lossy().into_owned();
-                            state.files.push(path);
-                            state.warnings.extend(warnings.into_iter().map(|w|format!("{name} · {w}")));
-                            format!("已导出 {name}")
-                        },
-                        Err(_) if control.stopped()=>break,
-                        Err(e)=>{
-                            let msg=format!("{} · {e:#}",c.rows[ids[0]].number);
-                            state.errors.push(msg.clone());
-                            msg
+            thread::Builder::new()
+                .stack_size(16 * 1024 * 1024)
+                .spawn_scoped(scope, || {
+                    while control.check().is_ok() {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= total {
+                            break;
                         }
-                    };
-                    notify(json!({"done":state.files.len()+state.errors.len(),"total":total,"message":message}));
-                }
-            })?;
+                        let ids = if o.split { &o.ids[i..=i] } else { &o.ids[..] };
+                        let result = one(c, o, ids, dir, control);
+                        let mut state = report.lock().unwrap();
+                        let message = match result {
+                            Ok((path, warnings)) => {
+                                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                                state.files.push(path);
+                                state
+                                    .warnings
+                                    .extend(warnings.into_iter().map(|w| format!("{name} · {w}")));
+                                format!("已导出 {name}")
+                            }
+                            Err(_) if control.stopped() => break,
+                            Err(e) => {
+                                let msg = format!("{} · {e:#}", c.rows[ids[0]].number);
+                                state.errors.push(msg.clone());
+                                msg
+                            }
+                        };
+                        notify(Progress {
+                            done: state.files.len() + state.errors.len(),
+                            total,
+                            message,
+                        });
+                    }
+                })?;
         }
         Ok(())
     })?;

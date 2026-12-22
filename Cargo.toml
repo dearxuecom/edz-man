@@ -58,3 +58,10 @@ codegen-units = 16
 codegen-units = 16
 [profile.release.package.openecraft-query]
 codegen-units = 16
+
+# Size-optimized distribution build for the standalone desktop. The CLI and
+# browser worker retain their normal release settings.
+[profile.desktop]
+inherits = "release"
+opt-level = "s"
+codegen-units = 8

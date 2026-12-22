@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-fn fixture(dir: &Path, extra: &str) -> anyhow::Result<Catalog> {
+pub(super) fn fixture(dir: &Path, extra: &str) -> anyhow::Result<Catalog> {
     let path = dir.join("demo.edz");
     let mut zip = ArchiveWriter::new(File::create(&path)?)?;
     zip.set_content_methods(vec![EncoderConfiguration::new(EncoderMethod::COPY)]);
@@ -141,7 +141,7 @@ fn stop_during_progress_retains_only_finished_files() -> anyhow::Result<()> {
         dir.path(),
         &state,
         |p| {
-            if p["done"] == 1 {
+            if p.done == 1 {
                 state.stop();
                 state.pause(false);
             }
@@ -188,10 +188,127 @@ fn embedded_3d_bitmap_keeps_variant_and_rejects_truncated_records() {
      <VariantPreview MacroFuncType="10" VariantId="7">EBitmap{0,20,137,80,78,71,13,10,26,10}</VariantPreview>
      </Ema>"#,"x.ema",&mut pages);
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0]["type"], "10");
-    assert_eq!(pages[0]["variant"], "4");
-    assert!(pages[0]["src"]
-        .as_str()
-        .unwrap()
-        .starts_with("data:image/png;base64,"));
+    assert_eq!(pages[0].kind, 10);
+    assert_eq!(pages[0].variant, 4);
+    assert!(pages[0].bytes.starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn large_catalog_keeps_checked_rows_across_search_and_preview() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bulk.edz");
+    let mut zip = ArchiveWriter::new(File::create(&path)?)?;
+    zip.set_content_methods(vec![EncoderConfiguration::new(EncoderMethod::COPY)]);
+    let mut manifest = String::from("<manifest><packages>");
+    for n in 0..5000 {
+        let id = format!("TEST.P{n:04}");
+        let xml = format!(
+            r#"<partsmanagement><part P_ARTICLE_PARTNR="{id}" P_ARTICLE_MANUFACTURER="TEST"/></partsmanagement>"#
+        );
+        manifest.push_str(&format!(r#"<package type="part" key="{id}"><items><item type="partxml" name="part" locator="{id}.part.xml"/></items></package>"#));
+        zip.push_archive_entry(
+            ArchiveEntry::new_file(&format!("items/partxml/{id}.part.xml")),
+            Some(xml.as_bytes()),
+        )?;
+    }
+    manifest.push_str("</packages></manifest>");
+    zip.push_archive_entry(
+        ArchiveEntry::new_file("manifest.xml"),
+        Some(manifest.as_bytes()),
+    )?;
+    zip.finish()?;
+    let rows = Catalog::open(&path, |_, _| {})?.rows;
+    let mut list = super::window::Selection::default();
+    list.filter(&rows);
+    assert_eq!(list.shown.len(), 5000);
+    list.toggle(0, &rows);
+    list.query = "TeSt P499".into();
+    list.filter(&rows);
+    assert_eq!(list.active, Some(4990));
+    assert_eq!(list.shown.len(), 10);
+    list.bulk(false, &rows);
+    assert_eq!(list.checked.len(), 11);
+    list.bulk(true, &rows);
+    assert_eq!(list.checked.len(), 1);
+    list.toggle(4999, &rows);
+    list.query.clear();
+    list.only = true;
+    list.filter(&rows);
+    assert_eq!(list.shown, [0, 4999]);
+    list.toggle(0, &rows);
+    assert_eq!(list.active, Some(4999));
+    Ok(())
+}
+
+#[test]
+#[ignore = "set EDZ_STUDIO_SAMPLES to a folder containing ACS510.edz, F09.edz and F10.edz"]
+fn manufacturer_previews_and_selected_exports() -> anyhow::Result<()> {
+    use preview::Content;
+    let samples = std::path::PathBuf::from(std::env::var_os("EDZ_STUDIO_SAMPLES").unwrap());
+    let ctx = eframe::egui::Context::default();
+    let _ = ctx.run(Default::default(), |_| {});
+    for (name, parts, pages, triangles) in [
+        ("ACS510", 21, 5, 0),
+        ("F09", 2, 9, 7002),
+        ("F10", 8, 16, 37712),
+    ] {
+        let c = Catalog::open(&samples.join(format!("{name}.edz")), |_, _| {})?;
+        assert_eq!(c.rows.len(), parts, "{name}");
+        let p = preview::get(&ctx, &c, 0, &Control::default())?;
+        eprintln!("{name} · {parts} parts, {} preview pages", p.pages.len());
+        assert_eq!(p.pages.len(), pages, "{name}");
+        assert!(matches!(p.pages[0].content, Content::Photo(_)));
+        let mesh = p.pages.iter().find_map(|p| match &p.content {
+            Content::Model(m) => Some(m.triangles.len()),
+            _ => None,
+        });
+        assert_eq!(mesh.unwrap_or_default(), triangles, "{name}");
+        if name != "ACS510" {
+            assert!(p.pages.iter().any(|p| p.name.starts_with("3D 预览")));
+            continue;
+        }
+        assert!(p
+            .pages
+            .iter()
+            .any(|p| matches!(&p.content, Content::Drawing(d) if d.contacts == 42)));
+        let dir = tempfile::tempdir()?;
+        for (format, split) in [
+            (Format::Edz, true),
+            (Format::Edz, false),
+            (Format::Ads, false),
+        ] {
+            let options = Options {
+                format,
+                split,
+                ids: vec![0, parts - 1],
+                ..opts()
+            };
+            let report = export::run(&c, &options, dir.path(), &Control::default(), |_| {})?;
+            assert!(report.errors.is_empty(), "{:?}", report.errors);
+            assert_eq!(report.files.len(), if split { 2 } else { 1 });
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn portable_font_renders_controls_without_system_fonts() {
+    use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, FontId};
+    let ctx = Context::default();
+    let mut fonts = FontDefinitions::empty();
+    fonts.font_data.insert(
+        "sc".into(),
+        FontData::from_static(include_bytes!("../fonts/studio-sc.otf")).into(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Proportional, vec!["sc".into()]);
+    ctx.set_fonts(fonts);
+    let _ = ctx.run(Default::default(), |ctx| {
+        ctx.fonts_mut(|fonts| {
+            for ch in "打开部件原理图勾选导出搜索".chars() {
+                assert!(fonts.has_glyph(&FontId::proportional(14.), ch), "{ch}");
+            }
+        });
+    });
 }

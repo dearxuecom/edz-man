@@ -10,7 +10,7 @@
 
 ### Added
 
-- [EDZ Studio](../apps/desktop/README.md) 支持 Windows x64 本地筛选、跨筛选勾选、产品图、EMA 矢量图和三维网格预览。逐个或合并导出 ADS / EDZ，可重读校验。CLI 的内嵌转换器作为 Rust 库复用。
+- [EDZ Studio 0.2](../apps/desktop/README.md) 使用 egui 原生界面，移除 Wry、Tao 和 WebView2 依赖。新增 Windows 单文件和 macOS 应用打包。支持本地筛选、跨筛选勾选、产品图、EMA 矢量图和三维网格预览。逐个或合并导出 ADS / EDZ，可重读校验。CLI 的内嵌转换器作为 Rust 库复用。
 
 - [EDZ → ADS 23 份复核](ads-90/reference-views/README.md) 为物料增加 77 个参考图变体，核对机箱和 26 个电源端子的原生字段。CLI 支持 `--supply-modes` 按插头指定 AC 或 DC。严格通过 475/497，仍有 22 份低于阈值。
 

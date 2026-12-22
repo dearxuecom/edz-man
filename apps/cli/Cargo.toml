@@ -32,6 +32,6 @@ futures-util = { version = "0.3", optional = true }
 rand = { version = "0.10", optional = true }
 dirs = { version = "7", optional = true }
 
-# MinGW cross builds use the upstream x86_64-pc-windows-gnu QuickJS bindings.
-[target.'cfg(not(all(windows, target_env = "gnu", target_arch = "x86_64")))'.dependencies]
+# MinGW and macOS use the target-specific bindings shipped with QuickJS.
+[target.'cfg(not(any(all(windows, target_env = "gnu", target_arch = "x86_64"), all(target_os = "macos", any(target_arch = "aarch64", target_arch = "x86_64")))))'.dependencies]
 rquickjs = { version = "0.15", features = ["bindgen"] }

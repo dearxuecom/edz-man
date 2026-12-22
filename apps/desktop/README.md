@@ -1,13 +1,13 @@
-# EDZ Studio · Windows 部件浏览与导出
+# EDZ Studio 0.2 · 本地部件浏览与导出
 
-适用于 Windows 10 / 11 x64。需要 Microsoft Edge WebView2 Runtime。程序在本机读取 EDZ，使用仓库中的 OpenECraft、edz-worker 和 CLI 的内嵌 ADS 转换器。运行时无需安装 EPLAN、Node.js、外部 7-Zip 或 .NET。
+Windows x64 和 macOS 共用 Rust 原生界面。egui 负责表格、搜索和预览，OpenECraft 负责解析部件、图纸与网格。生成 ADS 复用 CLI 内嵌的映射器。无需安装浏览器组件、EPLAN、Node.js、外部 7-Zip 或 .NET。程序离线运行，不启动本地服务。
 
 ## 第一次使用
 
-1. 解压整个 ZIP，双击 `edz-desktop.exe`。若 ZIP 内有 `WebView2Loader.dll`，请与程序放在同一目录。该 DLL 需要配合系统 WebView2 运行时使用。
-2. 点 **打开 EDZ**（Ctrl + O），或拖入一个 EDZ 文件。也可以在命令行运行 `edz-desktop.exe "D:\parts\ABB.edz"`。
-3. 按 Ctrl + K 搜索部件号、型号、订货号、制造商、描述或包内文件路径。以空格分隔多个关键词。单击行预览，复选框控制导出。表头全选和反选只改变筛选结果。勾选会跨筛选保留，请用 **仅看勾选** 核对。
-4. 点缩略图切换产品图、EMA 变体、布局图、三维模型或内嵌图。双击预览放大，左右键换页，滚轮缩放，拖动平移图纸或旋转模型，按 Esc 关闭。**3D 模型** 使用源网格和 WebGL 2。**3D 预览** 是 EMA 附带的静态图片。网格缺失或 WebGL 2 不可用时，可查看已有位图。
+1. Windows 10 / 11 x64 解压后运行 `edz-desktop.exe`，可单独复制这个文件。macOS 11 及以上从源码打包后打开 `EDZ Studio.app`。界面需要兼容 OpenGL 的显卡驱动，三维模型需要 OpenGL 3.2 或相应的 OpenGL ES 3 支持。
+2. 点 **打开 EDZ**，或将单个 EDZ 拖入窗口。也可运行 `edz-desktop.exe "D:\parts\ABB.edz"`。快捷键在 Windows 用 Ctrl，在 macOS 用 ⌘，按住该键和 O 打开文件。
+3. 按 Ctrl + K 或 ⌘ + K 搜索部件号、型号、订货号、制造商、描述或包内文件路径。以空格分隔多个关键词。单击行或用上下键切换预览，用复选框或空格键勾选。表头全选和反选只改变筛选结果。勾选会跨筛选保留，请用 **仅看勾选** 核对。
+4. 点缩略图切换产品图、EMA 变体、布局图、三维模型或内嵌图。双击预览放大，左右键换页，滚轮缩放，拖动平移图纸或旋转模型，按 Esc 关闭。**3D 模型** 用 OpenGL 绘制源网格。**3D 预览** 是 EMA 附带的静态图片。网格缺失或模型着色器不可用时，可查看已有位图。
 5. 点 **导出勾选**，选择格式、合并或逐个导出、目标目录。默认生成一个 ADS 文件并校验。逐个导出按部件号命名，ADS 最多两个并行任务，EDZ 最多八个。同名文件自动编号。暂停和停止在读取、转换及保存的检查点生效，已保存的结果保留。
 6. 在完成窗口核对文件、提示和错误。用 **打开输出目录** 查看结果。导入生产库前，先在测试库核对图形和接点。
 
@@ -29,26 +29,48 @@ ADS 的 `materialNo` 取订货号，缺失时回退到部件编号。例如原�
 - 读取未加密的 7z EDZ，要求 UTF-8 的 `manifest.xml` 及每个部件独立的主 XML。原包只读。索引读取清单和部件 XML，不把整包解压到磁盘。固实压缩块可能仍需顺序解码前面的数据。表格仅渲染可见行。
 - 按清单中的归属和完整路径关联资源。缺少引用文件、主 XML 归属不明确、路径不安全时拒绝导出相关结果。保留嵌套属性引用的定义及关联的端子和结构数据。未识别的共享定义按包保留。引用的其他部件不会自动勾选。无法保证源包以外的配件、符号库和外部文档可用。
 - 索引最多 20 万个条目、展开合计 64 GiB、单文件 2 GiB、清单 32 MiB、主 XML 16 MiB。预览和 ADS 在内存中构造选区，资源上限 500 MiB，还受引擎的条目和资源预算限制。大批量 ADS 建议逐个或分批导出。EDZ 直接写入目标目录中的临时文件，完成后才发布结果。
-- 图纸根据源文件可读的几何、文字和连接点绘制。动态字段和外部专有符号可能显示不全。ADS 校验通过只说明包结构符合校验器要求。尚需在 Windows 原生窗口及目标 EPLAN / Eleace 测试库验证。
+- 图纸根据源文件可读的几何、文字和连接点绘制。动态字段和外部专有符号可能显示不全。ADS 校验通过只说明包结构符合校验器要求。导入结果仍需在目标测试库验证。
 
-## 开发与回归
+## 构建和打包
 
-从仓库根目录执行。Windows 原生构建使用 Rust stable MSVC x64、Visual Studio C++ Build Tools、Windows SDK 和可供 bindgen 使用的 LLVM/libclang。使用仓库已提交的内嵌转换器即可构建。修改转换器后先按根目录指南重建内嵌产物。
-
-```powershell
-cargo test --locked -p edz-desktop -p edz-cli
-cargo build --locked --release -p edz-desktop
-.\target\release\edz-desktop.exe
-```
-
-安装 Node.js 后，`node apps/desktop/package.mjs` 生成 `dist-release/EDZ-Studio-Windows-x64.zip`。配置好 x86_64-pc-windows-gnu、MinGW-w64 和 bsdtar 后可在 Linux 用 `node apps/desktop/package.mjs --gnu` 交叉构建并打包。
-
-Linux 下 `--stdio` 是无窗口集成测试入口。安装 Python Playwright 和 Chromium，准备本地样本后执行下列命令。已有 Chromium 可设置 `CHROMIUM` 环境变量指向可执行文件。
+在仓库根目录使用 Rust stable。Windows 原生构建用 MSVC x64、Visual Studio C++ Build Tools 和 Windows SDK。macOS 安装 Xcode Command Line Tools。仓库中已有 ADS 转换器，只有改动映射器才需要重建内嵌产物。
 
 ```sh
-cargo build --locked -p edz-desktop
-python3 apps/desktop/tests/browser.py /path/to/ACS510.edz
-python3 apps/desktop/tests/browser.py /path/to/F09.edz --model
+cargo build --locked --profile desktop -p edz-desktop
+cargo run --locked --profile desktop -p edz-desktop -- /path/to/parts.edz
 ```
 
-浏览器测试只替换文件及目录对话框和消息传输，界面发送真实指令给 Rust 引擎。测试包括筛选、跨行勾选、图形切换、放大、三维旋转与内嵌图片、合并 ADS 和逐个 EDZ。原生拖放、WebView2 和 Windows 文件对话框需要在 Windows 上另行验证。
+原生可执行文件位于 `target/desktop/`。发布使用独立的 `desktop` 配置，启用体积优化、thin LTO 和符号剥离。打包脚本需要 Node.js，在 `dist-release/` 输出带版本号的 ZIP，内含程序、使用说明和许可。
+
+| 构建主机 | 命令 | 结果 |
+|---|---|---|
+| Windows x64 | `node apps/desktop/package.mjs` | 单 EXE，MSVC 静态运行库 |
+| macOS | `node apps/desktop/package.mjs` | 当前 Node 架构的 .app |
+| macOS | `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 后运行 `node apps/desktop/package.mjs --universal` | Apple Silicon 和 Intel 通用 .app |
+| Linux | 安装 MinGW-w64、bsdtar 和 `x86_64-pc-windows-gnu` Rust 目标后执行 `node apps/desktop/package.mjs --gnu` | Windows x64 单 EXE |
+
+Mac 包使用本机 ad hoc 签名，仅供开发验证。公开分发还需 Developer ID 签名与公证。Windows 本地包未签名。中日韩部件数据优先使用系统字体。内嵌的 Studio SC 只覆盖界面所需字符，源自 Noto Sans CJK SC，许可见 `fonts/OFL.txt`。若新增界面汉字，可用 Python 和 fontTools 执行 `python3 apps/desktop/fonts/subset.py /path/to/NotoSansCJK-Regular.ttc` 更新子集。
+
+## 本地回归
+
+```sh
+cargo test --locked -p edz-desktop -p edz-cli
+cargo clippy --locked -p edz-desktop --tests --no-deps -- -D warnings
+```
+
+默认测试涵盖 5,000 部件合成包、原生界面键盘操作、无系统字体回退、资源与清单校验、取消、文件重名和 ADS 选区。真实样本额外测试要求目录内有 `ACS510.edz`、`F09.edz` 和 `F10.edz`。缺文件会报错。
+
+```sh
+export EDZ_STUDIO_SAMPLES=/path/to/samples
+cargo test --locked -p edz-desktop -- --include-ignored --nocapture
+```
+
+PowerShell 下先执行 `$env:EDZ_STUDIO_SAMPLES = "D:\samples"`，再运行同一条测试命令。
+
+| 样本 | 部件 | 首个部件预览页数 | 重点检查 |
+|---|---:|---:|---|
+| ABB ACS510 | 21 | 5 | 多线图 A 的 42 个接点，首尾部件合并为 ADS、合并与拆分 EDZ，回读校验 |
+| Siemens F09 | 2 | 9 | 7,002 三角面和 EMA 静态预览 |
+| Siemens F10 | 8 | 16 | 37,712 三角面和 EMA 静态预览 |
+
+0.2.0 的界面在 Linux 的 X11 虚拟显示器上用软件 OpenGL 实测。Windows x64 已交叉编译并检查导入的 DLL。macOS 的两个目标均已通过 `cargo check`。仍需在各自系统实测窗口、文件对话框、拖放、高分屏缩放及显卡驱动。Mac 应用的链接、签名与启动需要在有 Apple SDK 的 Mac 上验证。

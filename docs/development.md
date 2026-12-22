@@ -18,7 +18,7 @@
 - **不再依赖任何外部目录**。`edz-man/references-archive/OpenECraft` 只是历史来源，构建路径零引用。
 - ADS 结构唯一权威：`packages/ads-mapper/src/types/ads-schema.ts`（`docs/spec/ea-part-structure.types.ts` 逐字副本）。
 
-Windows 桌面端的 [构建和回归指南](../apps/desktop/README.md) 包含试用步骤。`apps/desktop/src/catalog.rs` 读取 7z 清单和部件 XML，`openecraft-parts` 提供部件属性。预览和 ADS 转换按勾选范围在内存中生成子包，经 `edz-worker` 调用 `openecraft-edz`。ADS 复用 `edz_cli::embed`，EDZ 拆包直接复制所选部件的清单记录和资源。命令行转换流程不变。
+Windows / macOS 桌面端的 [构建和回归指南](../apps/desktop/README.md) 包含试用步骤。`eframe` 使用 egui 和 Glow，`worker.rs` 在后台读取部件包、解码当前部件并处理导出。`drawing.rs` 直接绘制 `openecraft_core::symbols::Prim`，`model.rs` 将 `openecraft_parts::Mesh3d` 上传到 OpenGL，旋转和缩放时复用缓冲区。`apps/desktop/src/catalog.rs` 读取 7z 清单和部件 XML，`openecraft-parts` 提供部件属性。预览和 ADS 转换按勾选范围在内存中生成子包，经 `edz-worker` 调用 `openecraft-edz`。ADS 复用 `edz_cli::embed`，EDZ 拆包直接复制所选部件的清单记录和资源。命令行转换流程不变。
 
 ## 2. 目录结构
 
@@ -53,7 +53,7 @@ cursor-ws/                      # pnpm monorepo（packages/* + apps/*）
 │   ├── src/mapper.test.ts      #   vitest（Phase 1）
 │   └── src/macro.test.ts       #   vitest（Phase 2b 宏）
 ├── apps/
-│   ├── desktop/                # EDZ Studio，Windows x64 部件浏览与选择性导出
+│   ├── desktop/                # EDZ Studio，Windows / macOS 原生浏览与选择性导出
 │   ├── cli/                    # CLI 与桌面共用内嵌 ADS 映射入口
 │   ├── web/                    # Vite 单页 UI（@edz/web）
 │   │   ├── index.html          #   上传/通道选择/结果渲染 + 待补数据区块

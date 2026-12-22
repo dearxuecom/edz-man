@@ -1,185 +1,1405 @@
-use super::*;
-use std::sync::mpsc;
-use tao::{
-    dpi::LogicalSize,
-    event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
+use crate::{
+    catalog::{Catalog, Row},
+    export::{Format, Options, Report},
+    gallery::Gallery,
+    model::Renderer,
+    worker::{Event, Job, Worker},
 };
-use wry::{
-    DragDropEvent, NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+use eframe::egui::*;
+use std::{
+    collections::{BTreeSet, VecDeque},
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
 };
 
-enum Message {
-    Request(Command),
-    Response(String),
+pub const INK: Color32 = Color32::from_rgb(24, 46, 59);
+pub const MUTED: Color32 = Color32::from_rgb(88, 111, 125);
+pub const LINE: Color32 = Color32::from_rgb(216, 227, 231);
+pub const ACCENT: Color32 = Color32::from_rgb(0, 121, 100);
+pub const TINT: Color32 = Color32::from_rgb(230, 247, 241);
+const BASE: Color32 = Color32::from_rgb(241, 245, 246);
+const WARN: Color32 = Color32::from_rgb(163, 79, 9);
+const WHITE: Color32 = Color32::WHITE;
+
+pub fn child(ui: &mut Ui, r: Rect, id: &str) -> Ui {
+    let mut u = ui.new_child(
+        UiBuilder::new()
+            .id_salt(id)
+            .max_rect(r)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    u.set_clip_rect(r.intersect(ui.clip_rect()));
+    u
+}
+pub fn label(p: &Painter, at: Pos2, anchor: Align2, s: impl ToString, size: f32, color: Color32) {
+    p.text(at, anchor, s, FontId::proportional(size), color);
+}
+pub fn card(ui: &Ui, r: Rect) {
+    ui.painter()
+        .rect(r, 9, WHITE, Stroke::new(1_f32, LINE), StrokeKind::Inside);
+}
+pub fn link(ui: &mut Ui, c: Pos2, text: &str) -> bool {
+    let rect = Rect::from_center_size(c, vec2(96., 30.));
+    let hit = ui
+        .interact(rect, ui.id().with(text), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    label(
+        ui.painter(),
+        c,
+        Align2::CENTER_CENTER,
+        text,
+        14.,
+        if hit.hovered() { ACCENT } else { MUTED },
+    );
+    hit.clicked()
+}
+fn button(ui: &mut Ui, r: Rect, text: &str, active: bool, enabled: bool) -> bool {
+    let hit = ui.interact(
+        r,
+        ui.id().with(text),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let hot = hit.hovered() && enabled;
+    let fill = match (active, enabled, hot) {
+        (true, true, true) => Color32::from_rgb(0, 99, 85),
+        (true, true, _) => ACCENT,
+        (true, false, _) => Color32::from_rgb(134, 184, 174),
+        (_, _, true) => TINT,
+        _ => WHITE,
+    };
+    let ink = if active {
+        WHITE
+    } else if !enabled {
+        Color32::GRAY
+    } else if hot {
+        ACCENT
+    } else {
+        INK
+    };
+    ui.painter().rect(
+        r,
+        6,
+        fill,
+        Stroke::new(
+            1_f32,
+            if active {
+                fill
+            } else if hot {
+                ACCENT
+            } else {
+                LINE
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    label(
+        ui.painter(),
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        14.,
+        ink,
+    );
+    enabled && hit.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+fn checkbox(ui: &mut Ui, center: Pos2, on: bool, mixed: bool, id: Id) -> bool {
+    let r = Rect::from_center_size(center, Vec2::splat(16.));
+    let hit = ui
+        .interact(r.expand(6.), id, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let p = ui.painter();
+    p.rect(
+        r,
+        3,
+        if on || mixed { ACCENT } else { WHITE },
+        Stroke::new(
+            1_f32,
+            if on || mixed || hit.hovered() {
+                ACCENT
+            } else {
+                Color32::from_rgb(151, 173, 179)
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    if mixed {
+        p.line_segment(
+            [center - vec2(4., 0.), center + vec2(4., 0.)],
+            Stroke::new(2_f32, WHITE),
+        );
+    } else if on {
+        p.add(Shape::line(
+            vec![
+                center + vec2(-4., 0.),
+                center + vec2(-1., 3.),
+                center + vec2(4., -3.),
+            ],
+            Stroke::new(2_f32, WHITE),
+        ));
+    }
+    hit.clicked()
+}
+fn bytes(b: u64) -> String {
+    if b >= 1048576 {
+        format!("{:.1} MB", b as f64 / 1048576.)
+    } else if b >= 1024 {
+        format!("{:.1} KB", b as f64 / 1024.)
+    } else {
+        format!("{b} B")
+    }
+}
+fn style(ctx: &Context) {
+    // Use the platform's CJK fonts. A full font collection can exceed the
+    // executable size, and is unnecessary to ship with the viewer.
+    let mut fonts = FontDefinitions::default();
+    let windows = std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Windows"))
+        .join("Fonts");
+    let mut candidates = vec![
+        (windows.join("msyh.ttc"), 0),
+        (windows.join("simsun.ttc"), 0),
+    ];
+    for path in [
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    ] {
+        candidates.push((
+            PathBuf::from(path),
+            if path.contains("NotoSansCJK") { 2 } else { 0 },
+        ));
+    }
+    for (path, index) in candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            let mut data = FontData::from_owned(bytes);
+            data.index = index;
+            fonts.font_data.insert("cjk".into(), Arc::new(data));
+            for family in fonts.families.values_mut() {
+                family.push("cjk".into())
+            }
+            break;
+        }
+    }
+    // Keep controls readable on systems with no installed East Asian font.
+    let subset = FontData::from_static(include_bytes!("../fonts/studio-sc.otf"));
+    fonts.font_data.insert("studio-sc".into(), Arc::new(subset));
+    for family in fonts.families.values_mut() {
+        family.push("studio-sc".into());
+    }
+    ctx.set_fonts(fonts);
+    let mut v = Visuals::light();
+    v.widgets.noninteractive.fg_stroke.color = INK;
+    v.weak_text_color = Some(MUTED);
+    v.panel_fill = BASE;
+    v.window_fill = WHITE;
+    v.selection.bg_fill = ACCENT;
+    v.selection.stroke = Stroke::new(1_f32, WHITE);
+    v.widgets.active.bg_fill = ACCENT;
+    v.widgets.hovered.weak_bg_fill = TINT;
+    v.widgets.inactive.weak_bg_fill = BASE;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
+    v.extreme_bg_color = WHITE;
+    ctx.set_visuals(v);
+    ctx.style_mut(|s| {
+        s.spacing.item_spacing = vec2(8., 7.);
+        s.spacing.button_padding = vec2(13., 7.);
+        s.spacing.window_margin = Margin::same(20);
+        s.text_styles
+            .insert(TextStyle::Body, FontId::proportional(14.));
+        s.text_styles
+            .insert(TextStyle::Button, FontId::proportional(14.));
+    });
+}
+
+#[derive(Default)]
+pub(super) struct Selection {
+    pub checked: BTreeSet<usize>,
+    pub shown: Vec<usize>,
+    pub query: String,
+    pub only: bool,
+    pub active: Option<usize>,
+    visible_checked: usize,
+    reset_scroll: bool,
+    scroll_to: Option<usize>,
+}
+impl Selection {
+    pub fn filter(&mut self, rows: &[Row]) {
+        let query = self.query.to_lowercase().replace('\\', "/");
+        let words: Vec<_> = query.split_whitespace().collect();
+        self.shown.clear();
+        self.shown.extend(
+            rows.iter()
+                .enumerate()
+                .filter(|(i, r)| {
+                    (!self.only || self.checked.contains(i))
+                        && words.iter().all(|s| r.index.contains(s))
+                })
+                .map(|(i, _)| i),
+        );
+        if !self
+            .active
+            .is_some_and(|id| self.shown.binary_search(&id).is_ok())
+        {
+            self.active = self.shown.first().copied();
+        }
+        self.visible_checked = self
+            .shown
+            .iter()
+            .filter(|i| self.checked.contains(i))
+            .count();
+        self.reset_scroll = true;
+        self.scroll_to = None;
+    }
+    pub fn bulk(&mut self, invert: bool, rows: &[Row]) {
+        let add = self.visible_checked < self.shown.len();
+        for &i in &self.shown {
+            let select = if invert {
+                !self.checked.contains(&i)
+            } else {
+                add
+            };
+            if select {
+                self.checked.insert(i);
+            } else {
+                self.checked.remove(&i);
+            }
+        }
+        if self.only {
+            self.filter(rows)
+        } else {
+            self.visible_checked = self
+                .shown
+                .iter()
+                .filter(|i| self.checked.contains(i))
+                .count();
+        }
+    }
+    pub fn toggle(&mut self, i: usize, rows: &[Row]) {
+        if self.checked.remove(&i) {
+            self.visible_checked -= 1
+        } else {
+            self.checked.insert(i);
+            self.visible_checked += 1
+        }
+        if self.only {
+            self.filter(rows)
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Busy {
+    Open,
+    Export,
+    Preview,
     Idle,
 }
-
-// Chunk large catalogs and meshes. Treat all archive content as JSON data,
-// including part names which might otherwise be JavaScript object keys.
-fn deliver(view: &WebView, mut data: &str) -> Result<()> {
-    let mut first = true;
-    while !data.is_empty() {
-        let mut end = data.len().min(256 * 1024);
-        while !data.is_char_boundary(end) {
-            end -= 1
-        }
-        let (piece, rest) = data.split_at(end);
-        let op = if first { "=" } else { "+=" };
-        view.evaluate_script(&format!(
-            "void(window.payload{op}{})",
-            serde_json::to_string(piece)?
-        ))?;
-        first = false;
-        data = rest;
-    }
-    view.evaluate_script("window.receive(JSON.parse(window.payload));window.payload=''")?;
-    Ok(())
+#[derive(PartialEq)]
+enum Dialog {
+    None,
+    Help,
+    Options,
+    Summary,
+    Log,
+}
+struct Settings {
+    dir: Option<PathBuf>,
+    stem: String,
+    format: Format,
+    split: bool,
+    workers: usize,
+    verify: bool,
+}
+pub struct Studio {
+    worker: Worker,
+    catalog: Option<Arc<Catalog>>,
+    list: Selection,
+    gallery: Gallery,
+    gpu: Option<Renderer>,
+    gpu_failed: bool,
+    files: bool,
+    dialog: Dialog,
+    settings: Settings,
+    report: Report,
+    status: String,
+    progress: f32,
+    log: VecDeque<String>,
+    busy: Busy,
+    paused: bool,
+    closing: bool,
+    pending: Option<Instant>,
+    error: bool,
 }
 
-pub fn launch() -> Result<()> {
-    let events = EventLoopBuilder::<Message>::with_user_event().build();
-    let window = WindowBuilder::new()
-        .with_title("EDZ Studio  ·  部件浏览与导出")
-        .with_inner_size(LogicalSize::new(1440., 900.))
-        .with_min_inner_size(LogicalSize::new(940., 640.))
-        .build(&events)?;
-    let ipc = events.create_proxy();
-    let drops = events.create_proxy();
-    let html = include_str!("../ui/index.html")
-        .replace("/*style*/", include_str!("../ui/styles.css"))
-        .replace("/*preview*/", include_str!("../ui/preview.js"))
-        .replace("/*app*/", include_str!("../ui/app.js"));
-    let profile = std::env::var_os("LOCALAPPDATA")
-        .map(|p| PathBuf::from(p).join("EDZ Studio").join("WebView2"));
-    let mut context = WebContext::new(profile);
-    let view = WebViewBuilder::new_with_web_context(&mut context)
-        .with_browser_accelerator_keys(false)
-        .with_incognito(true)
-        .with_devtools(false)
-        .with_navigation_handler(|url| url == "about:blank")
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        .with_html(html)
-        .with_ipc_handler(move |r| {
-            if let Ok(cmd) = serde_json::from_str(r.body()) {
-                let _ = ipc.send_event(Message::Request(cmd));
-            }
+impl Studio {
+    pub fn new(ctx: &Context) -> std::io::Result<Self> {
+        style(ctx);
+        Ok(Self {
+            worker: Worker::new(ctx)?,
+            catalog: None,
+            list: Selection::default(),
+            gallery: Gallery::default(),
+            gpu: None,
+            gpu_failed: false,
+            files: false,
+            dialog: Dialog::None,
+            settings: Settings {
+                dir: None,
+                stem: String::new(),
+                format: Format::Ads,
+                split: false,
+                workers: 2,
+                verify: true,
+            },
+            report: Report::default(),
+            status: "就绪   ·   源文件只读".into(),
+            progress: 0.,
+            log: VecDeque::new(),
+            busy: Busy::Idle,
+            paused: false,
+            closing: false,
+            pending: None,
+            error: false,
         })
-        .with_drag_drop_handler(move |event| {
-            if let DragDropEvent::Drop { paths, .. } = event {
-                if let Some(path) = paths.into_iter().next() {
-                    let _ = drops.send_event(Message::Request(Command::Open { path: Some(path) }));
+    }
+    fn note(&mut self, s: String) {
+        if self.log.len() == 300 {
+            self.log.pop_front();
+        }
+        self.log.push_back(s);
+    }
+    fn locked(&self) -> bool {
+        matches!(self.busy, Busy::Open | Busy::Export)
+    }
+    pub fn open(&mut self, path: PathBuf) {
+        if self.locked() {
+            return;
+        }
+        self.pending = None;
+        self.gallery.expanded = false;
+        self.progress = 0.;
+        self.error = false;
+        self.busy = Busy::Open;
+        self.status = "正在读取部件清单…".into();
+        self.worker.start(Job::Open(path));
+    }
+    fn focus(&mut self, ctx: &Context) {
+        if self.busy == Busy::Preview {
+            self.worker.cancel();
+            self.busy = Busy::Idle;
+        }
+        self.gallery = Gallery::default();
+        self.pending = self
+            .list
+            .active
+            .map(|_| Instant::now() + Duration::from_millis(70));
+        if self.pending.is_some() {
+            self.gallery.notice = "正在读取图形…".into();
+            ctx.request_repaint_after(Duration::from_millis(75));
+        }
+    }
+    fn process(&mut self, ctx: &Context) {
+        while let Some(event) = self.worker.next() {
+            match event {
+                Event::Progress(done, total, s) => {
+                    self.progress = done as f32 / total.max(1) as f32;
+                    if !s.is_empty() {
+                        self.note(s)
+                    }
+                    self.status = if self.busy == Busy::Open {
+                        format!("读取清单   {done} / {total}")
+                    } else {
+                        format!("正在导出   {done} / {total}")
+                    };
                 }
-            }
-            true
-        })
-        .build(&window)?;
-    let (tx, rx) = mpsc::channel::<(Command, Arc<Control>)>();
-    let proxy = events.create_proxy();
-    std::thread::Builder::new()
-        .stack_size(16 * 1024 * 1024)
-        .spawn(move || {
-            let mut engine = Engine::default();
-            while let Ok((cmd, state)) = rx.recv() {
-                engine.dispatch(cmd, &state, |value| {
-                    let _ = proxy.send_event(Message::Response(value.to_string()));
-                });
-                let _ = proxy.send_event(Message::Idle);
-            }
-        })?;
-    let mut active = None::<Arc<Control>>;
-    let mut queued = None::<(Command, Arc<Control>)>;
-    let mut opening = false;
-    let mut closing = false;
-    let mut exporting = false;
-    let mut initial = std::env::args_os().nth(1).map(PathBuf::from);
-    events.run(move |event, _, flow| {
-        *flow = ControlFlow::Wait;
-        let mut request = None;
-        match event {
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => {
-                closing = true;
-                if let Some(state) = &active {
-                    state.stop();
-                    window.set_visible(false)
-                } else {
-                    *flow = ControlFlow::Exit
-                }
-            }
-            Event::UserEvent(Message::Response(data)) => {
-                if !closing && deliver(&view, &data).is_err() {
-                    let _ = view.evaluate_script(
-                        r#"window.receive({event:"error",message:"无法传输预览数据，请重试"})"#,
+                Event::Opened(c) => {
+                    self.busy = Busy::Idle;
+                    self.status = format!(
+                        "已加载 {} 个部件   ·   {} 个条目   ·   展开大小 {}",
+                        c.rows.len(),
+                        c.archive.files.len(),
+                        bytes(c.expanded)
                     );
+                    self.note(format!("{}   ·   {}", c.path.display(), self.status));
+                    self.progress = 1.;
+                    self.list = Selection::default();
+                    self.list.filter(&c.rows);
+                    self.catalog = Some(c);
+                    self.focus(ctx);
                 }
-            }
-            Event::UserEvent(Message::Idle) => {
-                active = None;
-                exporting = false;
-                opening = false;
-                if closing {
-                    *flow = ControlFlow::Exit;
-                } else {
-                    request = queued.take();
+                Event::Preview(data) => {
+                    if self.busy != Busy::Preview {
+                        continue;
+                    }
+                    self.busy = Busy::Idle;
+                    for warning in &data.warnings {
+                        self.note(warning.clone())
+                    }
+                    self.gallery.notice = data
+                        .warnings
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "该部件没有可预览的图片或宏".into());
+                    self.gallery.data = data;
                 }
-            }
-            Event::UserEvent(Message::Request(cmd)) if !closing => {
-                let control = queued.as_ref().map(|(_, c)| c).or(active.as_ref());
-                let cmd = match cmd {
-                    Command::Pause => {
-                        if let Some(c) = control {
-                            c.pause(true)
-                        }
-                        return;
+                Event::Failed(s) => {
+                    let restore = self.locked() && self.gallery.data.pages.is_empty();
+                    if self.busy == Busy::Preview {
+                        self.gallery.notice = s.clone();
+                    } else {
+                        self.status = s.clone();
+                        self.progress = 0.;
+                        self.error = true;
                     }
-                    Command::Resume => {
-                        if let Some(c) = control {
-                            c.pause(false)
-                        }
-                        return;
+                    self.busy = Busy::Idle;
+                    self.note(s);
+                    if restore {
+                        self.focus(ctx);
                     }
-                    Command::Stop => {
-                        if let Some(c) = control {
-                            c.stop()
-                        }
-                        return;
-                    }
-                    Command::Ready => {
-                        if let Some(path) = initial.take() {
-                            Command::Open { path: Some(path) }
+                }
+                Event::Exported(r) => {
+                    self.busy = Busy::Idle;
+                    self.status = format!(
+                        "{}   ·   {} 个文件   ·   {} 个失败   ·   {} 条提示",
+                        if r.stopped {
+                            "已停止"
                         } else {
-                            return;
-                        }
+                            "导出结束"
+                        },
+                        r.files.len(),
+                        r.errors.len(),
+                        r.warnings.len()
+                    );
+                    self.note(self.status.clone());
+                    self.error = !r.errors.is_empty();
+                    self.report = r;
+                    self.dialog = Dialog::Summary;
+                    if self.gallery.data.pages.is_empty() {
+                        self.focus(ctx)
                     }
-                    _ if exporting || opening => return,
-                    _ => cmd,
-                };
-                let incoming = (cmd, Arc::new(Control::default()));
-                if active.is_none() {
-                    request = Some(incoming);
-                } else if queued.is_none() || matches!(queued, Some((Command::Preview { .. }, _))) {
-                    // Preview requests supersede one another. Keep a distinct
-                    // control handle so an export can be stopped while waiting.
-                    if matches!(incoming.0, Command::Open { .. }) {
-                        let _ = view.evaluate_script("window.receive({event:'opening'})");
-                    }
-                    queued = Some(incoming);
                 }
             }
-            _ => {}
         }
-        if let Some((cmd, state)) = request {
-            exporting = matches!(cmd, Command::Export { .. });
-            opening = matches!(cmd, Command::Open { .. });
-            if opening {
-                let _ = view.evaluate_script("window.receive({event:'opening'})");
+        if !self.locked() {
+            if let Some(at) = self.pending {
+                if at <= Instant::now() {
+                    self.pending = None;
+                    if let (Some(id), Some(c)) = (self.list.active, self.catalog.clone()) {
+                        self.busy = Busy::Preview;
+                        self.worker.start(Job::Preview(c, id));
+                    }
+                } else {
+                    ctx.request_repaint_after(at.saturating_duration_since(Instant::now()))
+                }
             }
-            active = Some(state.clone());
-            let _ = tx.send((cmd, state));
         }
-    })
+    }
+    fn toolbar(&mut self, ui: &mut Ui, r: Rect) {
+        let x = r.left() + 18.;
+        let top = r.top();
+        let right = r.right() - 18.;
+        let p = ui.painter_at(r);
+        let bar = Rect::from_min_size(r.min, vec2(r.width(), 60.));
+        p.rect_filled(bar, 0, WHITE);
+        p.hline(bar.x_range(), bar.bottom(), Stroke::new(1_f32, LINE));
+        let c = pos2(x + 17., top + 30.);
+        p.rect_filled(Rect::from_center_size(c, Vec2::splat(36.)), 9, ACCENT);
+        for dy in [-5., 0., 5.] {
+            let at = c + vec2(0., dy);
+            let mut path = vec![at + vec2(-10., 0.), at + vec2(0., 5.), at + vec2(10., 0.)];
+            if dy < 0. {
+                path.push(at - vec2(0., 5.));
+                p.add(Shape::convex_polygon(
+                    path,
+                    Color32::from_rgb(193, 245, 227),
+                    Stroke::new(1_f32, WHITE),
+                ));
+            } else {
+                p.add(Shape::line(path, Stroke::new(1.5_f32, WHITE)));
+            }
+        }
+        label(
+            &p,
+            pos2(x + 47., c.y),
+            Align2::LEFT_CENTER,
+            "EDZ Studio",
+            23.,
+            INK,
+        );
+        p.vline(x + 179., top + 21. ..=top + 39., Stroke::new(1_f32, LINE));
+        label(
+            &p,
+            pos2(x + 196., c.y),
+            Align2::LEFT_CENTER,
+            "部件浏览与导出",
+            14.,
+            MUTED,
+        );
+        p.circle_filled(pos2(right - 176., c.y), 4., ACCENT);
+        label(
+            &p,
+            pos2(right - 165., c.y),
+            Align2::LEFT_CENTER,
+            "本地离线",
+            13.,
+            ACCENT,
+        );
+        if link(ui, pos2(right - 36., c.y), "使用说明") {
+            self.dialog = Dialog::Help
+        }
+        let button_rect = |x, w| Rect::from_min_size(pos2(x, top + 74.), vec2(w, 36.));
+        let enabled = !self.locked() && self.dialog == Dialog::None;
+        let show = enabled && self.catalog.is_some();
+        let key_open = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O));
+        if button(ui, button_rect(x, 106.), "打开 EDZ", false, enabled) || key_open && enabled {
+            self.pick();
+        }
+        let search_rect = button_rect(x + 116., right - 420. - (x + 116.));
+        let search = ui
+            .add_enabled_ui(show, |ui| {
+                ui.put(
+                    search_rect,
+                    TextEdit::singleline(&mut self.list.query)
+                        .hint_text("搜索部件号、型号、描述或包内路径")
+                        .margin(Margin::symmetric(12, 9))
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner;
+        if show && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::K)) {
+            search.request_focus()
+        }
+        if let Some(c) = self.catalog.as_ref() {
+            if search.changed() {
+                self.list.filter(&c.rows)
+            }
+            if button(
+                ui,
+                button_rect(right - 410., 66.),
+                "反选",
+                false,
+                show && !self.list.shown.is_empty(),
+            ) {
+                self.list.bulk(true, &c.rows);
+            }
+            if button(
+                ui,
+                button_rect(right - 334., 92.),
+                "仅看勾选",
+                self.list.only,
+                show,
+            ) {
+                self.list.only = !self.list.only;
+                self.list.filter(&c.rows);
+            }
+        }
+        label(
+            &p,
+            pos2(right - 178., top + 92.),
+            Align2::CENTER_CENTER,
+            format!("已勾选 {} 个", self.list.checked.len()),
+            14.,
+            ACCENT,
+        );
+        if button(
+            ui,
+            button_rect(right - 111., 111.),
+            "导出勾选",
+            true,
+            show && !self.list.checked.is_empty(),
+        ) {
+            let c = self.catalog.as_ref().unwrap();
+            self.settings.stem = if self.list.checked.len() == 1 {
+                c.rows[*self.list.checked.first().unwrap()].number.clone()
+            } else {
+                format!(
+                    "{}_选中部件",
+                    c.path.file_stem().unwrap_or_default().to_string_lossy()
+                )
+            };
+            self.dialog = Dialog::Options;
+        }
+        if show && !search.has_focus() && self.dialog == Dialog::None {
+            if let Some((id, n)) = self
+                .list
+                .active
+                .and_then(|id| self.list.shown.binary_search(&id).ok().map(|n| (id, n)))
+            {
+                let target = ui.input(|i| {
+                    if i.key_pressed(Key::ArrowUp) {
+                        n.saturating_sub(1)
+                    } else if i.key_pressed(Key::ArrowDown) {
+                        (n + 1).min(self.list.shown.len() - 1)
+                    } else {
+                        n
+                    }
+                });
+                if n != target {
+                    self.list.active = Some(self.list.shown[target]);
+                    self.list.scroll_to = Some(target);
+                }
+                if ui.input(|i| i.key_pressed(Key::Space)) {
+                    self.list.toggle(id, &self.catalog.as_ref().unwrap().rows)
+                }
+            }
+        }
+    }
+
+    fn pick(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("EDZ", &["edz"])
+            .pick_file()
+        {
+            self.open(path)
+        }
+    }
+    fn table(&mut self, ui: &mut Ui, r: Rect) {
+        card(ui, r);
+        let p = ui.painter_at(r);
+        let Some(c) = &self.catalog else {
+            let at = r.center();
+            let ink = Color32::from_rgb(86, 159, 145);
+            for y in [-20., -10., 0.] {
+                let v = at + vec2(0., y - 64.);
+                let pts = vec![
+                    v + vec2(-43., 0.),
+                    v + vec2(0., 21.),
+                    v + vec2(43., 0.),
+                    v - vec2(0., 21.),
+                ];
+                p.add(Shape::convex_polygon(pts, TINT, Stroke::new(1.8_f32, ink)));
+            }
+            label(
+                &p,
+                at - vec2(0., 5.),
+                Align2::CENTER_CENTER,
+                "拖入一个 EDZ 部件包",
+                21.,
+                INK,
+            );
+            label(
+                &p,
+                at + vec2(0., 31.),
+                Align2::CENTER_CENTER,
+                "本机查看产品图、EMA 图纸和三维模型",
+                14.,
+                MUTED,
+            );
+            if button(
+                ui,
+                Rect::from_center_size(at + vec2(0., 83.), vec2(144., 40.)),
+                "选择本地文件",
+                true,
+                !self.locked(),
+            ) {
+                self.pick()
+            }
+            return;
+        };
+        let enabled = !self.locked() && self.dialog == Dialog::None;
+        let x = r.min.x;
+        let y = r.min.y;
+        let right = r.right();
+        let w = r.width();
+        let list = &mut self.list;
+        let file = c.path.file_name().unwrap_or_default().to_string_lossy();
+        let text = pos2(x + 17., y + 22.);
+        label(
+            &p.with_clip_rect(Rect::from_min_max(r.min, pos2(right - 120., r.bottom()))),
+            text,
+            Align2::LEFT_CENTER,
+            file,
+            16.,
+            INK,
+        );
+        label(
+            &p,
+            pos2(right - 16., text.y),
+            Align2::RIGHT_CENTER,
+            bytes(c.size),
+            13.,
+            MUTED,
+        );
+        let header = Rect::from_min_size(pos2(x + 1., y + 44.), vec2(w - 2., 40.));
+        p.rect_filled(header, 0, Color32::from_rgb(246, 249, 250));
+        let columns = [
+            x + 46.,
+            x + w * 0.37,
+            x + w * 0.60,
+            x + w * 0.73,
+            right - 9.,
+        ];
+        let center = pos2(x + 23., header.center().y);
+        let n = list.shown.len();
+        if checkbox(
+            ui,
+            center,
+            n != 0 && list.visible_checked == n,
+            list.visible_checked > 0 && list.visible_checked < n,
+            ui.id().with("all"),
+        ) && enabled
+        {
+            list.bulk(false, &c.rows);
+        }
+        for (i, k) in ["部件号", "名称 / 型号", "制造商", "描述"]
+            .iter()
+            .enumerate()
+        {
+            label(
+                &p,
+                pos2(columns[i], center.y),
+                Align2::LEFT_CENTER,
+                k,
+                13.,
+                MUTED,
+            );
+        }
+        let area = Rect::from_min_max(
+            pos2(x + 1., header.bottom()),
+            pos2(right - 1., r.bottom() - 35.),
+        );
+        if list.shown.is_empty() {
+            label(
+                &p,
+                area.center() - vec2(0., 28.),
+                Align2::CENTER_CENTER,
+                "没有匹配的部件",
+                16.,
+                MUTED,
+            );
+            if button(
+                ui,
+                Rect::from_center_size(area.center() + vec2(0., 17.), vec2(112., 36.)),
+                "清除筛选",
+                false,
+                enabled,
+            ) {
+                list.only = false;
+                list.query.clear();
+                list.filter(&c.rows);
+            }
+        } else {
+            let mut table = child(ui, area, "parts");
+            table.spacing_mut().item_spacing = Vec2::ZERO;
+            let mut scroll = ScrollArea::vertical().auto_shrink([false, false]);
+            if std::mem::take(&mut list.reset_scroll) {
+                scroll = scroll.vertical_scroll_offset(0.)
+            }
+            if let Some(index) = list.scroll_to.take() {
+                scroll = scroll
+                    .vertical_scroll_offset((index as f32 * 40. - area.height() * 0.5).max(0.))
+            }
+            let mut toggle = None;
+            scroll.show_rows(&mut table, 40., list.shown.len(), |ui, range| {
+                for i in range {
+                    let id = list.shown[i];
+                    let row = &c.rows[id];
+                    let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 40.));
+                    let row_rect = Rect::from_min_max(pos2(columns[0] - 6., rect.top()), rect.max);
+                    let hit = ui
+                        .interact(row_rect, ui.id().with(("row", id)), Sense::click())
+                        .on_hover_cursor(CursorIcon::PointingHand);
+                    if hit.clicked() && enabled {
+                        list.active = Some(id);
+                    }
+                    let active = list.active == Some(id);
+                    let p = ui.painter_at(rect);
+                    if active || hit.hovered() {
+                        p.rect_filled(rect, 0, if active { TINT } else { BASE });
+                    }
+                    if active {
+                        p.rect_filled(Rect::from_min_size(rect.min, vec2(3., 40.)), 0, ACCENT);
+                    }
+                    let cy = rect.center().y;
+                    if checkbox(
+                        ui,
+                        pos2(center.x, cy),
+                        list.checked.contains(&id),
+                        false,
+                        ui.id().with(("check", id)),
+                    ) && enabled
+                    {
+                        toggle = Some(id)
+                    }
+                    let warning =
+                        !row.warning.is_empty() || row.items.iter().any(|i| i.size.is_none());
+                    let model = if row.model.is_empty() {
+                        &row.order
+                    } else {
+                        &row.model
+                    };
+                    for (j, value) in [&row.number, model, &row.brand, &row.description]
+                        .iter()
+                        .enumerate()
+                    {
+                        let color = match j {
+                            0 if warning => WARN,
+                            0 if active => ACCENT,
+                            3 => MUTED,
+                            _ => INK,
+                        };
+                        let max = columns[j + 1] - columns[j] - 9.;
+                        let galley = p.layout(
+                            value.to_string(),
+                            FontId::proportional(13.5),
+                            color,
+                            f32::INFINITY,
+                        );
+                        let truncate = galley.size().x > max;
+                        let end = if truncate { max - 13. } else { max };
+                        let clip =
+                            Rect::from_min_size(pos2(columns[j], rect.top() + 4.), vec2(end, 32.));
+                        let top = cy - galley.size().y / 2.;
+                        p.with_clip_rect(clip)
+                            .galley(pos2(columns[j], top), galley, color);
+                        if truncate {
+                            label(
+                                &p,
+                                pos2(clip.right(), cy),
+                                Align2::LEFT_CENTER,
+                                "…",
+                                13.,
+                                color,
+                            )
+                        }
+                    }
+                    p.hline(rect.x_range(), rect.bottom(), Stroke::new(0.6_f32, LINE));
+                    hit.on_hover_ui(|ui| {
+                        ui.set_max_width(420.);
+                        ui.strong(&row.number);
+                        ui.label(&row.description);
+                        if warning {
+                            ui.colored_label(WARN, &row.warning);
+                        }
+                    });
+                }
+            });
+            if let Some(id) = toggle {
+                list.toggle(id, &c.rows)
+            }
+        }
+        p.hline(r.x_range(), area.bottom(), Stroke::new(1_f32, LINE));
+        label(
+            &p,
+            pos2(x + 15., r.bottom() - 18.),
+            Align2::LEFT_CENTER,
+            format!("显示 {} / {} 个部件", list.shown.len(), c.rows.len()),
+            12.,
+            MUTED,
+        );
+        let hidden = list.checked.len() - list.visible_checked;
+        if hidden > 0 {
+            label(
+                &p,
+                pos2(right - 14., r.bottom() - 18.),
+                Align2::RIGHT_CENTER,
+                format!("含 {hidden} 个隐藏勾选项"),
+                12.,
+                ACCENT,
+            )
+        }
+    }
+    fn info(&mut self, ui: &mut Ui, r: Rect) {
+        card(ui, r);
+        let row = self
+            .catalog
+            .as_ref()
+            .and_then(|c| self.list.active.map(|i| &c.rows[i]));
+        let n = row.map_or(0, |r| r.items.len());
+        let p = ui.painter_at(r);
+        for (i, s) in ["部件信息".into(), format!("包内文件  {n}")]
+            .into_iter()
+            .enumerate()
+        {
+            let tab = Rect::from_min_size(r.min + vec2(9. + i as f32 * 101., 0.), vec2(100., 42.));
+            let hit = ui
+                .interact(tab, ui.id().with(("tab", i)), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if hit.clicked() {
+                self.files = i == 1
+            }
+            let active = self.files == (i == 1);
+            if active {
+                p.hline(tab.x_range(), tab.bottom() - 1., Stroke::new(2_f32, ACCENT));
+            }
+            label(
+                &p,
+                tab.center(),
+                Align2::CENTER_CENTER,
+                s,
+                14.,
+                if active { ACCENT } else { MUTED },
+            );
+        }
+        p.hline(r.x_range(), r.top() + 42., Stroke::new(1_f32, LINE));
+        let Some(row) = row else {
+            label(
+                &p,
+                r.center() + vec2(0., 20.),
+                Align2::CENTER_CENTER,
+                "未选择部件",
+                14.,
+                MUTED,
+            );
+            return;
+        };
+        let mut body = child(
+            ui,
+            Rect::from_min_max(r.min + vec2(16., 53.), r.max - vec2(12., 9.)),
+            "info",
+        );
+        ScrollArea::vertical()
+            .id_salt((self.files, self.list.active))
+            .auto_shrink([false, false])
+            .show(&mut body, |ui| {
+                if !row.warning.is_empty() {
+                    ui.colored_label(WARN, &row.warning);
+                }
+                if self.files {
+                    for item in &row.items {
+                        let kind = match item.kind.as_str() {
+                            "partxml" => "部件数据",
+                            "macro" => "宏文件",
+                            "picture" => "产品图",
+                            "document" => "文档",
+                            other => other,
+                        };
+                        ui.horizontal(|ui| {
+                            ui.colored_label(ACCENT, kind).on_hover_text(&item.role);
+                            ui.label(item.path.rsplit(['\\', '/']).next().unwrap_or_default());
+                            if let Some(size) = item.size {
+                                ui.small(bytes(size));
+                            } else {
+                                ui.colored_label(WARN, "缺失");
+                            }
+                        });
+                        ui.small(&item.path);
+                        ui.separator();
+                    }
+                } else {
+                    let w = ui.available_width() - 103.;
+                    Grid::new("properties")
+                        .min_col_width(82.)
+                        .max_col_width(w)
+                        .num_columns(2)
+                        .spacing([14., 8.])
+                        .show(ui, |ui| {
+                            let mut field = |k: &str, v: &str| {
+                                if !v.is_empty() {
+                                    ui.colored_label(MUTED, k);
+                                    ui.add(Label::new(v).wrap().selectable(true));
+                                    ui.end_row();
+                                }
+                            };
+                            field("部件号", &row.number);
+                            field("型号", &row.model);
+                            field("制造商", &row.brand);
+                            field("描述", &row.description);
+                            if row.order != row.model {
+                                field("订货号", &row.order);
+                            }
+                            field("部件变体", &row.variants.to_string());
+                            for (k, v) in &self.gallery.data.attributes {
+                                field(k, v)
+                            }
+                        });
+                    for w in &self.gallery.data.warnings {
+                        ui.colored_label(WARN, w);
+                    }
+                }
+            });
+    }
+
+    fn footer(&mut self, ui: &mut Ui, r: Rect) {
+        let p = ui.painter_at(r);
+        let right = r.right();
+        let y = r.center().y;
+        p.rect_filled(r, 0, WHITE);
+        p.hline(r.x_range(), r.top(), Stroke::new(1_f32, LINE));
+        let color = if self.error { WARN } else { ACCENT };
+        p.circle_filled(pos2(23., y), 4., color);
+        let exporting = self.busy == Busy::Export;
+        let end = right - if exporting { 510. } else { 352. };
+        let status_rect = Rect::from_min_max(pos2(36., r.top()), pos2(end, r.bottom()));
+        let status = if exporting && self.worker.control.stopped() {
+            "停止中，已完成文件将保留"
+        } else if exporting && self.paused {
+            "已请求暂停，等待当前操作结束"
+        } else {
+            &self.status
+        };
+        label(
+            &p.with_clip_rect(status_rect),
+            status_rect.left_center(),
+            Align2::LEFT_CENTER,
+            status,
+            13.,
+            if self.error { WARN } else { MUTED },
+        );
+        ui.interact(status_rect, ui.id().with("status"), Sense::hover())
+            .on_hover_text(status);
+        let bar = Rect::from_min_size(pos2(end + 10., y - 3.), vec2(216., 6.));
+        p.rect_filled(bar, 3, LINE);
+        p.rect_filled(
+            Rect::from_min_size(bar.min, vec2(bar.width() * self.progress, 6.)),
+            3,
+            color,
+        );
+        if exporting {
+            let control = &self.worker.control;
+            if button(
+                ui,
+                Rect::from_center_size(pos2(right - 224., y), vec2(67., 30.)),
+                if self.paused { "继续" } else { "暂停" },
+                false,
+                !control.stopped(),
+            ) {
+                self.paused = !self.paused;
+                control.pause(self.paused);
+            }
+            if button(
+                ui,
+                Rect::from_center_size(pos2(right - 147., y), vec2(67., 30.)),
+                "停止",
+                false,
+                !control.stopped(),
+            ) {
+                control.stop()
+            }
+        }
+        if link(ui, pos2(right - 55., y), "运行日志") {
+            self.dialog = Dialog::Log
+        }
+    }
+    fn export_dialog(&mut self, ui: &mut Ui) {
+        let count = self.list.checked.len();
+        ui.heading(format!("导出 {count} 个部件"));
+        ui.colored_label(MUTED, "同名文件自动追加序号，已有文件将保留。");
+        ui.add_space(7.);
+        let s = &mut self.settings;
+        let x = ui.next_widget_position();
+        let w = (ui.available_width() - 10.) / 2.;
+        ui.allocate_space(vec2(2. * w + 10., 37.));
+        if button(
+            ui,
+            Rect::from_min_size(x, vec2(w, 36.)),
+            "转换为 ADS",
+            s.format == Format::Ads,
+            true,
+        ) {
+            s.format = Format::Ads
+        }
+        if button(
+            ui,
+            Rect::from_min_size(x + vec2(w + 10., 0.), vec2(w, 36.)),
+            "保留 EDZ",
+            s.format == Format::Edz,
+            true,
+        ) {
+            s.format = Format::Edz
+        }
+        let ads = s.format == Format::Ads;
+        ui.label(if ads {
+            "生成 Eleace 物料包，包含可用的图片、符号和二维宏。"
+        } else {
+            "重建部件清单，保留引用文件并去重共享资源。"
+        });
+        ui.add_space(4.);
+        ui.radio_value(&mut s.split, true, "每个部件单独导出，按部件号命名");
+        ui.radio_value(&mut s.split, false, "合并勾选部件为一个文件");
+        ui.horizontal(|ui| {
+            if s.split {
+                let limit = count
+                    .min(if ads { 2 } else { 8 })
+                    .min(std::thread::available_parallelism().map_or(1, usize::from));
+                s.workers = s.workers.min(limit);
+                ui.label("并行任务数");
+                ui.add(DragValue::new(&mut s.workers).range(1..=limit));
+            } else {
+                ui.label("文件名");
+                ui.add(
+                    TextEdit::singleline(&mut s.stem)
+                        .desired_width(310.)
+                        .char_limit(92),
+                );
+                ui.label(if ads { ".ads" } else { ".edz" });
+            }
+        });
+        ui.checkbox(&mut s.verify, "导出后重新打开并校验完整性");
+        ui.horizontal(|ui| {
+            ui.label("输出目录");
+            let path = s
+                .dir
+                .as_ref()
+                .map_or_else(|| "请选择文件夹".into(), |p| p.display().to_string());
+            ui.add_sized([308., 34.], Label::new(&path).truncate())
+                .on_hover_text(&path);
+            if ui.button("浏览…").clicked() {
+                if let Some(dir) = rfd::FileDialog::new()
+                    .set_title("选择输出目录")
+                    .pick_folder()
+                {
+                    s.dir = Some(dir);
+                }
+            }
+        });
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            if ui.button("取消").clicked() {
+                self.dialog = Dialog::None
+            }
+            let stem = s
+                .stem
+                .trim()
+                .trim_end_matches(".ads")
+                .trim_end_matches(".edz");
+            let can_start = s.dir.is_some() && (s.split || !stem.is_empty()) && count > 0;
+            if ui
+                .add_enabled(
+                    can_start,
+                    Button::new(RichText::new("开始导出").color(WHITE)).fill(ACCENT),
+                )
+                .clicked()
+            {
+                let options = Options {
+                    ids: self.list.checked.iter().copied().collect(),
+                    name: stem.into(),
+                    format: s.format,
+                    split: s.split,
+                    workers: s.workers,
+                    verify: s.verify,
+                };
+                let dir = s.dir.clone().unwrap();
+                self.worker
+                    .start(Job::Export(self.catalog.clone().unwrap(), dir, options));
+                self.dialog = Dialog::None;
+                self.busy = Busy::Export;
+                self.progress = 0.;
+                self.error = false;
+                self.paused = false;
+                self.status = "准备导出…".into();
+            }
+        });
+    }
+    fn dialog(&mut self, ctx: &Context) {
+        if self.dialog == Dialog::None {
+            return;
+        }
+        let modal = Modal::new(Id::new("dialog")).show(ctx, |ui| {
+            ui.set_width(475.);
+            ui.spacing_mut().item_spacing.y = 12.;
+            match self.dialog {
+                Dialog::Options => {
+                    self.export_dialog(ui);
+                    return;
+                }
+                Dialog::Help => {
+                    ui.heading(concat!("EDZ Studio  ", env!("CARGO_PKG_VERSION")));
+                    for line in [
+                        "打开或拖入一个未加密的 7z EDZ。源文件只读，处理在本机完成。",
+                        "Ctrl / ⌘ + O 打开文件，Ctrl / ⌘ + K 搜索。方向键浏览，空格勾选。",
+                        "全选与反选作用于筛选结果，导出包含隐藏的勾选项。",
+                        "双击图形放大，滚轮缩放，拖动平移图纸或旋转模型。左右键切换大图。",
+                        "3D 预览是源文件内嵌的静态图片。外部符号可能显示不全。",
+                        "ADS 使用本地转换器，三维模型仅供预览。导入前请在测试库中复核。",
+                    ] {
+                        ui.label(line);
+                    }
+                    ui.collapsing("Studio SC · SIL Open Font License", |ui| {
+                        ScrollArea::vertical().max_height(140.).show(ui, |ui| {
+                            ui.label(include_str!("../fonts/OFL.txt"));
+                        });
+                    });
+                }
+                Dialog::Summary => {
+                    ui.heading(&self.status);
+                    let r = &self.report;
+                    ScrollArea::vertical().max_height(280.).show(ui, |ui| {
+                        for warning in r.errors.iter().chain(&r.warnings) {
+                            ui.colored_label(WARN, warning);
+                        }
+                        for path in &r.files {
+                            ui.label(path.display().to_string());
+                        }
+                    });
+                    if ui.button("打开输出目录").clicked() {
+                        let opener = if cfg!(windows) {
+                            "explorer.exe"
+                        } else if cfg!(target_os = "macos") {
+                            "open"
+                        } else {
+                            "xdg-open"
+                        };
+                        if let Some(dir) = &self.settings.dir {
+                            if let Err(e) = std::process::Command::new(opener).arg(dir).spawn() {
+                                self.note(e.to_string());
+                            }
+                        }
+                    }
+                }
+                Dialog::Log => {
+                    ui.heading("运行日志");
+                    ScrollArea::vertical()
+                        .max_height(310.)
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            for text in &self.log {
+                                ui.label(text);
+                            }
+                        });
+                    if ui.button("清空").clicked() {
+                        self.log.clear()
+                    }
+                }
+                Dialog::None => {}
+            }
+            if ui.button("关闭").clicked() {
+                self.dialog = Dialog::None
+            }
+        });
+        if modal.should_close() {
+            self.dialog = Dialog::None;
+        }
+    }
+}
+
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        self.process(ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && self.busy == Busy::Export {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.worker.control.stop();
+            self.closing = true;
+        }
+        if self.closing && self.busy != Busy::Export {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        if self.dialog == Dialog::None && !self.locked() {
+            if let Some(path) =
+                ctx.input(|i| i.raw.dropped_files.first().and_then(|p| p.path.clone()))
+            {
+                self.open(path)
+            }
+        }
+        if self.gpu.is_none()
+            && !self.gpu_failed
+            && self
+                .gallery
+                .data
+                .pages
+                .iter()
+                .any(|p| matches!(p.content, crate::preview::Content::Model(_)))
+        {
+            if let Some(gl) = frame.gl() {
+                match Renderer::new(gl) {
+                    Ok(gpu) => self.gpu = Some(gpu),
+                    Err(e) => {
+                        self.gpu_failed = true;
+                        self.note(e)
+                    }
+                }
+            }
+        }
+        CentralPanel::default()
+            .frame(Frame::NONE.fill(BASE))
+            .show(ctx, |ui| {
+                let r = ui.max_rect();
+                let n = self
+                    .catalog
+                    .as_ref()
+                    .and_then(|c| self.list.active.map(|i| c.rows[i].number.clone()))
+                    .unwrap_or_default();
+                if self.gallery.expanded {
+                    self.gallery.show(ui, r.shrink(15.), self.gpu.as_ref(), &n);
+                    return;
+                }
+                let before = self.list.active;
+                self.toolbar(ui, r);
+                let mid = (r.width() * 0.55).round();
+                let bottom = r.bottom() - 56.;
+                self.table(
+                    ui,
+                    Rect::from_min_max(pos2(18., 124.), pos2(mid - 7., bottom)),
+                );
+                if self.list.active != before {
+                    self.focus(ctx)
+                }
+                let split = bottom - ((bottom - 124.) * 0.32).clamp(142., 242.);
+                self.gallery.show(
+                    ui,
+                    Rect::from_min_max(pos2(mid + 7., 124.), pos2(r.right() - 18., split - 13.)),
+                    self.gpu.as_ref(),
+                    &n,
+                );
+                self.info(
+                    ui,
+                    Rect::from_min_max(pos2(mid + 7., split), pos2(r.right() - 18., bottom)),
+                );
+                self.footer(ui, Rect::from_min_max(pos2(0., bottom + 14.), r.max));
+            });
+        self.dialog(ctx);
+    }
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let (Some(gpu), Some(gl)) = (self.gpu.take(), gl) {
+            gpu.destroy(gl)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::Event as Input;
+
+    // Run the same controls as the native window without a display server or
+    // simulated browser. Command shortcuts work with Cmd on macOS and Ctrl on Windows.
+    #[test]
+    fn keyboard_browsing_and_search_keep_the_export_selection() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ctx = Context::default();
+        let mut studio = Studio::new(&ctx)?;
+        let c = Arc::new(crate::tests::fixture(dir.path(), "")?);
+        studio.list.filter(&c.rows);
+        studio.catalog = Some(c);
+        let key = |key, modifiers| Input::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let frame = |studio: &mut Studio, events| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1320., 820.))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    studio.toolbar(ui, ui.max_rect());
+                    studio.table(ui, Rect::from_min_max(pos2(18., 124.), pos2(710., 750.)));
+                });
+            });
+        };
+        frame(&mut studio, vec![]);
+        frame(&mut studio, vec![key(Key::Space, Modifiers::NONE)]);
+        frame(&mut studio, vec![key(Key::ArrowDown, Modifiers::NONE)]);
+        assert_eq!(studio.list.active, Some(1));
+        frame(&mut studio, vec![key(Key::K, Modifiers::COMMAND)]);
+        frame(&mut studio, vec![Input::Text("P3".into())]);
+        assert_eq!(studio.list.shown, [2]);
+        assert_eq!(studio.list.active, Some(2));
+        assert_eq!(studio.list.checked, BTreeSet::from([0]));
+        Ok(())
+    }
 }

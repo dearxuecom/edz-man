@@ -1,7 +1,6 @@
 //! Index only part metadata. Never extract a manufacturer path to the filesystem.
 use anyhow::{anyhow, ensure, Context, Result};
 use roxmltree::Document;
-use serde::Serialize;
 use sevenz_rust2::{Archive, ArchiveEntry, BlockDecoder, Password};
 use std::{
     collections::{HashMap, HashSet},
@@ -14,7 +13,7 @@ use std::{
 
 pub const MB: u64 = 1024 * 1024;
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct Item {
     pub path: String,
     pub kind: String,
@@ -22,7 +21,7 @@ pub struct Item {
     pub size: Option<u64>,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Default)]
 pub struct Row {
     pub number: String,
     pub model: String,
@@ -32,9 +31,8 @@ pub struct Row {
     pub variants: usize,
     pub items: Vec<Item>,
     pub warning: String,
-    #[serde(skip)]
+    pub index: String,
     pub package: usize,
-    #[serde(skip)]
     pub references: HashSet<String>,
 }
 
@@ -286,6 +284,24 @@ impl Catalog {
                 Ok(())
             },
         )?;
+        for row in &mut rows {
+            let mut files = HashSet::new();
+            row.items.retain(|i| files.insert(i.path.clone()));
+            row.index = [
+                &row.number,
+                &row.model,
+                &row.brand,
+                &row.order,
+                &row.description,
+            ]
+            .into_iter()
+            .chain(row.items.iter().map(|i| &i.path))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('\\', "/")
+            .to_lowercase();
+        }
         progress(rows.len(), rows.len());
         Ok(Self {
             path: path.into(),
