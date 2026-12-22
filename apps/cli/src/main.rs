@@ -13,7 +13,7 @@ use edz_worker::limits::ResourceLimits;
 use serde_json::json;
 
 mod audit;
-mod embed;
+use edz_cli::embed;
 mod skills;
 #[cfg(feature = "bridge")]
 mod bridge;

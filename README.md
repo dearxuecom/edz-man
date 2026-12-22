@@ -1,16 +1,18 @@
 # EDZ → ADS monorepo
 
 把 EPLAN Data Portal 的 **EDZ 部件库**（.edz）转换成 eleace.cn 可导入的 **ADS 包**（`ea-part-ads` 1.0，gzip JSON）。
-一个仓库，四个模块，三种出口（浏览器扩展 / 网页 / 本地服务+CLI）。转换全链本地，零上传、零 LLM。
+支持 Windows 桌面、浏览器扩展、网页、本地服务与 CLI。转换全链本地，零上传、零 LLM。
 
 ```
 .edz ──[Rust openecraft-edz 引擎]──> 中间模型 JSON ──[TS ads-mapper]──> .ads
-        WASM（浏览器）或 native（server/CLI）      浏览器安全，三端共用
+        WASM（浏览器）或 native（桌面/server/CLI）     共用转换器
 ```
 
 ## 转换目标
 
-只做 **EDZ 部件库 → ADS 文件**。在本地读取部件、变体、属性、功能模板、端子、图片、二维宏及部件关系，生成并校验 ADS，列出近似映射和缺失项。无需安装 EPLAN。
+核心流程是 **EDZ 部件库 → ADS 文件**。在本地读取部件、变体、属性、功能模板、端子、图片、二维宏及部件关系，生成并校验 ADS，列出近似映射和缺失项。无需安装 EPLAN。
+
+**Windows 桌面** 可用 [EDZ Studio](apps/desktop/README.md) 先查看产品图、EMA 图纸和三维模型，勾选需要的部件后导出 ADS。也可保留原格式，按部件拆分或将当前包中的勾选项合成一个 EDZ。
 
 已安装 [CLI](docs/rust-usage.md) 时可直接转换并校验。将 `input.edz` 换成自己的文件。
 
@@ -31,6 +33,7 @@ edz validate output.ads
 | `crates/vendor/openecraft/` | 上游引擎副本 | OpenECraft 6 crate 闭包（MIT/Apache-2.0），path 依赖，只读勿改 |
 | `crates/samples/` | 测试样本 | ABB / 西门子 / ACS510 .edz（gitignore，来源见下） |
 | `packages/ads-mapper/` | TS 映射库 | 中间模型 → ADS：映射/校验(zod)/gzip(pako)/审计报告。npm 包 `ads-mapper`，三端 workspace 共用 |
+| [`apps/desktop/`](apps/desktop/README.md) | Windows 离线桌面 | EDZ 部件筛选、图片、EMA 与 3D 预览，按选择转换 ADS 或拆分、合并 EDZ |
 | `apps/web/` | 网页版 | Vite 单页，WASM / 本地服务双通道（`@edz/web`） |
 | `apps/extension/` | Chrome 扩展 | MV3 侧栏「EDZ 转 ADS 助手」（`@edz/extension`），转换 + 一键导入 eleace 私库弹窗 |
 | `scripts/` | 工具脚本 | sync-wasm / package-extension + 4 个 bat 入口 |

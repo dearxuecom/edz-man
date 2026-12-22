@@ -1,0 +1,394 @@
+//! Index only part metadata. Never extract a manufacturer path to the filesystem.
+use anyhow::{anyhow, ensure, Context, Result};
+use roxmltree::Document;
+use serde::Serialize;
+use sevenz_rust2::{Archive, ArchiveEntry, BlockDecoder, Password};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::{self, Read},
+    ops::Range,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+pub const MB: u64 = 1024 * 1024;
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Item {
+    pub path: String,
+    pub kind: String,
+    pub role: String,
+    pub size: Option<u64>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Row {
+    pub number: String,
+    pub model: String,
+    pub order: String,
+    pub brand: String,
+    pub description: String,
+    pub variants: usize,
+    pub items: Vec<Item>,
+    pub warning: String,
+    #[serde(skip)]
+    pub package: usize,
+    #[serde(skip)]
+    pub references: HashSet<String>,
+}
+
+struct Package {
+    span: Range<usize>,
+    kind: String,
+    key: String,
+    items: Vec<Item>,
+}
+
+pub struct Catalog {
+    pub path: PathBuf,
+    pub size: u64,
+    pub expanded: u64,
+    pub rows: Vec<Row>,
+    pub archive: Archive,
+    modified: SystemTime,
+    manifest: String,
+    packages: Vec<Package>,
+    manifest_path: String,
+}
+
+fn canonical(name: &str) -> Result<String> {
+    let path = name.replace('\\', "/");
+    ensure!(
+        !path.contains([':', '\0'])
+            && !path
+                .split('/')
+                .any(|s| matches!(s, "" | "." | "..") || s.ends_with([' ', '.'])),
+        "不安全的包内路径 {path}"
+    );
+    Ok(path.to_lowercase())
+}
+
+fn xml(data: &[u8]) -> Result<&str> {
+    Ok(std::str::from_utf8(data)
+        .context("部件 XML 需要 UTF-8")?
+        .trim_start_matches('\u{feff}'))
+}
+
+pub fn visit(
+    archive: &Archive,
+    file: &mut File,
+    paths: &HashSet<String>,
+    mut each: impl FnMut(&ArchiveEntry, &mut dyn Read) -> Result<()>,
+) -> Result<()> {
+    let password = Password::empty();
+    let mut count = 0;
+    for e in &archive.files {
+        if paths.contains(&e.name) && !e.has_stream {
+            ensure!(e.size == 0, "空数据流 {}", e.name);
+            each(e, &mut io::empty())?;
+            count += 1;
+        }
+    }
+    for i in 0..archive.blocks.len() {
+        let block = BlockDecoder::new(1, i, archive, &password, file);
+        let mut left = block
+            .entries()
+            .iter()
+            .filter(|e| e.has_stream && paths.contains(&e.name))
+            .count();
+        if left == 0 {
+            continue;
+        }
+        block.for_each_entries(&mut |entry, reader| {
+            if entry.has_stream && paths.contains(&entry.name) {
+                each(entry, reader).map_err(io::Error::other)?;
+                left -= 1;
+                count += 1;
+            }
+            Ok(left != 0)
+        })?;
+    }
+    ensure!(
+        count == paths.len(),
+        "条目读取不完整 {count}/{}",
+        paths.len()
+    );
+    Ok(())
+}
+
+fn parse_row(row: &mut Row, bytes: &[u8]) -> Result<()> {
+    let body = xml(bytes)?;
+    let tree = Document::parse(body)?;
+    let part = tree
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("part"))
+        .collect::<Vec<_>>();
+    ensure!(
+        part.len() == 1 && part[0].attribute("P_ARTICLE_PARTNR") == Some(&row.number),
+        "清单和部件 XML 归属不唯一，无法安全拆分"
+    );
+    for n in part[0].descendants() {
+        for attr in n.attributes() {
+            if attr.name().starts_with("P_ARTICLE_REF_")
+                || matches!(attr.name(), "identname" | "P_ARTICLE_FREE_DATA_IDENTNAME")
+            {
+                row.references.insert(attr.value().to_lowercase());
+            }
+        }
+    }
+    let records = openecraft_parts::from_eplan_xml(body).map_err(|s| anyhow!(s))?;
+    let p = records.first().context("缺少部件")?;
+    row.variants = records.len();
+    row.model = p.type_number.clone();
+    row.brand = p.manufacturer.clone();
+    row.order = p.order_number.clone();
+    row.description = p.description.clone();
+    let a = part[0].attribute("P_ARTICLE_DESCR1").unwrap_or_default();
+    for (lang, value) in openecraft_parts::language_entries(a) {
+        if lang.starts_with("zh_") && !value.trim().is_empty() {
+            row.description = value;
+            break;
+        }
+    }
+    row.description = row
+        .description
+        .replace(['\r', '\n'], " ")
+        .trim_matches(['{', '}'])
+        .to_owned();
+    Ok(())
+}
+
+pub struct Subset {
+    pub manifest: String,
+    pub files: HashSet<String>,
+}
+
+impl Catalog {
+    pub fn open(path: &Path, mut progress: impl FnMut(usize, usize)) -> Result<Self> {
+        let mut file = File::open(path)?;
+        let meta = file.metadata()?;
+        ensure!(meta.is_file(), "请选择 EDZ 文件");
+        let archive =
+            Archive::read(&mut file, &Password::empty()).context("请选择未加密的 7z 格式 EDZ")?;
+        ensure!(archive.files.len() <= 200_000, "条目过多");
+        let mut index = HashMap::new();
+        let mut expanded = 0u64;
+        for e in &archive.files {
+            if e.is_directory {
+                continue;
+            }
+            ensure!(
+                !e.is_anti_item && e.size <= 2 * 1024 * MB,
+                "不支持的条目 {}",
+                e.name
+            );
+            expanded += e.size;
+            ensure!(expanded <= 64 * 1024 * MB, "包内数据总量超过 64 GiB");
+            ensure!(
+                index.insert(canonical(&e.name)?, e).is_none(),
+                "存在同名条目 {}",
+                e.name
+            );
+        }
+        let m = index.get("manifest.xml").context("缺少 manifest.xml")?;
+        ensure!(m.size <= 32 * MB, "清单超过 32 MiB");
+        let manifest_path = m.name.clone();
+        let mut data = Vec::new();
+        visit(
+            &archive,
+            &mut file,
+            &HashSet::from([manifest_path.clone()]),
+            |_, r| {
+                r.read_to_end(&mut data)?;
+                Ok(())
+            },
+        )?;
+        let manifest = xml(&data)?.to_owned();
+        let tree = Document::parse(&manifest)?;
+        let container = tree
+            .root_element()
+            .children()
+            .find(|n| n.has_tag_name("packages"))
+            .context("无 packages 清单")?;
+        let mut packages = Vec::new();
+        let mut rows = Vec::new();
+        let mut owners = HashMap::new();
+        let mut numbers = HashSet::new();
+        for n in container.children().filter(|n| n.has_tag_name("package")) {
+            let kind = n.attribute("type").unwrap_or("").to_lowercase();
+            let key = n.attribute("key").context("清单缺少 key")?.to_string();
+            let mut items = Vec::new();
+            for node in n.descendants().filter(|n| n.has_tag_name("item")) {
+                let ty = node.attribute("type").context("缺少条目类型")?;
+                let locator = node.attribute("locator").context("缺少 locator")?;
+                let path = format!("items/{ty}/{locator}").replace('\\', "/");
+                let real = index.get(&canonical(&path)?);
+                items.push(Item {
+                    kind: ty.to_lowercase(),
+                    role: node.attribute("name").unwrap_or("").into(),
+                    size: real.map(|e| e.size),
+                    path: real.map(|e| e.name.clone()).unwrap_or(path),
+                });
+            }
+            if kind == "part" {
+                ensure!(numbers.insert(key.to_lowercase()), "重复的部件号 {key}");
+                let mut row = Row {
+                    number: key.clone(),
+                    package: packages.len(),
+                    items: items.clone(),
+                    ..Default::default()
+                };
+                let primary = items
+                    .iter()
+                    .filter(|i| {
+                        i.kind == "partxml"
+                            && i.role.eq_ignore_ascii_case("part")
+                            && i.size.is_some()
+                    })
+                    .collect::<Vec<_>>();
+                if primary.len() == 1 && primary[0].size.unwrap() <= 16 * MB {
+                    ensure!(
+                        owners.insert(primary[0].path.clone(), rows.len()).is_none(),
+                        "部件共享主 XML，无法独立拆分"
+                    );
+                } else {
+                    row.warning = "主 XML 缺失、过大或重复".into();
+                }
+                rows.push(row);
+            }
+            packages.push(Package {
+                span: n.range(),
+                kind,
+                key,
+                items,
+            });
+        }
+        ensure!(!rows.is_empty(), "清单中没有部件");
+        let mut loaded = 0;
+        progress(0, rows.len());
+        visit(
+            &archive,
+            &mut file,
+            &owners.keys().cloned().collect(),
+            |e, r| {
+                let row = &mut rows[owners[&e.name]];
+                let mut bytes = vec![];
+                r.read_to_end(&mut bytes)?;
+                if let Err(error) = parse_row(row, &bytes) {
+                    row.warning = error.to_string();
+                }
+                loaded += 1;
+                if loaded % 50 == 0 {
+                    progress(loaded, owners.len())
+                }
+                Ok(())
+            },
+        )?;
+        progress(rows.len(), rows.len());
+        Ok(Self {
+            path: path.into(),
+            size: meta.len(),
+            modified: meta.modified()?,
+            expanded,
+            archive,
+            manifest,
+            packages,
+            rows,
+            manifest_path,
+        })
+    }
+
+    pub fn source(&self) -> Result<File> {
+        let file = File::open(&self.path)?;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.len() == self.size && meta.modified()? == self.modified,
+            "源包已变更，请重新打开"
+        );
+        Ok(file)
+    }
+
+    pub fn select(&self, ids: &[usize], preview: bool) -> Result<Subset> {
+        ensure!(!ids.is_empty(), "未勾选部件");
+        let mut include = HashSet::new();
+        let mut refs = HashSet::new();
+        for &id in ids {
+            let row = self.rows.get(id).context("无效部件")?;
+            ensure!(row.warning.is_empty(), "{} · {}", row.number, row.warning);
+            ensure!(include.insert(row.package), "重复勾选");
+            refs.extend(row.references.iter().map(String::as_str));
+        }
+        let mut files = HashSet::new();
+        let mut manifest = self.manifest[..self.packages[0].span.start].to_owned();
+        for (i, p) in self.packages.iter().enumerate() {
+            let keep = match p.kind.as_str() {
+                "part" => include.contains(&i),
+                "construction" | "terminal" | "propertydefinition" => {
+                    refs.contains(p.key.to_lowercase().as_str())
+                }
+                _ => true, // Preserve unknown shared definition types.
+            };
+            if !keep {
+                continue;
+            }
+            manifest.push_str(&self.manifest[p.span.clone()]);
+            manifest.push_str("\r\n");
+            for item in &p.items {
+                if preview && (item.kind == "document" || item.size.is_none()) {
+                    continue;
+                }
+                ensure!(item.size.is_some(), "缺少引用文件 {}", item.path);
+                files.insert(item.path.clone());
+            }
+        }
+        manifest.push_str(&self.manifest[self.packages.last().unwrap().span.end..]);
+        Ok(Subset { manifest, files })
+    }
+
+    pub fn verify(&self, expected: &HashMap<String, u32>, keys: &HashSet<&str>) -> Result<()> {
+        let actual: HashSet<_> = self.rows.iter().map(|r| r.number.as_str()).collect();
+        ensure!(
+            actual == *keys && self.rows.iter().all(|r| r.warning.is_empty()),
+            "自检失败，部件列表不匹配"
+        );
+        let mut paths = HashSet::from([self.manifest_path.clone()]);
+        for p in &self.packages {
+            for item in &p.items {
+                ensure!(item.size.is_some(), "自检失败，引用丢失 {}", item.path);
+                paths.insert(item.path.clone());
+            }
+        }
+        ensure!(
+            paths.len() == expected.len()
+                && self
+                    .archive
+                    .files
+                    .iter()
+                    .filter(|e| !e.is_directory)
+                    .count()
+                    == paths.len(),
+            "清单外文件或引用数量不符"
+        );
+        visit(&self.archive, &mut self.source()?, &paths, |e, r| {
+            let mut hash = crc32fast::Hasher::new();
+            let mut buf = [0u8; 65536];
+            let mut size = 0;
+            loop {
+                let n = r.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hash.update(&buf[..n]);
+                size += n as u64;
+            }
+            ensure!(
+                size == e.size && expected.get(&e.name) == Some(&hash.finalize()),
+                "CRC32 校验失败 {}",
+                e.name
+            );
+            Ok(())
+        })
+    }
+}

@@ -22,6 +22,7 @@
 | `crates/vendor/openecraft/` | 上游副本 | OpenECraft 6 crate 闭包，**只读勿改** |
 | `crates/samples/` | 测试样本 | .edz 大文件，gitignored |
 | `packages/ads-mapper/` | TS 映射库 | 中间模型 → ADS：映射/zod 校验/pako gzip/审计报告 |
+| [`apps/desktop/`](apps/desktop/README.md) | Windows 离线桌面 | EDZ 部件筛选、图片、EMA 与 3D 预览，按选择转换 ADS 或拆分、合并 EDZ |
 | `apps/web/` | 网页版 | Vite 单页，WASM/server 双通道（`@edz/web`） |
 | `apps/extension/` | Chrome 扩展 | MV3 侧栏，转换 + 一键导入 eleace 弹窗 + M2 桥客户端（`@edz/extension`） |
 | `apps/cli/` | edz 单文件 CLI | Rust exe：info/probe/extract/convert/validate/skills/bridge/import/doctor/mcp（agent 桥接核心） |
