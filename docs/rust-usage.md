@@ -152,7 +152,7 @@ edz info                    # 版本/命令面/protocol/mapper sha/skills bundle
 edz probe <file.edz>        # 元数据档探测：容器/部件数/expandedBytes/wasmProfileOk/nativeProfileOk（不支持 -o）
 edz extract <file.edz> [-o out.json]
                             # 完整中间模型（native 档 2 GB）；缺省直出 stdout
-edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark]
+edz convert <file.edz> [-o out.ads] [--macros|--no-macros] [--unlinked-device-macros] [--name-wins] [--remark|--no-remark]
                             # edz→ads 全链（内嵌 QuickJS mapper）；缺省输出 <输入名>.ads
 edz validate <file.ads>     # ADS 结构校验（内嵌 zod 同源 schema）
 edz skills list             # 内嵌 agent 指令清单
@@ -189,7 +189,8 @@ edz bridge stop                  # 收工停桥
 
 | flag | 选项 | 默认 | 语义 |
 |---|---|---|---|
-| `--macros` | `emitMacros` | false | 是否输出符号宏资源 |
+| `--macros` / `--no-macros` | `emitMacros` | true | 输出二维宏。独立 EMA 和显式 PLC、供电或引脚映射需要宏。 |
+| `--unlinked-device-macros` | `linkDeviceMacros` | true | 指定后关闭设备窗口宏关联，保留独立宏并让 Eleace 直接读取功能行。 |
 | `--name-wins` | `nameOverride` | `"off"` | 名称覆盖策略 |
 | `--remark` / `--no-remark` | `emitExtensionRemark` | true | 扩展备注字段 |
 

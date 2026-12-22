@@ -72,13 +72,14 @@ edz <command> [args]
   info                          版本/能力/protocol
   probe <file.edz|file.ema>              容器/部件数/预算判定（元数据档，不内联资产）
   extract <file.edz|file.ema> [-o out.json]  完整提取中间模型（native 档 2GB；缺省 stdout）
-  convert <file.edz|file.ema> [-o out.ads] [--macros] [--name-wins] [--remark] [--supply-modes modes.json] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
+  convert <file.edz|file.ema> [-o out.ads] [--macros|--no-macros] [--unlinked-device-macros] [--name-wins] [--remark] [--supply-modes modes.json] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
                                 --plc-attributes 从目标属性字典解析 PLC 地址码，自动开启宏
                                 --keep-plc-symbols 保留原端点符号，缺少基准点时使用盒子轮廓
                                 --supply-modes 按 materialNo、plug 明确选择双额定电源的 mode（AC 或 DC），自动开启宏
                                 --plc-map 按物料号和完整端子代号导入项目 PLC 地址，自动开启宏
                                 --wire-models 使用本地 ADS 引脚模型生成实验性导线，自动开启宏
-                                完整转换 EDZ/EMA→ADS，EMA 自动生成窗口宏（内嵌 mapper；缺省 <输入名>.ads）
+                                --no-macros 跳过 EDZ 的宏，--unlinked-device-macros 保留设备窗口宏但不关联材料
+                                完整转换 EDZ/EMA→ADS，默认生成宏（内嵌 mapper；缺省 <输入名>.ads）
   validate <file.ads>           ADS 结构校验（内嵌 zod 同源 schema）
   skills list|get|install       内嵌 agent 指令（get <core|commands|workflows> [--full] [--raw]）
   audit [--tail N]              本地审计留痕（命令/桥事件；不含 ads 全文与凭据）
@@ -318,7 +319,7 @@ fn cmd_import(args: &[String]) -> ExitCode {
         };
         let inter = match serde_json::to_string(&pkg) { Ok(s) => s, Err(e) => return fail(1, "extract.serialize", &format!("{e}")) };
         drop(pkg); drop(bytes);
-        let options = json!({"emitMacros": filename.to_ascii_lowercase().ends_with(".ema"), "nameOverride": "off", "emitExtensionRemark": true});
+        let options = json!({"emitMacros": true, "nameOverride": "off", "emitExtensionRemark": true});
         match embed::convert_intermediate(&inter, &options.to_string()) {
             Ok(o) => o.ads_gz,
             Err(e) => return fail(1, "convert.failed", &format!("{e}")),
@@ -463,7 +464,9 @@ fn supply_mode_requires_explicit_scoped_choice() {
 fn cmd_convert(args: &[String]) -> ExitCode {
     let mut input: Option<&str> = None;
     let mut output: Option<String> = None;
-    let mut macros = false;
+    let mut macros = true;
+    let mut link_device_macros = true;
+    let mut needs_macros = false;
     let mut wire_models = Vec::new();
     let mut plc_addresses = Vec::new();
     let mut supply_modes = Vec::new();
@@ -482,6 +485,8 @@ fn cmd_convert(args: &[String]) -> ExitCode {
                 }
             }
             "--macros" => macros = true,
+            "--no-macros" => macros = false,
+            "--unlinked-device-macros" => link_device_macros = false,
             "--keep-plc-symbols" => keep_plc_symbols = true,
             "--wire-models" | "--plc-map" | "--plc-attributes" | "--supply-modes" => {
                 let flag = args[i].as_str();
@@ -526,7 +531,7 @@ fn cmd_convert(args: &[String]) -> ExitCode {
                         wire_models = rows;
                     }
                 }
-                macros = true;
+                needs_macros = true;
             }
             "--name-wins" => name_wins = true,
             "--remark" => remark = true,
@@ -547,6 +552,9 @@ fn cmd_convert(args: &[String]) -> ExitCode {
         Some(p) => p,
         None => return fail(2, "usage.missingInput", USAGE),
     };
+    if !macros && (needs_macros || input.to_ascii_lowercase().ends_with(".ema")) {
+        return fail(2, "usage.conflict", "独立 EMA、供电模式、引脚或 PLC 映射需要宏，不能指定 --no-macros");
+    }
     let output = output.unwrap_or_else(|| {
         let p = Path::new(input);
         p.with_extension("ads").to_string_lossy().to_string()
@@ -574,7 +582,7 @@ fn cmd_convert(args: &[String]) -> ExitCode {
     drop(bytes);
 
     let options = json!({
-        "emitMacros": macros || filename.to_ascii_lowercase().ends_with(".ema"),
+        "emitMacros": macros, "linkDeviceMacros": link_device_macros,
         "wireModels": wire_models,
         "plcAddresses": plc_addresses,
         "dualSupplyModes": supply_modes,

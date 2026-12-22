@@ -8,6 +8,13 @@
 
 ## [Unreleased]
 
+## [EDZ Studio 0.3.2](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.2)
+
+- 原生无边框窗口，部件号复制，按部件查看、搜索和复制 EMA 原始 XML。
+- 恢复 EMA 内嵌图片、连续线型、矩形旋转和设备标识。已绘制的 SPECIAL/17 接点不再叠加第二个圆环。
+- 修复物料找不到设备窗口宏的问题。ACS510 共 19 个变频器关联到 19 个窗口宏，合计 57 个多线视图，798 个功能行，1,596 个接点关联。两个控制盘没有原理图宏。CLI 默认导出宏。
+- 同步 ADS 模型资源结构，兼容未包含模型集合的旧包。3D 模型仍限本地浏览。
+
 ## [EDZ Studio 0.3.1](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.1)
 
 - GitHub Actions 单独构建、打包和上传 Windows x64 与 macOS 通用桌面包。解压运行两端的桌面冒烟测试，核验五个 ZIP 后发布带 SHA-256 清单的下载。

@@ -17,8 +17,8 @@
  *
  * ## 用途
  *
- * 私有部件库导出：把选中的材料（物料）及其关联 CAD 资源
- * （主图、布局图、原理图符号、宏、功能、品牌系列、分类树等）打成一个可移植包。
+ * 私有 / 公库部件导出：把选中的材料（物料）及其关联 CAD 资源
+ * （主图、布局图、原理图符号、宏、器件模型、功能、品牌系列、分类树等）打成一个可移植包。
  *
  * ## 包内引用约定
  *
@@ -1305,6 +1305,14 @@ export interface AdsMaterial {
    */
   macroRefKey?: string
   /**
+   * 指向 `resources.deviceModels[].refKey`（器件模型）。
+   *
+   * **规则**：直接等于目标器件模型资源的 `refKey`，材料侧不再另拼。
+   * 资源侧生成规则：`dm::{folderPath...}::{name}`。
+   * 无器件模型时不写。勿写入环境 `deviceModelId`。
+   */
+  deviceModelRefKey?: string
+  /**
    * 其它属性。
    * 物理形态为字符串：`JSON.stringify(AdsMaterialOtherAttributes)`。
    * 解析后字段见 {@link AdsMaterialOtherAttributes}
@@ -1336,8 +1344,48 @@ export interface AdsMaterial {
 }
 
 /**
+ * 器件模型资源（网格 + 可选源文件，二进制以 base64 内嵌）。
+ *
+ * 材料通过 {@link AdsMaterial.deviceModelRefKey} 指向本项 `refKey`。
+ * 所在目录对应 `resources.folderTrees.deviceModel`。
+ *
+ * **去重**：导入时按「目标文件夹路径（`folderPath`）+ `name`」与目标库同目录已有模型比对；
+ * 同目录同名视为冲突，需选择忽略或覆盖。
+ */
+export interface AdsDeviceModel {
+  /**
+   * 包内稳定键。
+   * **规则**：`dm::{folderPath...}::{name}`（路径段与名称用 `::` 连接）。
+   */
+  refKey: string
+  /** 器件模型名称 */
+  name: string
+  /**
+   * 所在文件夹路径（自根到叶）。
+   * 对应 `folderTrees.deviceModel`。
+   */
+  folderPath: string[]
+  /** 模型属性 JSON 字符串（与环境 `DeviceModelDTO.attributes` 同形） */
+  attributes?: string
+  /** 模型预览（常见为 PNG data URL / 预览串） */
+  modelPreview?: string
+  /** 当前网格文件名（如 `xxx.glb`） */
+  fileName: string
+  /** 当前网格文件内容（base64，无 data URL 前缀） */
+  fileData: string
+  /**
+   * 源文件名。
+   * 仅当存在独立源文件且与当前网格 `fileId` 不同时写出。
+   */
+  sourceFileName?: string
+  /** 源文件内容（base64）；与 `sourceFileName` 成对出现 */
+  sourceFileData?: string
+}
+
+/**
  * 包内共享资源区。
  * 材料通过 refKey / 路径引用此处实体；无独立二进制附件目录。
+ * 器件模型网格 / 源文件以内嵌 base64 落在 `deviceModels[]`，不另建附件目录。
  */
 export interface AdsResources {
   /**
@@ -1347,7 +1395,7 @@ export interface AdsResources {
   categoryTree: AdsTreeNode[]
   /**
    * 各资源库的文件夹树（仅结构，按本次导出用到的路径裁剪）。
-   * 资源本体在 `macros` / `pictures` / `layouts` 等数组中，通过各自 `folderPath` 挂接。
+   * 资源本体在 `macros` / `pictures` / `layouts` / `deviceModels` 等数组中，通过各自 `folderPath` 挂接。
    */
   folderTrees: {
     /** 宏文件夹树 */
@@ -1356,6 +1404,8 @@ export interface AdsResources {
     mainImage: AdsTreeNode[]
     /** 布局文件夹树 */
     layout: AdsTreeNode[]
+    /** 器件模型文件夹树 */
+    deviceModel: AdsTreeNode[]
   }
   /** 品牌列表（系列嵌套在品牌下） */
   brands: AdsBrand[]
@@ -1391,6 +1441,14 @@ export interface AdsResources {
    * 当前导出：**不包含系统库符号**；功能型符号可带 `featurePath` / `symbolLibraryName`。
    */
   symbols: AdsSymbol[]
+  /**
+   * 器件模型资源列表（网格 / 源文件 base64 内嵌）。
+   *
+   * **去重**：导入时按「目标文件夹路径（`folderPath`）+ `name`」与目标库同目录已有模型比对；
+   * 同目录同名视为冲突，需选择忽略或覆盖。
+   * 包内条目以 `refKey` 唯一；材料侧用 `deviceModelRefKey` 引用。
+   */
+  deviceModels: AdsDeviceModel[]
 }
 
 /**
@@ -1400,7 +1458,7 @@ export interface AdsResources {
  * - `format: 'ea-part-ads'`
  * - `version: '1.0'`
  * - `exportedAt`: ISO 8601
- * - `materials` + 完整 `resources`
+ * - `materials` + 完整 `resources`（含 `folderTrees.deviceModel` 与 `deviceModels`）
  */
 export interface AdsPackage {
   /** 格式标识，固定为 `ADS_FORMAT`（`'ea-part-ads'`） */
@@ -1411,6 +1469,6 @@ export interface AdsPackage {
   exportedAt: string
   /** 材料列表 */
   materials: AdsMaterial[]
-  /** 关联资源（树、品牌、符号、宏等） */
+  /** 关联资源（树、品牌、符号、宏、器件模型等） */
   resources: AdsResources
 }

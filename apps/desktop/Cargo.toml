@@ -1,6 +1,6 @@
 [package]
 name = "edz-desktop"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 description = "Offline EDZ parts browser and selective EDZ / ADS export"
 
@@ -9,6 +9,7 @@ anyhow = "1"
 base64 = "0.22"
 crc32fast = "1"
 edz-worker = { path = "../../crates/edz-worker", default-features = false }
+openecraft-edz = { path = "../../crates/vendor/openecraft/crates/openecraft-edz" }
 openecraft-parts = { path = "../../crates/vendor/openecraft/crates/openecraft-parts" }
 openecraft-core = { path = "../../crates/vendor/openecraft/crates/openecraft-core" }
 bytemuck = "1"

@@ -5,7 +5,7 @@
 
 ## 下载 EDZ Studio
 
-[Windows x64 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.1/edz-studio-windows-x64-v0.3.1.zip) · [macOS 通用 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.1/edz-studio-macos-universal-v0.3.1.zip) · [全部发行版本](https://github.com/dearxuecom/edz-man/releases)
+[Windows x64 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.2/edz-studio-windows-x64-v0.3.2.zip) · [macOS 通用 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.2/edz-studio-macos-universal-v0.3.2.zip) · [全部发行版本](https://github.com/dearxuecom/edz-man/releases)
 
 解压后运行 `edz-desktop.exe` 或 `EDZ Studio.app`。手动导出 ADS 可直接使用。要在 Eleace 里打开导入弹窗，请在 `chrome://extensions` 开启开发者模式，加载解压后的 `extension` 文件夹。登录 Eleace 并打开设计页，勾选部件后点击 **导入 Eleace**。最终入库由用户在浏览器中确认。详见 [桌面使用说明](apps/desktop/README.md)。
 
@@ -23,9 +23,11 @@
 已安装 [CLI](docs/rust-usage.md) 时可直接转换并校验。将 `input.edz` 换成自己的文件。
 
 ```sh
-edz convert input.edz --macros --remark -o output.ads
+edz convert input.edz -o output.ads
 edz validate output.ads
 ```
+
+桌面和 CLI 默认导出二维宏。只有设备盒和连接点能完整对应功能行时，才把该设备窗口宏关联到物料。Eleace 导入时会根据关联宏重建功能行。若要直接使用源功能行，可取消 **关联已核对的设备窗口宏** 或使用 `--unlinked-device-macros`。`--no-macros` 可跳过 EDZ 宏导出。
 
 [转换差距与 ADS 建议](docs/ads-90/README.md) · [后续计划](docs/ads-90/roadmap.md) · [下载单文件转换核对表](docs/ads-90/EDZ-ADS-90-scorecard.xlsx?raw=true)
 

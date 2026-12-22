@@ -272,7 +272,7 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 
 转换器从 `note_fields` 识别明确标注的产品系列，按品牌去重并同时写入 `seriesName`、`seriesRefKey` 和 `resources.brands[].series`。系列标签冲突时不猜。输入电压、额定容量、输出电流、相位和防护等级按原始顺序、语言与单位合并为材料 `specification` 文本。其他备注不自动转成规格。ACS510 的 19 个系列引用与 95 个规格值在关闭扩展备注时仍可用，五项额定值共用一个文本字段。
 
-开启 `--macros` 后，单个无代号的 `1303/1/1` 模板可对应独立窗口宏内的 `SPECIAL/DC` A 变体。逐视图核对原始 O17、S89x5 边框、唯一匹配的矩形及 DCP 上下边缘位置，再用原图元 ID 替换边框，以 `boxGraph` 记录归属。边框证据不足时保留轮廓。材料不写重名的「黑盒」功能行，也不使用会覆盖功能行的 `macroRefKey`。报告的 `nativeDeviceBoxes` 仅按主视图计数，`nativeDeviceBoxViews` 包括每个变体。ACS510 分别为 19 和 57。
+生成二维宏时，单个无代号的 `1303/1/1` 模板可对应窗口宏内的 `SPECIAL/DC` A 变体。逐视图核对原始 O17、S89x5 边框、唯一匹配的矩形及 DCP 上下边缘位置，再用原图元 ID 替换边框，以 `boxGraph` 记录归属。边框证据不足时保留轮廓。材料不写重名的「黑盒」功能行。设备窗口宏的关联条件见下文。报告的 `nativeDeviceBoxes` 仅按主视图计数，`nativeDeviceBoxViews` 包括每个变体。ACS510 分别为 19 和 57。
 
 ### 连接点、信号与独立窗口宏
 
@@ -294,10 +294,12 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 - [第六阶段](ads-90/phase6.md) 按有效变体模板另查未编号功能。插头独立写入 `plugLocationAuto`，`linkPointIndex` 为空，点号不当成编号。仅在没有对应原生主盒子时追加 `SPECIAL/DC` 或 `SPECIAL/PLCC` 功能行。无号行在窗口匹配后追加。扩展 `edzImport.templateRows` 记录有效模板下标（从 0 开始）和材料内行号（从 1 开始），导入器对材料行插头的限制见下文。
 - `crates/edz-worker/src/ema.rs` 针对同一部件的唯一同名 EMA 和视图类型与变体编号读取多线、单线和总览中的 O17 对象。元数据档、单文件超限或变体重复时跳过。每包附加的 O17 记录、库引用和拓扑元数据共用 16 MiB 预算。
 - `ema-connections.ts` 仅在 A 变体端子及功能定义逐项匹配、代号唯一且其他变体说明无冲突时，使用 A186 补空的 `linkPointDesc`。材料原始说明优先。默认将对象、端点、断点、传递状态和未解析引用写入 `edzImport.emaConnections`。电位桥的两个索引从 0 起算，指向所属符号自己的 `pins` 数组。电位关系、虚线和断点不生成物理导线。
-- 开启 `--macros` 时，`ema-window.ts` 检查同一 EMA 内单盒子、单端设备连接点、端子位置和方向。SPECIAL/17 还需检查成对的圆环与短线，A 变体必须覆盖所有功能行。纯 SPECIAL/391 需核对源对象、槽位和上下 4 mm 的偏移，A 变体必须覆盖全部设备连接点，其他继电器触点保留在材料中。后续变体允许为子集。用原始轮廓、文字和 SPECIAL/DCP 的 A 或 C 变体生成独立 `WINDOW_MACRO`，保留 3003 和 3004，不覆盖系统 pins。任一视图校验失败时整组放弃。EMA 多线局部坐标已由 OpenECraft 转为 y 向下。
-- 独立宏的键见 `edzImport.windowMacroRefKey`，汇总见 `summary.standaloneWindowMacros`。材料不写 `macroRefKey`，避免导入器重建并覆盖功能行。原报告的 `withMacro`、`facts.macro` 仍指绑定材料的宏。
+- 生成二维宏时，`ema-window.ts` 检查同一 EMA 内单盒子、单端设备连接点、端子位置和方向。SPECIAL/17 还需检查成对的圆环与短线，A 变体必须覆盖所有功能行。纯 SPECIAL/391 需核对源对象、槽位和上下 4 mm 的偏移，A 变体必须覆盖全部设备连接点，其他继电器触点保留在材料中。后续变体允许为子集。用原始轮廓、文字和 SPECIAL/DCP 的 A 或 C 变体生成 `WINDOW_MACRO`，保留 3003 和 3004，不覆盖系统 pins。任一视图校验失败时整组放弃。EMA 多线局部坐标已由 OpenECraft 转为 y 向下。
+- 桌面导出、直接导入、CLI 和 MCP 默认启用宏。CLI 使用 `--no-macros` 跳过 EDZ 宏。直接调用 TS 库时仍需指定 `emitMacros: true`。源 `.ema` 是窗口宏，`.ems` 是符号宏。
+- 设备窗口宏仅在各视图均有原生设备盒，主视图覆盖所有行，各接点与主视图和功能行一一对应且无定义冲突时写入 `material.macroRefKey`。主视图的 `SPECIAL/DCP` 变体和代号写入 `edzImport.features`。即使关闭备注，原生宏关联、设备标识和 `otherAttributes.features` 仍在。Eleace 导入关联宏会重建功能行。可用 `linkDeviceMacros: false` 或 CLI 的 `--unlinked-device-macros` 保留独立宏。报告分别统计 `withMacro` 和 `standaloneWindowMacros`。
+- `ema_artwork.rs` 从同变体唯一匹配的 O91 和 ExternalFile 恢复嵌入位图，不访问外部路径。以图元坐标核对旧版 A413=250 连续线型和 O89 旋转。`node scripts/e2e/acs510-verify.mjs <ACS510.edz>` 复核每个原生链接、设备标识、接点及嵌入图的位置。
 
-ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控制盘无模板。817 条模板中，798 条写入功能行，19 条无代号的设备盒单独写入 `edzImport.eplanSource.device_boxes`。同名 PE 保留源位置 5 和 9。19 个原始宏文件均引用 ACS550，须核对 `MACRO_SERIES_MISMATCH` 提示。19 个独立窗口宏各含 3 个多线变体，另有 19 个布局资源。`edzImport.sourceViews` 保留视图参考点、选区和面板放置对象。共核对 1,596 个端点、608 条材料信号和 75 个自动连接断点。ACS510-01-03A3-4 的 C 变体只有 1 个断点。
+ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控制盘无模板。817 条模板中，798 条写入功能行，19 条无代号的设备盒单独写入 `edzImport.eplanSource.device_boxes`。同名 PE 保留源位置 5 和 9。19 个原始宏文件均引用 ACS550，须核对 `MACRO_SERIES_MISMATCH` 提示。19 个已关联的窗口宏各含 3 个多线变体，另有 19 个布局资源。`edzImport.sourceViews` 保留视图参考点、选区和面板放置对象。共核对 1,596 个端点、608 条材料信号和 75 个自动连接断点。ACS510-01-03A3-4 的 C 变体只有 1 个断点。
 
 ### EMA 库引用的定位与核对
 

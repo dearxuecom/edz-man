@@ -21,7 +21,7 @@ pub const ACCENT: Color32 = Color32::from_rgb(0, 121, 100);
 pub const TINT: Color32 = Color32::from_rgb(230, 247, 241);
 const BASE: Color32 = Color32::from_rgb(241, 245, 246);
 const WARN: Color32 = Color32::from_rgb(163, 79, 9);
-const WHITE: Color32 = Color32::WHITE;
+pub(crate) const WHITE: Color32 = Color32::WHITE;
 
 pub fn child(ui: &mut Ui, r: Rect, id: &str) -> Ui {
     let mut u = ui.new_child(
@@ -315,6 +315,10 @@ enum Dialog {
     Summary,
     Log,
 }
+fn macro_option(ui: &mut Ui, value: &mut bool) {
+    ui.checkbox(value, "关联已核对的设备窗口宏")
+        .on_hover_text("关联时 Eleace 会从宏重建功能行。取消勾选可保留原始功能行，宏仍单独导出。");
+}
 struct Settings {
     dir: Option<PathBuf>,
     stem: String,
@@ -322,6 +326,7 @@ struct Settings {
     split: bool,
     workers: usize,
     verify: bool,
+    link_macros: bool,
 }
 pub struct Studio {
     worker: Worker,
@@ -372,6 +377,7 @@ impl Studio {
                 split: false,
                 workers: 2,
                 verify: true,
+                link_macros: true,
             },
             report: Report::default(),
             status: "就绪   ·   源文件只读".into(),
@@ -405,6 +411,7 @@ impl Studio {
         }
         self.pending = None;
         self.gallery.expanded = false;
+        self.gallery.source.open = false;
         self.progress = 0.;
         self.error = false;
         self.busy = Busy::Open;
@@ -540,10 +547,10 @@ impl Studio {
             }
         }
     }
-    fn toolbar(&mut self, ui: &mut Ui, r: Rect) {
+    fn title_bar(&mut self, ui: &mut Ui, r: Rect) {
         let x = r.left() + 18.;
         let top = r.top();
-        let right = r.right() - 18.;
+        let right = r.right() - 158.;
         let p = ui.painter_at(r);
         let bar = Rect::from_min_size(r.min, vec2(r.width(), 60.));
         p.rect_filled(bar, 0, WHITE);
@@ -599,6 +606,13 @@ impl Studio {
         if link(ui, pos2(right - 36., c.y), "使用说明") {
             self.dialog = Dialog::Help
         }
+        crate::frame::title(ui, bar);
+    }
+    fn toolbar(&mut self, ui: &mut Ui, r: Rect) {
+        let x = r.left() + 18.;
+        let top = r.top();
+        let right = r.right() - 18.;
+        let p = ui.painter_at(r);
         let button_rect = |x, w| Rect::from_min_size(pos2(x, top + 74.), vec2(w, 36.));
         let enabled = !self.locked() && self.dialog == Dialog::None;
         let show = enabled && self.catalog.is_some();
@@ -686,6 +700,14 @@ impl Studio {
                 .active
                 .and_then(|id| self.list.shown.binary_search(&id).ok().map(|n| (id, n)))
             {
+                if ui.input(|i| {
+                    i.events.contains(&eframe::egui::Event::Copy)
+                        || i.modifiers.command && i.key_pressed(Key::C)
+                }) {
+                    let number = &self.catalog.as_ref().unwrap().rows[id].number;
+                    ui.ctx().copy_text(number.clone());
+                    self.status = format!("已复制部件号   ·   {number}");
+                }
                 let target = ui.input(|i| {
                     if i.key_pressed(Key::ArrowUp) {
                         n.saturating_sub(1)
@@ -925,6 +947,13 @@ impl Studio {
                         }
                     }
                     p.hline(rect.x_range(), rect.bottom(), Stroke::new(0.6_f32, LINE));
+                    hit.context_menu(|ui| {
+                        if ui.button("复制部件号").clicked() {
+                            ui.ctx().copy_text(row.number.clone());
+                            self.status = format!("已复制部件号   ·   {}", row.number);
+                            ui.close();
+                        }
+                    });
                     hit.on_hover_ui(|ui| {
                         ui.set_max_width(420.);
                         ui.strong(&row.number);
@@ -948,6 +977,12 @@ impl Studio {
             12.,
             MUTED,
         );
+        if let Some(row) = list.active.and_then(|id| c.rows.get(id)) {
+            if link(ui, pos2(x + 193., r.bottom() - 18.), "复制部件号") {
+                ui.ctx().copy_text(row.number.clone());
+                self.status = format!("已复制部件号   ·   {}", row.number);
+            }
+        }
         let hidden = list.checked.len() - list.visible_checked;
         if hidden > 0 {
             label(
@@ -1186,6 +1221,9 @@ impl Studio {
                 ui.label(if ads { ".ads" } else { ".edz" });
             }
         });
+        if ads {
+            macro_option(ui, &mut s.link_macros);
+        }
         ui.checkbox(&mut s.verify, "导出后重新打开并校验完整性");
         ui.horizontal(|ui| {
             ui.label("输出目录");
@@ -1229,6 +1267,7 @@ impl Studio {
                     split: s.split,
                     workers: s.workers,
                     verify: s.verify,
+                    link_macros: s.link_macros,
                 };
                 let dir = s.dir.clone().unwrap();
                 self.worker
@@ -1248,6 +1287,7 @@ impl Studio {
         let hidden = count - self.list.visible_checked;
         ui.heading(format!("将 {count} 个部件发送到 Eleace"));
         ui.label("将勾选部件的全部变体合并为一份 ADS。请在浏览器中核对并确认入库。");
+        macro_option(ui, &mut self.settings.link_macros);
         if hidden > 0 {
             ui.colored_label(WARN, format!("包含当前筛选隐藏的 {hidden} 个部件"));
         }
@@ -1301,6 +1341,7 @@ impl Studio {
                         c.clone(),
                         self.list.checked.iter().copied().collect(),
                         target,
+                        self.settings.link_macros,
                     ));
                     self.report = Report::default();
                     self.dialog = Dialog::None;
@@ -1464,8 +1505,14 @@ impl eframe::App for Studio {
                     .as_ref()
                     .and_then(|c| self.list.active.map(|i| c.rows[i].number.clone()))
                     .unwrap_or_default();
-                if self.gallery.expanded {
-                    self.gallery.show(ui, r.shrink(15.), self.gpu.as_ref(), &n);
+                self.title_bar(ui, r);
+                if self.dialog == Dialog::None {
+                    crate::frame::resize(ui, r);
+                }
+                if self.gallery.expanded || self.gallery.source.open {
+                    let mut full = r.shrink(15.);
+                    full.min.y += 60.;
+                    self.gallery.show(ui, full, self.gpu.as_ref(), &n);
                     return;
                 }
                 let before = self.list.active;
@@ -1529,17 +1576,23 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
+            ctx.run(input, |ctx| {
                 CentralPanel::default().show(ctx, |ui| {
                     studio.toolbar(ui, ui.max_rect());
                     studio.table(ui, Rect::from_min_max(pos2(18., 124.), pos2(710., 750.)));
                 });
-            });
+            })
+            .platform_output
+            .commands
         };
         frame(&mut studio, vec![]);
         frame(&mut studio, vec![key(Key::Space, Modifiers::NONE)]);
         frame(&mut studio, vec![key(Key::ArrowDown, Modifiers::NONE)]);
         assert_eq!(studio.list.active, Some(1));
+        let copy = frame(&mut studio, vec![Input::Copy]);
+        assert!(copy
+            .iter()
+            .any(|cmd| matches!(cmd, OutputCommand::CopyText(s) if s == "TEST.P2")));
         frame(&mut studio, vec![key(Key::K, Modifiers::COMMAND)]);
         frame(&mut studio, vec![Input::Text("P3".into())]);
         assert_eq!(studio.list.shown, [2]);

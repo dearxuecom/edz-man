@@ -1,6 +1,6 @@
 {
   "name": "edz-to-ads",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "EDZ → ADS monorepo：Rust 引擎（WASM/server/CLI）+ TS 映射库 + Web + Chrome 扩展",
   "private": true,
   "type": "module",

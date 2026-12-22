@@ -149,6 +149,7 @@ pub struct Options {
     pub format: Format,
     pub name: String,
     pub verify: bool,
+    pub link_macros: bool,
     pub workers: usize,
 }
 #[derive(Default)]
@@ -246,7 +247,7 @@ fn one(
         }
         Ok((save(tmp, dir, name, "edz", control)?, Vec::new()))
     } else {
-        let ads = convert_ads(c, ids, control, o.verify)?;
+        let ads = convert_ads(c, ids, control, o.verify, o.link_macros)?;
         tmp.write_all(&ads.bytes)?;
         if o.verify {
             control.check()?;
@@ -264,7 +265,13 @@ pub struct Ads {
 }
 
 /// Both delivery paths use the same selection, mapper options and validation.
-pub fn convert_ads(c: &Catalog, ids: &[usize], control: &Control, verify: bool) -> Result<Ads> {
+pub fn convert_ads(
+    c: &Catalog,
+    ids: &[usize],
+    control: &Control,
+    verify: bool,
+    link_macros: bool,
+) -> Result<Ads> {
     ensure!(
         !ids.is_empty() && ids.iter().all(|&i| i < c.rows.len()),
         "无效的勾选项"
@@ -277,7 +284,9 @@ pub fn convert_ads(c: &Catalog, ids: &[usize], control: &Control, verify: bool) 
     control.check()?;
     let converted = embed::convert_intermediate(
         &json,
-        r#"{"emitMacros":true,"emitExtensionRemark":true,"nameOverride":"off"}"#,
+        &serde_json::json!({"emitMacros": true,"linkDeviceMacros": link_macros,
+           "emitExtensionRemark": true,"nameOverride": "off"})
+        .to_string(),
     )?;
     drop(json);
     let result: Value = serde_json::from_str(&converted.validation)?;

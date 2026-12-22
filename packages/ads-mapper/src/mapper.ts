@@ -145,14 +145,16 @@ export interface MapOptions {
   /** 无法确定功能定义时是否仍产功能行。默认 false（宁可少一行） */
   allowUnmappedFeatures?: boolean
   /**
-   * 是否产出 2D 宏资源（Phase 2b）。默认 **false**（保持 Phase 1 行为）。
+   * 是否产出 2D 宏资源。桌面、CLI、扩展和网页默认开启。直接调用库处理普通 EDZ 时须显式传 true。
    *
-   * 开启后：功能行全部可解析的部件会额外产一个 `SYMBOL_MACRO`，
+   * 开启后可生成 `SYMBOL_MACRO` 或 `WINDOW_MACRO`。完整匹配的
    * 材料挂 `macroRefKey`。**注意**：一旦挂宏，平台 `QHe` 会用宏内容
    * 完全覆盖 features，部分功能行字段必然丢失（见 `report.ts`）。
    * 丢失的原值会写进 `otherAttributes.edzImport` 扩展备注。
    */
   emitMacros?: boolean
+  /** Only bind verified DC/DCP window macros. Disable to import the original rows directly. */
+  linkDeviceMacros?: boolean
   /** Optional local ADS list-variant-content rows. No models means no wires. */
   wireModels?: unknown[]
   /** Explicit project addresses keyed by materialNo + full terminal. */
@@ -200,6 +202,7 @@ interface BuiltRefs {
   macroRefKey?: string
   windowMacro?: { refKey: string; count: number; graphicCount: number; graphics?: ReturnType<typeof edzGraphicViews>['views'] }
   deviceBox?: { primary: boolean; views: number }
+  deviceRows?: NonNullable<ReturnType<typeof windowVariants>>['deviceRows']
   renderedPrimCount?: number
   featureRows?: AdsMaterialFeatureItem[]
   overrides?: EdzImportExtension['overrides']
@@ -448,6 +451,7 @@ export class AdsMapper {
       emitPictures: options.emitPictures ?? true,
       allowUnmappedFeatures: options.allowUnmappedFeatures ?? false,
       emitMacros: options.emitMacros ?? false,
+      linkDeviceMacros: options.linkDeviceMacros ?? true,
       macroSymbolPolicy: options.macroSymbolPolicy ?? 'shortest',
       macroPinPolicy: options.macroPinPolicy ?? 'override-verified',
       nameOverride: options.nameOverride ?? 'off',
@@ -541,11 +545,13 @@ export class AdsMapper {
         macro: this.buildTree(macros.map((m) => m.folderPath)),
         mainImage: this.buildTree(pictures.map((p) => p.folderPath)),
         layout: this.buildTree(layouts.map((l) => l.folderPath)),
+        deviceModel: [],
       },
       brands: this.buildBrands(pkg.brands, materials),
       macros,
       pictures,
       layouts,
+      deviceModels: [],
       features: [...this.features.values()],
       symbols,
     }
@@ -876,6 +882,12 @@ export class AdsMapper {
         const refKey = macroKey(folder, name, this.seq.alloc('macro', folder, name))
         macros.push({ refKey, name, description: part.description || undefined,
           category: 'WINDOW_MACRO', folderPath: folder, variants: windows })
+        // Eleace rebuilds features for linked materials. Keep partial/graphic-only
+        // views independent, and retain all source rows in otherAttributes.
+        if (this.opts.linkDeviceMacros && device?.deviceRows && windows.length === device.variants.length) {
+          out.macroRefKey = refKey
+          out.deviceRows = device.deviceRows
+        }
         out.windowMacro = { refKey, count: windows.length, graphicCount: fallback
           ? fallback.views.filter(v => !v.symbols).length : graphics.length,
           ...(fallback?.views.length && { graphics: fallback.views }) }
@@ -1319,7 +1331,8 @@ export class AdsMapper {
       this.push('warning', 'EMA_GRAPHIC_ONLY', message, { partNumber: part.part_number })
     }
     if (refs.windowMacro && refs.windowMacro.count > refs.windowMacro.graphicCount) {
-      const message = this.standalone ? '独立窗口宏保留设备连接点，未生成物料功能行。' :
+      const message = refs.macroRefKey ? '材料已绑定原始 EMA 窗口宏。Eleace 按宏重建功能行，原始行保留在 ADS 的 otherAttributes.features。' :
+        this.standalone ? '独立窗口宏保留设备连接点，未生成物料功能行。' :
         '已生成独立窗口宏，未绑定材料以保留功能行。放置后请核对连接点代号和方向。'
       provenance.push({ code: 'EMA_WINDOW_MACRO', message, detail: refs.windowMacro })
       this.push('info', 'EMA_WINDOW_MACRO', message, { partNumber: part.part_number, ...refs.windowMacro })
@@ -1332,7 +1345,9 @@ export class AdsMapper {
     if (this.opts.emitExtensionRemark && plan) {
       const ext = buildExtension({
         featureRows,
-        plan: refs.macroRefKey ? plan : { ...plan, eligible: false },
+        plan: refs.windowMacro && refs.macroRefKey
+          ? { ...plan, eligible: true, blockers: [], rows: [] }
+          : refs.macroRefKey ? plan : { ...plan, eligible: false },
         overrides: refs.overrides,
         // 宏来源诚实性同样进扩展备注（裁决 2：报告 + 备注两处都要）
         notes: [
@@ -1351,6 +1366,14 @@ export class AdsMapper {
       if (refs.componentRows?.length) ext.componentRows = refs.componentRows
       if (refs.ema?.length) ext.emaConnections = refs.ema
       if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
+      if (refs.deviceRows) {
+        for (const row of ext.features ?? []) {
+          const pin = refs.deviceRows.get(row.id)
+          if (!pin) continue
+          row.macroSymbol = { library: 'SPECIAL', name: 'DCP', variant: pin.variant }
+          row.macroPins = [pin.label]
+        }
+      }
       if (this.standalone) {
         const src = part.source_data
         ext.standaloneEma = {
@@ -1645,7 +1668,7 @@ export class AdsMapper {
           transferCount: refs.ema.reduce((n, v) => n + (v.transfers?.length ?? 0), 0),
         }),
         ...(refs.windowMacro && { windowMacroVariantCount: refs.windowMacro.count }),
-        macroRowCount: hasMacro ? (plan?.rows.length ?? 0) : 0,
+        macroRowCount: hasMacro ? (refs.windowMacro ? featureRows.length : plan?.rows.length ?? 0) : 0,
         symbolCount: refs.symbolCount ?? 0,
         layoutCount: refs.layoutRefKey ? 1 : 0,
         layoutVariantCount: refs.layoutVariantCount ?? 0,
@@ -1679,7 +1702,7 @@ export class AdsMapper {
           externalAccessoryCount: refs.accessoryRows?.filter(r => !r.resolved).length ?? 0,
           sourcePreserved: this.opts.emitExtensionRemark && !!plan,
         }),
-        macroSymbols: hasMacro
+        macroSymbols: hasMacro && refs.windowMacro ? ['DC', 'DCP'] : hasMacro
           ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))]
           : [],
       },

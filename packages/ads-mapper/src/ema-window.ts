@@ -160,10 +160,15 @@ function replaceDeviceBorder(v: EplanVariant, prims: Prim[], geo: SymbolGeometry
   })) return false
   const symbolInfo = { symbolLibraryName: 'SPECIAL', symbolName: 'DC', variant: 'A',
     variantName: 'A', representationType: 1 as const }
+  const tag = box.tag_default
+  const counter = tag && tag.mark === f.mark && /^[A-Z]{1,8}$/.test(f.mark) &&
+    /^[1-9][0-9]{0,8}$/.test(tag.counter) ? Number(tag.counter) : undefined
   graphs[index] = {
     id, type: 'symbol', position: [x, y], width: f.width, height: f.height, rotation: 0,
     symbolInfo,
+    ...(counter && { attributeRecord: { 3001: `-${f.mark}${counter}` } }),
     fields: { mainFunction: true, bpDirection: 'In/Out',
+      ...(counter && { identifierCounter: counter, startsWithMinus: true }),
       ...(/^[A-Z]{1,8}$/.test(f.mark) && { markLetter: f.mark }) },
   }
   for (const g of contacts) g.boxGraph = id
@@ -194,7 +199,8 @@ function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalo
   if (!remove) return null
   const prims = v.symbol.prims.filter((_, i) => !remove.has(i))
   const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix: name + 'g' })
-  if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some(s => s.type === 'picture') ||
+  if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some(s => s.type === 'picture' &&
+        !/^data:image\/(gif|png|jpeg|bmp);base64,[a-z0-9+/]+=*$/i.test(s.uuid ?? '')) ||
       !prims.some(p => 'Poly' in p && (p.Poly as { closed: boolean }).closed)) return null
   const graphs: AdsMacroGraphJson[] = []
   for (const [i, point] of records.entries()) {
@@ -229,7 +235,7 @@ function windowVariant(v: EplanVariant, rows: AdsMaterialFeatureItem[], standalo
 }
 
 /** Keep a full A variant and verified partial views from the same source.
- * No material linkage: Kk replaces every feature when it sees macroRefKey. */
+ * Only a complete device box with unambiguous row links can drive material features. */
 export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], standalone = false, sibling?: string) {
   const variants = (part.variants ?? []).filter(v => v.function_type === 1).sort((a, b) => a.variant_id - b.variant_id)
   const path = variants[0]?.macro_source?.path
@@ -263,5 +269,25 @@ export function windowVariants(part: Part, rows: AdsMaterialFeatureItem[], stand
       ...(peRowLinks?.length && { extra: { peRowLinks } }) })
     return { name, type: name, representationType: 'Multi-line', content }
   })
-  return { variants: result, deviceBox: deviceBox ? mapped : undefined, linkWindow: windowPinLinks(part, rows, pe) }
+  const linkWindow = windowPinLinks(part, rows, pe)
+  const bindable = !!deviceBox && mapped.primary && mapped.views === variants.length &&
+    variants.every((v, index) => {
+      const links = linkWindow(v)!
+      return (index !== 0 || links.length === rows.length) &&
+        links.every(l => l.primaryPin !== undefined && l.featureRowId !== undefined && !l.definitionConflict) &&
+        new Set(links.map(l => l.featureRowId)).size === links.length
+    })
+  // Preserve the actual primary graph's system symbol in feature remarks.
+  // Feature order and labels alone cannot identify the two PE connections.
+  const byRow = new Map<number, { variant: string; label: string }>()
+  if (bindable) {
+    const graphs = new Map(views[0].graphs.map(g => [g.id, g]))
+    for (const link of linkWindow(variants[0])!) {
+      const g = graphs.get(link.graphId)
+      const variant = g?.symbolInfo?.variantName, label = g?.attributeRecord?.[3003]
+      if (variant && typeof label === 'string') byRow.set(link.featureRowId!, { variant, label })
+    }
+  }
+  return { variants: result, deviceBox: deviceBox ? mapped : undefined, linkWindow,
+    deviceRows: byRow.size && byRow.size === rows.length ? byRow : undefined }
 }

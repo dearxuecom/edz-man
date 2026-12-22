@@ -112,6 +112,22 @@ describe('AdsMapper 基础', () => {
     expect(validateAds(ads).valid).toBe(true)
   })
 
+  it('新建包提供器件模型集合，旧包可同时省略，材料不可引用不存在的模型', () => {
+    const ads = new AdsMapper().mapToAds(pkg({ parts: [part()] }))
+    expect(ads.resources.deviceModels).toEqual([])
+    expect(ads.resources.folderTrees.deviceModel).toEqual([])
+    ads.materials[0].deviceModelRefKey = 'dm::Sample'
+    expect(validateAds(ads).errors.join()).toContain('deviceModelRefKey')
+    ads.resources.deviceModels.push({ refKey: 'dm::Sample', folderPath: [], name: 'Sample',
+      fileName: 'sample.glb', fileData: 'Z2xURg==' })
+    expect(validateAds(ads).errors).toEqual([])
+    delete ads.materials[0].deviceModelRefKey
+    Reflect.deleteProperty(ads.resources, 'deviceModels')
+    expect(validateAds(ads).errors.join()).toContain('器件模型')
+    Reflect.deleteProperty(ads.resources.folderTrees, 'deviceModel')
+    expect(validateAds(ads).errors).toEqual([])
+  })
+
   it('材料 refKey 无随机段（d6 规则，同输入两次一致）', () => {
     const p = pkg({ parts: [part()] })
     const a = new AdsMapper().mapToAds(p)
@@ -3079,6 +3095,20 @@ describe('EPLAN 源模板与窗口宏', () => {
     })
     return p
   }
+
+  it('主视图覆盖全部功能行且各视图能唯一回指时，材料直接引用设备窗口宏', () => {
+    const input = pkg({ parts: [phaseDrive()] })
+    const map = (linkDeviceMacros?: boolean) => unpackAds(packAds(
+      new AdsMapper({ emitMacros: true, emitExtensionRemark: false, linkDeviceMacros }).mapToAds(input)))
+    const linked = map(), detached = map(false)
+    expect(linked.resources.macros).toHaveLength(1)
+    expect(linked.materials[0].macroRefKey).toBe(linked.resources.macros[0].refKey)
+    expect(linked.resources.macros[0].category).toBe('WINDOW_MACRO')
+    expect(detached.materials[0].macroRefKey).toBeUndefined()
+    expect(detached.resources.macros).toEqual(linked.resources.macros)
+    expect(detached.materials[0].otherAttributes).toEqual(linked.materials[0].otherAttributes)
+    expect(validateAds(linked).errors).toEqual([])
+  })
 
   it('按三相端子组匹配 PE，模板组顺序与图元枚举顺序均不决定归属', () => {
     const p = phaseDrive()

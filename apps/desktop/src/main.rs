@@ -2,9 +2,11 @@
 mod catalog;
 mod drawing;
 mod export;
+mod frame;
 mod gallery;
 mod model;
 mod preview;
+mod source;
 #[cfg(test)]
 mod tests;
 mod window;
@@ -21,6 +23,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
+            .with_decorations(false)
             .with_inner_size([1320., 820.])
             .with_min_inner_size([930., 620.])
             .with_title("EDZ Studio  ·  部件浏览与导出"),

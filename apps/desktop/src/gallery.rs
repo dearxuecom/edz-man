@@ -9,6 +9,7 @@ use eframe::egui::*;
 pub struct Gallery {
     pub data: Preview,
     pub expanded: bool,
+    pub source: crate::source::Viewer,
     pub notice: String,
     current: usize,
     scroll_to_page: bool,
@@ -21,6 +22,7 @@ impl Default for Gallery {
         Self {
             data: Preview::default(),
             expanded: false,
+            source: Default::default(),
             notice: "选择部件后显示图形".into(),
             current: 0,
             scroll_to_page: false,
@@ -128,6 +130,13 @@ impl Gallery {
 
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, gpu: Option<&Renderer>, number: &str) {
         card(ui, rect);
+        if self.source.open {
+            self.source.show(
+                &mut child(ui, rect.shrink(16.), "source"),
+                &self.data.sources,
+            );
+            return;
+        }
         let count = self.data.pages.len();
         let title = if self.expanded {
             number
@@ -136,8 +145,13 @@ impl Gallery {
         };
         let h = rect.top() + 22.;
         let p = ui.painter_at(rect);
+        let has_source = !self.data.sources.is_empty();
+        let reserved = if has_source { 208. } else { 110. };
+        let counter = !has_source || rect.width() >= 424.;
+        let mut heading = rect;
+        heading.max.x -= reserved + if counter { 65. } else { 0. };
         label(
-            &p,
+            &ui.painter_at(heading),
             pos2(rect.left() + 16., h),
             Align2::LEFT_CENTER,
             title,
@@ -145,6 +159,14 @@ impl Gallery {
             INK,
         );
         p.hline(rect.x_range(), h + 21., Stroke::new(1_f32, LINE));
+        if has_source && link(ui, pos2(rect.right() - 151., h), "EMA 源码") {
+            let detail = self
+                .data
+                .pages
+                .get(self.current)
+                .map_or("", |p| p.detail.as_str());
+            self.source.start(&self.data.sources, detail);
+        }
         if count == 0 {
             label(
                 &p,
@@ -165,14 +187,16 @@ impl Gallery {
                 "放大查看"
             },
         );
-        label(
-            &p,
-            pos2(rect.right() - 110., h),
-            Align2::RIGHT_CENTER,
-            format!("{} / {count}", self.current + 1),
-            13.,
-            MUTED,
-        );
+        if counter {
+            label(
+                &p,
+                pos2(rect.right() - reserved, h),
+                Align2::RIGHT_CENTER,
+                format!("{} / {count}", self.current + 1),
+                13.,
+                MUTED,
+            );
+        }
         let strip_h = if self.expanded { 96. } else { 72. };
         let strip_y = if self.expanded {
             rect.top() + 55.

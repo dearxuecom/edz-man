@@ -13,6 +13,7 @@ pub mod limits;
 mod source_xml;
 mod standalone;
 mod ema;
+mod ema_artwork;
 mod ema_anchors;
 mod ema_topology;
 mod picture;

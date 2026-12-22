@@ -1,7 +1,7 @@
 /**
  * ADS 类型出口。
  *
- * `ads-schema.ts` 是 `edz-ads/schema/ea-part-structure.types.ts`（1416 行）的**逐字副本**，
+ * `ads-schema.ts` 是 `edz-ads/schema/ea-part-structure.types.ts`的**逐字副本**，
  * 为唯一权威来源；本文件只做两件事：
  *
  * 1. 原样 re-export，保证 mapper 与平台 schema 不漂移；

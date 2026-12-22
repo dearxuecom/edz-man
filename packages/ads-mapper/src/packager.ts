@@ -295,6 +295,20 @@ export class AdsPackager {
     }
 
     // 材料
+    // Legacy ADS files can omit both model collections. New exports carry both.
+    if (r.deviceModels !== undefined || r.folderTrees?.deviceModel !== undefined) {
+      if (!Array.isArray(r.deviceModels) || !Array.isArray(r.folderTrees?.deviceModel)) {
+        errors.push('器件模型资源和文件夹树必须同时为数组')
+      }
+    }
+    const modelKeys = new Set<string>()
+    for (const model of Array.isArray(r.deviceModels) ? r.deviceModels : []) {
+      if (!model?.name || !Array.isArray(model.folderPath) ||
+          model.refKey !== ['dm', ...model.folderPath, model.name].join('::') ||
+          modelKeys.has(model.refKey) || !model.fileName || !model.fileData) {
+        errors.push('器件模型资源无效或重复')
+      } else modelKeys.add(model.refKey)
+    }
     const picMap = new Map(r.pictures.map((p) => [p.refKey, p.name]));
     const layMap = new Map(r.layouts.map((l) => [l.refKey, l.name]));
     const macMap = new Map(r.macros.map((m) => [m.refKey, m.name]));
@@ -308,6 +322,8 @@ export class AdsPackager {
       if (!m.categoryPath?.length) errors.push(`${at} categoryPath 为空（导入会 throw）`);
       if (m.brandRefKey && !brandKeys.has(m.brandRefKey)) errors.push(`${at} brandRefKey 未定义: ${m.brandRefKey}`);
       if (m.seriesRefKey && !seriesKeys.has(m.seriesRefKey)) errors.push(`${at} seriesRefKey 未定义: ${m.seriesRefKey}`);
+      if (m.deviceModelRefKey && !modelKeys.has(m.deviceModelRefKey))
+        errors.push(`${at} deviceModelRefKey 无效: ${m.deviceModelRefKey}`)
       if (m.pictureRefKey && !picMap.get(m.pictureRefKey)?.trim()) errors.push(`${at} pictureRefKey 解析不到名称: ${m.pictureRefKey}`);
       if (m.layoutRefKey && !layMap.get(m.layoutRefKey)?.trim()) errors.push(`${at} layoutRefKey 解析不到名称: ${m.layoutRefKey}`);
       if (m.macroRefKey && !macMap.get(m.macroRefKey)?.trim()) errors.push(`${at} macroRefKey 解析不到名称: ${m.macroRefKey}`);

@@ -119,9 +119,9 @@ fn functions(variant: &Element) -> Vec<Value> {
                 if let Some(key) = field {
                     if let Some(frame) = super::ema_topology::box_frame(variant, el) {
                         record[key] = frame;
-                        if attr("A1262") == "1"
+                        if (attr("A1262") == "1" && record["definition"] == json!(["301", "1", "1"])
+                            || attr("A1262") == "0" && record["definition"] == json!(["1303", "1", "1"]))
                             && attr("A1263") == "0"
-                            && record["definition"] == json!(["301", "1", "1"])
                         {
                             if let Some(tag) = positions
                                 .get(attr("A1"))
@@ -230,6 +230,7 @@ fn attach_xml(
     )?;
     for v in variants {
         if let Some(el) = source(v) {
+            super::ema_artwork::restore(el, v, remaining);
             if v["function_type"] != 6 {
                 if v["function_type"] == 2 {
                     recover_single_line_border(v);

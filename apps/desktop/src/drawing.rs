@@ -49,7 +49,38 @@ fn position(v: &Value) -> Option<Pos2> {
     P::deserialize(v).ok().map(xy)
 }
 
+// The SPECIAL/DCP symbol already has its ring four millimetres inside
+// the frame. Its wire endpoint is a distinct location, on the border.
+fn key(p: Pos2) -> (i32, i32) {
+    ((p.x * 1000.).round() as i32, (p.y * 1000.).round() as i32)
+}
+
 impl Drawing {
+    #[cfg(test)]
+    pub(super) fn check_device_artwork(&self, points: usize) {
+        assert_eq!(
+            self.marks
+                .iter()
+                .filter(|m| matches!(m, Mark::Image(..)))
+                .count(),
+            1
+        );
+        assert_eq!(
+            self.marks
+                .iter()
+                .filter(|m| matches!(m, Mark::Circle(..)))
+                .count(),
+            points
+        );
+        assert!(!self
+            .marks
+            .iter()
+            .any(|m| matches!(m, Mark::Line { dashed: true, .. })));
+        assert!(self
+            .marks
+            .iter()
+            .any(|m| matches!(m, Mark::Text(_, t, ..) if t == "-U1" || t == "-U2")));
+    }
     pub fn parse(
         ctx: &Context,
         v: &Value,
@@ -67,8 +98,28 @@ impl Drawing {
             .map(Vec::as_slice)
             .unwrap_or_default();
         let mut printed = HashSet::new();
+        let mut rings = HashSet::new();
+        let mut stems = HashSet::new();
         for raw in symbol["prims"].as_array().into_iter().flatten() {
             let prim = Prim::deserialize(raw)?;
+            match &prim {
+                Prim::Circle {
+                    c,
+                    r,
+                    color: Some([255, 0, 255]),
+                    ..
+                } if (*r - 1.).abs() < 0.001 => {
+                    rings.insert(key(xy(*c)));
+                }
+                Prim::Path {
+                    pts,
+                    color: Some([255, 0, 255]),
+                    ..
+                } if pts.len() == 2 => {
+                    stems.insert((key(xy(pts[0])), key(xy(pts[1]))));
+                }
+                _ => {}
+            }
             d.objects += 1;
             match prim {
                 Prim::Line { a, b, dashed } => d.path(vec![xy(a), xy(b)], INK, 0.26, false, dashed),
@@ -175,6 +226,56 @@ impl Drawing {
                 Prim::Field { .. } | Prim::PropertyBlock(_) => {}
             }
         }
+        let mut contacts = std::collections::HashMap::new();
+        let mut descriptions = std::collections::HashMap::<_, Vec<_>>::new();
+        for f in funcs {
+            if f["device_frame"].is_object() {
+                let t = &f["tag_default"];
+                if let Some(at) = position(&t["pos"]) {
+                    let tag = format!("-{}{}", string(t, "mark"), string(t, "counter"));
+                    if !printed.contains(&tag) {
+                        d.text(at + vec2(0., 0.8), tag, 2.4, Anchor::Right, 0., INK);
+                    }
+                }
+            }
+            if f["special"] != true || f["master"] != "17" {
+                continue;
+            }
+            let Some(center) = position(&f["placement"]) else {
+                continue;
+            };
+            let dir = match string(f, "orientation") {
+                "0" => 1.,
+                "2" => -1.,
+                _ => continue,
+            };
+            let end = center - vec2(0., dir * 4.);
+            if rings.contains(&key(center))
+                && stems.contains(&(key(center - vec2(0., dir)), key(end)))
+            {
+                contacts.insert(key(end), dir);
+                let desc = string(f, "description");
+                if !desc.is_empty() {
+                    descriptions.entry(desc).or_default().push((end, dir));
+                }
+            }
+        }
+        // A description offset less than its height from the endpoint
+        // touches the device border. Move only matched horizontal labels
+        // inside the ring. Keep source graphics and terminal coordinates intact.
+        for mark in &mut d.marks {
+            if let Mark::Text(pos, label, size, Align2::LEFT_CENTER, 0., _) = mark {
+                if let Some(candidates) = descriptions.get(label.as_str()) {
+                    let mut hits = candidates.iter().filter(|(end, dir)| {
+                        (1.0..3.0).contains(&(pos.x - end.x))
+                            && (0.0..*size).contains(&((pos.y - end.y) * dir))
+                    });
+                    if let Some((end, dir)) = hits.next().filter(|_| hits.next().is_none()) {
+                        pos.y = end.y + dir * (5.5 + *size * 0.5);
+                    }
+                }
+            }
+        }
         let pins: Vec<_> = symbol["pins"]
             .as_array()
             .into_iter()
@@ -191,6 +292,29 @@ impl Drawing {
         }
         d.contacts = pins.len();
         for (pin, p) in pins {
+            if let Some(&dir) = contacts.get(&key(p)) {
+                let cap = p - vec2(0., dir * 0.45);
+                d.path(vec![p, cap], INK, 0.35, false, false);
+                d.path(
+                    vec![cap - vec2(1., 0.), cap + vec2(1., 0.)],
+                    INK,
+                    0.42,
+                    false,
+                    false,
+                );
+                let label = string(pin, "label");
+                if !label.is_empty() {
+                    d.text(
+                        p + vec2(1.55, dir * 3.8),
+                        label.to_owned(),
+                        1.55,
+                        Anchor::Left,
+                        0.,
+                        INK,
+                    );
+                }
+                continue;
+            }
             d.marks.push(Mark::Circle(p, 0.58, CONTACT, Color32::WHITE));
             let plug = funcs
                 .iter()

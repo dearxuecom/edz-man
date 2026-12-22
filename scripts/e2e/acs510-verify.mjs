@@ -57,6 +57,13 @@ assert.deepEqual(abb.series, [{ refKey: 'series::brand::ABB::ACS510', name: 'ACS
 const photos = new Map(resources.pictures.map(p => [p.refKey, p]))
 const photoFiles = new Set()
 let dimensionsChecked = 0
+assert.deepEqual(resources.deviceModels, [])
+assert.deepEqual(resources.folderTrees.deviceModel, [])
+const detached = unpackAds(convertToAdsResult(source, {
+  emitMacros: true, linkDeviceMacros: false, nameOverride: 'name-wins',
+}).bytes)
+assert.equal(detached.materials.filter(m => m.macroRefKey).length, 0)
+assert.equal(detached.resources.macros.length, 19)
 const macros = new Map(resources.macros.map(m => [m.refKey, m]))
 const layouts = new Map(resources.layouts.map(l => [l.refKey, l]))
 const graphics = { dashed: 0, rotated: 0, extraLines: 0, panels: 0 }
@@ -131,7 +138,10 @@ for (const material of materials) {
   assert.deepEqual(panelView.layout_objects[0].definition, ['8', '1', '1'])
   counts.rows += features.length
   assert.equal(features.filter(r => r.linkPointIndex === 'PE').length, 2)
-  assert.equal(material.macroRefKey, undefined)
+  assert.equal(material.macroRefKey, ext.windowMacroRefKey)
+  assert.equal(ext.macro, true)
+  assert.equal(withoutRemarks.materials.find(m => m.refKey === material.refKey).macroRefKey, material.macroRefKey)
+  assert.deepEqual(JSON.parse(detached.materials.find(m => m.refKey === material.refKey).otherAttributes).features, features)
   // The EMA reader already converted Y. Positive scale must preserve
   // vertical ordering when panel geometry is centred and converted to px.
   const panel = part.variants.find(v => v.function_type === 6)
@@ -159,6 +169,10 @@ for (const material of materials) {
   for (const [i, variant] of macro.variants.entries()) {
     const view = part.variants.find(v => v.function_type === 1 && v.variant_id === i)
     const { graphs, wires, extra } = JSON.parse(variant.content)
+    const logos = graphs.filter(g => g.type === 'picture')
+    assert.equal(logos.length, 1)
+    assert.match(logos[0].svg, /data:image\/gif;base64,R0lGODlh/)
+    assert.deepEqual(logos[0].position.map(Math.round), [[162,21],[28,21],[120,21]][i])
     const peLinks = extra?.peRowLinks ?? []
     assert.equal(peLinks.length, i === 2 ? 0 : 2)
     assert.deepEqual(wires, [])
@@ -181,6 +195,8 @@ for (const material of materials) {
     assert.equal(dc.symbolInfo.symbolLibraryName, 'SPECIAL')
     assert.equal(dc.symbolInfo.variantName, 'A')
     assert.equal(dc.fields.markLetter, 'U')
+    assert.equal(dc.fields.identifierCounter, i === 0 ? 1 : 2)
+    assert.equal(dc.attributeRecord[3001], i === 0 ? '-U1' : '-U2')
     assert.equal(dc.fields.mainFunction, true)
     assert.equal(dc.fields.featureDefinition, undefined)
     assert.deepEqual(dc.position, [0, 0])
@@ -241,6 +257,11 @@ for (const material of materials) {
       assert.equal(link.matchingRowCount, 1)
       const row = features.find(f => f.id === link.featureRowId)
       assert.equal(row.linkPointIndex, pin.label)
+      if (i === 0) {
+        const remark = ext.features.find(f => f.id === row.id)
+        assert.deepEqual(remark.macroPins, [pin.label])
+        assert.deepEqual(remark.macroSymbol, {library: 'SPECIAL', name: 'DCP', variant: contacts[j].symbolInfo.variantName})
+      }
       assert.equal(row.featureDefinition, contacts[j].fields.featureDefinition)
       assert.equal(primary.windowPins[link.primaryPin].featureRowId, row.id)
       rowIds.add(row.id)
@@ -267,7 +288,9 @@ for (const material of materials) {
 }
 assert.equal(ratingsChecked, 95)
 assert.equal(catalogChecked, 82)
-assert.equal(report.summary.standaloneWindowMacros, macros.size)
+assert.equal(report.summary.withMacro, 19)
+assert.equal(report.summary.standaloneWindowMacros, 0)
+assert.equal(new Set(materials.map(m => m.macroRefKey).filter(Boolean)).size, macros.size)
 assert.equal(report.summary.windowPins, counts.points)
 assert.equal(report.summary.windowPinsWithUniqueRow, counts.uniqueRows)
 assert.equal(report.summary.peGroupMatches, counts.repeatedPE)
@@ -277,5 +300,5 @@ assert.equal(photos.size, 21)
 console.log('Source: 49 files, 101 manifest references, 798 designated templates + 19 boxes, 114 note fields, 21 original photos placed.')
 console.log('ADS: 19 series links, 95 ratings, 82 catalog values, 21 variants, 19 native SPECIAL/DC boxes across 57 views.')
 assert.deepEqual(counts, { materials: 21, macros: 19, variants: 57, rows: 798, signals: 608, points: 1596, breaks: 75, uniqueRows: 1596, repeatedPE: 76 })
-assert.deepEqual(graphics, { dashed: 1482, rotated: 38, extraLines: 114, panels: 19 })
+assert.deepEqual(graphics, { dashed: 0, rotated: 38, extraLines: 114, panels: 19 })
 console.log(counts, graphics)

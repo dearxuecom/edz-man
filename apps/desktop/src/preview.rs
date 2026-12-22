@@ -24,6 +24,7 @@ pub struct Page {
 #[derive(Default)]
 pub struct Preview {
     pub pages: Vec<Page>,
+    pub sources: Vec<crate::source::Source>,
     pub attributes: Vec<(String, String)>,
     pub warnings: Vec<String>,
 }
@@ -137,10 +138,22 @@ fn name(kind: u64, variant: u64) -> String {
 
 pub fn get(ctx: &Context, catalog: &Catalog, id: usize, control: &Control) -> Result<Preview> {
     let mut bitmaps = vec![];
-    let package = export::decode(catalog, &[id], true, control, |path, data| {
-        embedded(data, path, &mut bitmaps)
-    })?;
     let mut preview = Preview::default();
+    let mut remaining = 32 * 1024 * 1024;
+    let package = export::decode(catalog, &[id], true, control, |path, data| {
+        embedded(data, path, &mut bitmaps);
+        if data.len() <= remaining {
+            let source = crate::source::Source::new(path, data);
+            if let Some(left) = remaining.checked_sub(source.text.len()) {
+                remaining = left;
+                preview.sources.push(source);
+                return;
+            }
+        }
+        preview
+            .warnings
+            .push(format!("EMA 源码超过 32 MiB 预览上限 · {path}"));
+    })?;
     let mut photo = None;
     let mut mesh = None;
     for role in ["picture", "thumbnail", "model3d"] {

@@ -64,7 +64,7 @@ pub(super) fn tag_default(el: &Element, at: P) -> Option<Value> {
     let counter = local.attribute("P20014").unwrap_or("");
     match el.attribute("A145")? {
         "[20012]<20013>" if counter.is_empty() => (),
-        "[20012]<20013><20014>"
+        "[20012]<20013><20014>" | "<[20012]20013<20014>>"
             if (1..=9).contains(&counter.len()) && counter.bytes().all(|b| b.is_ascii_digit()) =>
         {
             ()

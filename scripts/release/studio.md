@@ -6,6 +6,10 @@
 2. 点击 **导出勾选** 保存 ADS。也可拆分或合并 EDZ。
 3. 直接导入时，在 `chrome://extensions` 开启开发者模式，加载随包的 `extension` 文件夹。登录 Eleace 并打开设计页，点击 **导入 Eleace** → **发送到 Eleace**。请在浏览器中检查并确认入库。
 
+## 宏和接点
+
+桌面可复制部件号、查看 EMA 原始 XML，预览内嵌图片和设备接点。导出及发送 ADS 时默认关联已核对的设备窗口宏。Eleace 会根据关联宏重建功能行。若需保留直接导入功能行的方式，请取消 **关联已核对的设备窗口宏**。CLI 默认导出宏，`--unlinked-device-macros` 可将设备窗口宏单独保留。
+
 ## Downloads
 
 Choose the **edz-studio** ZIP for your platform. Extract it and open the EXE or Mac app. The Chrome extension is included. For manual ADS export you only need the app. The other ZIPs are standalone CLI and extension downloads. Use `checksums.txt` to verify SHA-256 hashes.

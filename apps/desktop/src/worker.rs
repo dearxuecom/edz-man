@@ -16,7 +16,7 @@ use std::{
 pub enum Job {
     Open(PathBuf),
     Preview(Arc<Catalog>, usize),
-    Import(Arc<Catalog>, Vec<usize>, Target),
+    Import(Arc<Catalog>, Vec<usize>, Target, bool),
     Export(Arc<Catalog>, PathBuf, Options),
 }
 pub enum Event {
@@ -102,8 +102,8 @@ impl Job {
                 })?))
             }
             Self::Preview(c, id) => Event::Preview(preview::get(ctx, &c, id, control)?),
-            Self::Import(c, ids, target) => {
-                let ads = export::convert_ads(&c, &ids, control, true)?;
+            Self::Import(c, ids, target, link_macros) => {
+                let ads = export::convert_ads(&c, &ids, control, true, link_macros)?;
                 notify(Event::Sending);
                 target.import(ads.bytes, ads.count)?;
                 Event::Presented(ads.count, ads.warnings)

@@ -56,6 +56,7 @@ fn opts() -> Options {
         name: "demo".into(),
         format: Format::Edz,
         verify: true,
+        link_macros: true,
         workers: 2,
     }
 }
@@ -267,10 +268,16 @@ fn manufacturer_previews_and_selected_exports() -> anyhow::Result<()> {
             assert!(p.pages.iter().any(|p| p.name.starts_with("3D 预览")));
             continue;
         }
-        assert!(p
-            .pages
-            .iter()
-            .any(|p| matches!(&p.content, Content::Drawing(d) if d.contacts == 42)));
+        assert_eq!(p.sources.len(), 1);
+        assert!(p.sources[0].path.ends_with("ACS550-01-012A-4.ema"));
+        assert!(p.sources[0].text.contains("Logo.gif"));
+        for (page, count) in p.pages[1..4].iter().zip([42, 10, 32]) {
+            let Content::Drawing(d) = &page.content else {
+                panic!("expected EMA")
+            };
+            assert_eq!(d.contacts, count);
+            d.check_device_artwork(count);
+        }
         let dir = tempfile::tempdir()?;
         for (format, split) in [
             (Format::Edz, true),
@@ -286,6 +293,38 @@ fn manufacturer_previews_and_selected_exports() -> anyhow::Result<()> {
             let report = export::run(&c, &options, dir.path(), &Control::default(), |_| {})?;
             assert!(report.errors.is_empty(), "{:?}", report.errors);
             assert_eq!(report.files.len(), if split { 2 } else { 1 });
+            if matches!(format, Format::Ads) {
+                let ads: serde_json::Value = serde_json::from_str(&edz_cli::embed::unpack_ads(
+                    &fs::read(&report.files[0])?,
+                )?)?;
+                let macros = ads["resources"]["macros"].as_array().unwrap();
+                assert_eq!(macros.len(), 1);
+                let key = macros[0]["refKey"].as_str().unwrap();
+                let part = ads["materials"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|m| m["materialNo"] == "ACS510-01-012A-4")
+                    .unwrap();
+                assert_eq!(part["macroRefKey"], key);
+                let attrs: serde_json::Value =
+                    serde_json::from_str(part["otherAttributes"].as_str().unwrap())?;
+                assert_eq!(attrs["features"].as_array().unwrap().len(), 42);
+                let views = macros[0]["variants"].as_array().unwrap();
+                assert_eq!(views.len(), 3);
+                for (view, count) in views.iter().zip([42, 10, 32]) {
+                    let content: serde_json::Value =
+                        serde_json::from_str(view["content"].as_str().unwrap())?;
+                    let g = content["graphs"].as_array().unwrap();
+                    assert_eq!(g.iter().filter(|g| g["type"] == "picture").count(), 1);
+                    assert_eq!(
+                        g.iter()
+                            .filter(|g| g["symbolInfo"]["symbolName"] == "DCP")
+                            .count(),
+                        count
+                    );
+                }
+            }
         }
     }
     Ok(())
@@ -322,7 +361,7 @@ fn delivery_and_manual_export_preserve_the_same_materials() -> anyhow::Result<()
         ..opts()
     };
     let control = Control::default();
-    let delivery = export::convert_ads(&c, &opts.ids, &control, true)?;
+    let delivery = export::convert_ads(&c, &opts.ids, &control, true, true)?;
     assert_eq!(delivery.count, 2);
     assert_eq!(dir.path().read_dir()?.count(), 1);
     let manual = export::run(&c, &opts, dir.path(), &control, |_| {})?;
@@ -340,6 +379,6 @@ fn delivery_and_manual_export_preserve_the_same_materials() -> anyhow::Result<()
         materials(&fs::read(&manual.files[0])?)?
     );
     control.stop();
-    assert!(export::convert_ads(&c, &opts.ids, &control, true).is_err());
+    assert!(export::convert_ads(&c, &opts.ids, &control, true, true).is_err());
     Ok(())
 }

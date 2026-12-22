@@ -49,7 +49,7 @@ fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{
                 "file":{"type":"string","description":"EDZ 文件绝对路径"},
                 "output":{"type":"string","description":"输出 .ads 路径（缺省 <输入名>.ads）"},
-                "macros":{"type":"boolean","description":"是否产出宏资源（默认 false）"},
+                "macros":{"type":"boolean","description":"是否产出宏资源（默认 true，独立 EMA 必须启用）"},
                 "nameWins":{"type":"boolean","description":"名称冲突时 EDZ 名优先（默认 false）"}
             },"required":["file"]}),
         },
@@ -116,7 +116,7 @@ fn build_args(name: &str, args: &Value) -> Result<Vec<String>, String> {
         "edz_convert" => {
             let mut a = vec!["convert".into(), s("file").ok_or("缺 file")?];
             if let Some(o) = s("output") { a.push("-o".into()); a.push(o); }
-            if args["macros"].as_bool() == Some(true) { a.push("--macros".into()); }
+            if args["macros"].as_bool() == Some(false) { a.push("--no-macros".into()); }
             if args["nameWins"].as_bool() == Some(true) { a.push("--name-wins".into()); }
             a
         }

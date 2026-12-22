@@ -1804,6 +1804,8 @@ var EdzMapper = (() => {
       variantName: "A",
       representationType: 1
     };
+    const tag = box.tag_default;
+    const counter = tag && tag.mark === f.mark && /^[A-Z]{1,8}$/.test(f.mark) && /^[1-9][0-9]{0,8}$/.test(tag.counter) ? Number(tag.counter) : void 0;
     graphs[index] = {
       id,
       type: "symbol",
@@ -1812,9 +1814,11 @@ var EdzMapper = (() => {
       height: f.height,
       rotation: 0,
       symbolInfo,
+      ...counter && { attributeRecord: { 3001: `-${f.mark}${counter}` } },
       fields: {
         mainFunction: true,
         bpDirection: "In/Out",
+        ...counter && { identifierCounter: counter, startsWithMinus: true },
         .../^[A-Z]{1,8}$/.test(f.mark) && { markLetter: f.mark }
       }
     };
@@ -1849,7 +1853,7 @@ var EdzMapper = (() => {
       return null;
     const prims = v.symbol.prims.filter((_, i) => !remove.has(i));
     const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix: name + "g" });
-    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((s) => s.type === "picture") || !prims.some((p) => "Poly" in p && p.Poly.closed))
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((s) => s.type === "picture" && !/^data:image\/(gif|png|jpeg|bmp);base64,[a-z0-9+/]+=*$/i.test(s.uuid ?? "")) || !prims.some((p) => "Poly" in p && p.Poly.closed))
       return null;
     const graphs = [];
     for (const [i, point] of records.entries()) {
@@ -1927,7 +1931,27 @@ var EdzMapper = (() => {
       });
       return { name, type: name, representationType: "Multi-line", content };
     });
-    return { variants: result, deviceBox: deviceBox ? mapped : void 0, linkWindow: windowPinLinks(part, rows, pe2) };
+    const linkWindow = windowPinLinks(part, rows, pe2);
+    const bindable = !!deviceBox && mapped.primary && mapped.views === variants.length && variants.every((v, index) => {
+      const links = linkWindow(v);
+      return (index !== 0 || links.length === rows.length) && links.every((l) => l.primaryPin !== void 0 && l.featureRowId !== void 0 && !l.definitionConflict) && new Set(links.map((l) => l.featureRowId)).size === links.length;
+    });
+    const byRow = /* @__PURE__ */ new Map();
+    if (bindable) {
+      const graphs = new Map(views[0].graphs.map((g) => [g.id, g]));
+      for (const link of linkWindow(variants[0])) {
+        const g = graphs.get(link.graphId);
+        const variant = g?.symbolInfo?.variantName, label2 = g?.attributeRecord?.[3003];
+        if (variant && typeof label2 === "string")
+          byRow.set(link.featureRowId, { variant, label: label2 });
+      }
+    }
+    return {
+      variants: result,
+      deviceBox: deviceBox ? mapped : void 0,
+      linkWindow,
+      deviceRows: byRow.size && byRow.size === rows.length ? byRow : void 0
+    };
   }
 
   // packages/ads-mapper/dist/product-shapes.js
@@ -28173,7 +28197,7 @@ var EdzMapper = (() => {
       ...c.descriptionEntries ? [`\u89E3\u6790\u63CF\u8FF0\u548C\u5907\u6CE8\u8BED\u8A00\u6761\u76EE ${c.descriptionEntries} \u6761\uFF08\u542B\u4E2D\u6027\u6587\u672C\uFF09`] : [],
       ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
       `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C\uFF0C\u7B26\u53F7\u52A0\u8BF4\u660E ${c.describedTemplates} \u884C\uFF0C\u529F\u80FD\u4E0E\u4FE1\u53F7\u51B2\u7A81 ${c.signalConflicts} \u884C`,
-      `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u65E0\u7CFB\u7EDF\u7B26\u53F7 ${c.graphicOnlyViews} \u4E2A`,
+      `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u65E0\u7CFB\u7EDF\u7B26\u53F7 ${c.graphicOnlyViews} \u4E2A`,
       `\u8865\u5145\u653E\u7F6E\u7CFB\u7EDF\u7B26\u53F7 ${c.placedSymbols} \u4E2A\uFF5C\u65E0\u7AEF\u5B50\u89C6\u56FE\u5173\u8054\u72EC\u7ACB\u7B26\u53F7 ${c.pinlessSymbols} \u4E2A`,
       `\u65E0\u7AEF\u5B50\u89C6\u56FE\u539F\u751F\u7F16\u7EC4 ${c.pinlessGroups} \u4E2A\uFF5C\u4E3B\u56FE\u8D44\u6E90\u5185\u7684\u9644\u56FE\u53D8\u4F53 ${c.documentPictureVariants} \u4E2A`,
       `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF08\u542B\u975E\u5B89\u88C5\u53C2\u8003\u56FE ${c.referenceLayouts}\uFF09\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
@@ -28231,7 +28255,7 @@ var EdzMapper = (() => {
         recoveredReferences: input.parts.reduce((n2, p) => n2 + (p.facts.recoveredReferenceCount ?? 0), 0),
         unresolvedReferences: input.parts.reduce((n2, p) => n2 + (p.facts.unresolvedReferenceCount ?? 0), 0),
         unnamedAnchors: input.parts.reduce((n2, p) => n2 + (p.facts.unnamedAnchorCount ?? 0), 0),
-        standaloneWindowMacros: input.parts.filter((p) => p.facts.windowMacroVariantCount).length,
+        standaloneWindowMacros: input.parts.filter((p) => p.facts.windowMacroVariantCount && !p.facts.macro).length,
         featureRows,
         issuesByCode
       },
@@ -28826,6 +28850,7 @@ var EdzMapper = (() => {
         emitPictures: options.emitPictures ?? true,
         allowUnmappedFeatures: options.allowUnmappedFeatures ?? false,
         emitMacros: options.emitMacros ?? false,
+        linkDeviceMacros: options.linkDeviceMacros ?? true,
         macroSymbolPolicy: options.macroSymbolPolicy ?? "shortest",
         macroPinPolicy: options.macroPinPolicy ?? "override-verified",
         nameOverride: options.nameOverride ?? "off",
@@ -28904,12 +28929,14 @@ var EdzMapper = (() => {
         folderTrees: {
           macro: this.buildTree(macros.map((m) => m.folderPath)),
           mainImage: this.buildTree(pictures.map((p) => p.folderPath)),
-          layout: this.buildTree(layouts.map((l) => l.folderPath))
+          layout: this.buildTree(layouts.map((l) => l.folderPath)),
+          deviceModel: []
         },
         brands: this.buildBrands(pkg.brands, materials),
         macros,
         pictures,
         layouts,
+        deviceModels: [],
         features: [...this.features.values()],
         symbols
       };
@@ -29214,6 +29241,10 @@ var EdzMapper = (() => {
             folderPath: folder,
             variants: windows2
           });
+          if (this.opts.linkDeviceMacros && device2?.deviceRows && windows2.length === device2.variants.length) {
+            out.macroRefKey = refKey;
+            out.deviceRows = device2.deviceRows;
+          }
           out.windowMacro = {
             refKey,
             count: windows2.length,
@@ -29617,7 +29648,7 @@ var EdzMapper = (() => {
         this.push("warning", "EMA_GRAPHIC_ONLY", message, { partNumber: part.part_number });
       }
       if (refs.windowMacro && refs.windowMacro.count > refs.windowMacro.graphicCount) {
-        const message = this.standalone ? "\u72EC\u7ACB\u7A97\u53E3\u5B8F\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u672A\u751F\u6210\u7269\u6599\u529F\u80FD\u884C\u3002" : "\u5DF2\u751F\u6210\u72EC\u7ACB\u7A97\u53E3\u5B8F\uFF0C\u672A\u7ED1\u5B9A\u6750\u6599\u4EE5\u4FDD\u7559\u529F\u80FD\u884C\u3002\u653E\u7F6E\u540E\u8BF7\u6838\u5BF9\u8FDE\u63A5\u70B9\u4EE3\u53F7\u548C\u65B9\u5411\u3002";
+        const message = refs.macroRefKey ? "\u6750\u6599\u5DF2\u7ED1\u5B9A\u539F\u59CB EMA \u7A97\u53E3\u5B8F\u3002Eleace \u6309\u5B8F\u91CD\u5EFA\u529F\u80FD\u884C\uFF0C\u539F\u59CB\u884C\u4FDD\u7559\u5728 ADS \u7684 otherAttributes.features\u3002" : this.standalone ? "\u72EC\u7ACB\u7A97\u53E3\u5B8F\u4FDD\u7559\u8BBE\u5907\u8FDE\u63A5\u70B9\uFF0C\u672A\u751F\u6210\u7269\u6599\u529F\u80FD\u884C\u3002" : "\u5DF2\u751F\u6210\u72EC\u7ACB\u7A97\u53E3\u5B8F\uFF0C\u672A\u7ED1\u5B9A\u6750\u6599\u4EE5\u4FDD\u7559\u529F\u80FD\u884C\u3002\u653E\u7F6E\u540E\u8BF7\u6838\u5BF9\u8FDE\u63A5\u70B9\u4EE3\u53F7\u548C\u65B9\u5411\u3002";
         provenance.push({ code: "EMA_WINDOW_MACRO", message, detail: refs.windowMacro });
         this.push("info", "EMA_WINDOW_MACRO", message, { partNumber: part.part_number, ...refs.windowMacro });
       }
@@ -29629,7 +29660,7 @@ var EdzMapper = (() => {
       if (this.opts.emitExtensionRemark && plan) {
         const ext = buildExtension({
           featureRows,
-          plan: refs.macroRefKey ? plan : { ...plan, eligible: false },
+          plan: refs.windowMacro && refs.macroRefKey ? { ...plan, eligible: true, blockers: [], rows: [] } : refs.macroRefKey ? plan : { ...plan, eligible: false },
           overrides: refs.overrides,
           // 宏来源诚实性同样进扩展备注（裁决 2：报告 + 备注两处都要）
           notes: [
@@ -29659,6 +29690,15 @@ var EdzMapper = (() => {
           ext.emaConnections = refs.ema;
         if (refs.windowMacro)
           ext.windowMacroRefKey = refs.windowMacro.refKey;
+        if (refs.deviceRows) {
+          for (const row2 of ext.features ?? []) {
+            const pin = refs.deviceRows.get(row2.id);
+            if (!pin)
+              continue;
+            row2.macroSymbol = { library: "SPECIAL", name: "DCP", variant: pin.variant };
+            row2.macroPins = [pin.label];
+          }
+        }
         if (this.standalone) {
           const src = part.source_data;
           ext.standaloneEma = {
@@ -29926,7 +29966,7 @@ var EdzMapper = (() => {
             transferCount: refs.ema.reduce((n2, v) => n2 + (v.transfers?.length ?? 0), 0)
           },
           ...refs.windowMacro && { windowMacroVariantCount: refs.windowMacro.count },
-          macroRowCount: hasMacro ? plan?.rows.length ?? 0 : 0,
+          macroRowCount: hasMacro ? refs.windowMacro ? featureRows.length : plan?.rows.length ?? 0 : 0,
           symbolCount: refs.symbolCount ?? 0,
           layoutCount: refs.layoutRefKey ? 1 : 0,
           layoutVariantCount: refs.layoutVariantCount ?? 0,
@@ -29956,7 +29996,7 @@ var EdzMapper = (() => {
             externalAccessoryCount: refs.accessoryRows?.filter((r) => !r.resolved).length ?? 0,
             sourcePreserved: this.opts.emitExtensionRemark && !!plan
           },
-          macroSymbols: hasMacro ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))] : []
+          macroSymbols: hasMacro && refs.windowMacro ? ["DC", "DCP"] : hasMacro ? [...new Set((plan?.rows ?? []).map((r) => r.symbol.symbolName))] : []
         },
         losses,
         notes
@@ -34834,6 +34874,18 @@ var EdzMapper = (() => {
           errors.push(`\u529F\u80FD refKey \u91CD\u590D: ${f.refKey}`);
         featKeys.add(f.refKey);
       }
+      if (r.deviceModels !== void 0 || r.folderTrees?.deviceModel !== void 0) {
+        if (!Array.isArray(r.deviceModels) || !Array.isArray(r.folderTrees?.deviceModel)) {
+          errors.push("\u5668\u4EF6\u6A21\u578B\u8D44\u6E90\u548C\u6587\u4EF6\u5939\u6811\u5FC5\u987B\u540C\u65F6\u4E3A\u6570\u7EC4");
+        }
+      }
+      const modelKeys = /* @__PURE__ */ new Set();
+      for (const model of Array.isArray(r.deviceModels) ? r.deviceModels : []) {
+        if (!model?.name || !Array.isArray(model.folderPath) || model.refKey !== ["dm", ...model.folderPath, model.name].join("::") || modelKeys.has(model.refKey) || !model.fileName || !model.fileData) {
+          errors.push("\u5668\u4EF6\u6A21\u578B\u8D44\u6E90\u65E0\u6548\u6216\u91CD\u590D");
+        } else
+          modelKeys.add(model.refKey);
+      }
       const picMap = new Map(r.pictures.map((p) => [p.refKey, p.name]));
       const layMap = new Map(r.layouts.map((l) => [l.refKey, l.name]));
       const macMap = new Map(r.macros.map((m) => [m.refKey, m.name]));
@@ -34853,6 +34905,8 @@ var EdzMapper = (() => {
           errors.push(`${at} brandRefKey \u672A\u5B9A\u4E49: ${m.brandRefKey}`);
         if (m.seriesRefKey && !seriesKeys.has(m.seriesRefKey))
           errors.push(`${at} seriesRefKey \u672A\u5B9A\u4E49: ${m.seriesRefKey}`);
+        if (m.deviceModelRefKey && !modelKeys.has(m.deviceModelRefKey))
+          errors.push(`${at} deviceModelRefKey \u65E0\u6548: ${m.deviceModelRefKey}`);
         if (m.pictureRefKey && !picMap.get(m.pictureRefKey)?.trim())
           errors.push(`${at} pictureRefKey \u89E3\u6790\u4E0D\u5230\u540D\u79F0: ${m.pictureRefKey}`);
         if (m.layoutRefKey && !layMap.get(m.layoutRefKey)?.trim())
