@@ -1841,6 +1841,111 @@ describe('EPLAN 源模板与窗口宏', () => {
     return p
   }
 
+  function antenna() {
+    const p = drive()
+    const v = p.variants![0]
+    v.macro_source!.attr = 'P_ARTICLE_GROUPSYMBOLMACRO'
+    v.symbol = symbol10x20()
+    v.ema_functions = [{ object: '17/24', library: 'IEC_symbol', master: '1573', orientation: '0',
+      placement: { x: 6, y: 12 }, special: false, definition: ['430','1','1'],
+      plug: '', designation: '1a;', description: 'WLAN 1.1;' }]
+    v.unresolved = [{ record: 'O17', object: '17/24', master: 'IEC_symbol/1573/0',
+      placement: { x: 6, y: 12 }, plug: '', designations: ['1a',''], descriptions: ['WLAN 1.1',''] }]
+    return p
+  }
+
+  it('places a measured antenna once, retaining the empty logical tail only as evidence', () => {
+    const p = antenna()
+    const { ads, ext, facts, rows } = convert(p)
+    expect(facts).toMatchObject({ placedSymbolCount: 1, graphicOnlyCount: 0, unresolvedReferenceCount: 0 })
+    expect(ext.emaConnections[0].resolvedReferences).toEqual(p.variants![0].unresolved)
+    expect(rows).toEqual(convert(p, false).rows)
+    expect(convert(p, true, false).ads.resources).toEqual(ads.resources)
+    const reopened = unpackAds(packAds(ads))
+    const variant = reopened.resources.macros[0].variants[0]
+    const c = JSON.parse(variant.content!)
+    const graph = c.graphs.find((g: {type: string}) => g.type === 'symbol')
+    expect(graph).toMatchObject({ position: [6,12], attributeRecord: { 3003:'1a', 3004:'WLAN 1.1' },
+      symbolInfo: { symbolName:'ANT', symbolLibraryName:'IEC_SYS_Symbol', variant:'A' } })
+    expect(c.wires).toEqual([])
+    graph.position[1]++
+    variant.content = JSON.stringify(c)
+    expect(validateAds(reopened).valid).toBe(false)
+  })
+
+  it('rejects conflicting labels, multiple live antenna terminals and repeated source IDs', () => {
+    for (const mode of ['label','terminal','duplicate','library','placement']) {
+      const p = antenna(), v = p.variants![0], r = v.ema_functions![0]
+      if (mode === 'label') r.designation = '2;'
+      if (mode === 'terminal') {
+        r.designation = '1a;1b'
+        Object.assign(v.unresolved![0]!, { designations: ['1a','1b'] })
+      }
+      if (mode === 'duplicate') v.ema_functions!.push({ ...r })
+      if (mode === 'library') r.library = 'SPECIAL'
+      if (mode === 'placement') r.placement!.x += 4
+      expect(convert(p).facts).toMatchObject({ placedSymbolCount: 0, unresolvedReferenceCount: 1 })
+    }
+  })
+
+  it('checks the measured network pin before emitting the overview symbol and retains a literal range', () => {
+    const p = antenna(), v = p.variants![0]
+    v.function_type = 4
+    v.variant_id = 2
+    v.unresolved = []
+    v.ema_functions = [{ object: '17/8', library: 'SPECIAL', master: '36', orientation: '2',
+      placement: { x: 2, y: 16 }, special: true, definition: ['300','4','5'],
+      plug: 'X101', designation: '1-8', description: 'Ethernet 1' }]
+    v.library_anchors = [{ applied: true, name: 'PLCBCPNG', slots: [[0,-4,4]],
+      source: { record:'O17', object:'17/8', master:'SPECIAL/36/2', placement:{x:2,y:16},
+        plug:'X101', designations:['1-8'], descriptions:['Ethernet 1'], reason:'bus' } }]
+    v.symbol.pins = [{ source_object:'17/8', source_slot:1, pos:{x:2,y:20}, label:'X101.1-8' }]
+    const variant = convert(p).ads.resources.macros[0].variants[0]
+    expect(variant).toMatchObject({ representationType: 'Overview', type: 'C' })
+    expect(JSON.parse(variant.content!).graphs.at(-1)).toMatchObject({ type:'symbol', position:[2,20],
+      symbolInfo:{symbolName:'NWB1CPPOJIC', variant:'C', representationType:2},
+      attributeRecord:{3003:'1-8',3301:'X101',3004:'Ethernet 1'} })
+    v.symbol.pins[0].pos.y++
+    expect(convert(p).facts.placedSymbolCount).toBe(0)
+  })
+
+  it('keeps a reconstructed PLC outline graphical even when a DCP falls inside it', () => {
+    const p = antenna(), v = p.variants![0]
+    v.function_type = 4
+    v.ema_functions = [
+      { object:'17/1', special:true, library:'SPECIAL', master:'14', orientation:'0', definition:['301','1','1'],
+        designation:'', description:'', plug:'', placement:{x:0,y:0}, plc_envelope:{x:0,y:0,width:10,height:20} },
+      { object:'17/2', special:true, library:'SPECIAL', master:'17', orientation:'2', definition:['1302','1','1'],
+        designation:'1', description:'', plug:'X1', placement:{x:5,y:4} },
+    ]
+    v.symbol.pins = [{ label:'X1.1', pos:{x:5,y:8} }]
+    v.unresolved = [{ record:'O17', object:'17/1', master:'SPECIAL/14/0', placement:{x:0,y:0},
+      plug:'', designations:[], descriptions:[] }]
+    const variant = convert(p).ads.resources.macros[0].variants[0]
+    const c = JSON.parse(variant.content!)
+    expect(c.extra.edzGraphic).toMatchObject({ symbols:1, resolved:['17/1'], unresolved:0 })
+    expect(c.graphs).toContainEqual(expect.objectContaining({ type:'polygon', svg:expect.stringContaining('stroke-dasharray="1,1"') }))
+    expect(c.graphs.at(-1)).toMatchObject({ type:'symbol', symbolInfo:{ symbolName:'DCP' } })
+    expect(c.graphs.at(-1).boxGraph).toBeUndefined()
+  })
+
+  it('keeps pinless overviews selectable without creating a DCP or a material-bound macro', () => {
+    const p = antenna(), v = p.variants![0]
+    v.function_type = 4
+    v.ema_functions = []
+    v.unresolved = []
+    const { ads, facts } = convert(p)
+    expect(facts).toMatchObject({ graphicOnlyCount:1, pinlessSymbolCount:1, placedSymbolCount:0 })
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    const s = ads.resources.symbols[0]
+    expect(JSON.parse(s.variants[0].content!).pins).toEqual([])
+    const c = JSON.parse(ads.resources.macros[0].variants[0].content!)
+    expect(c.extra.edzGraphic.artwork).toEqual({refKey:s.refKey, variant:'A'})
+    expect(c.graphs.every((g: { type:string }) => g.type !== 'symbol')).toBe(true)
+    ads.resources.symbols = []
+    expect(validateAds(ads).valid).toBe(false)
+  })
+
   it('EDZ retains A and B panel geometry under a single layout reference without renumbering', () => {
     const p = drive()
     const panel = (variant_id: number) => ({

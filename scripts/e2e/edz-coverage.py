@@ -16,6 +16,7 @@ from io import BytesIO
 from pathlib import Path
 
 import libarchive
+import edz_native
 from defusedxml import ElementTree as ET
 
 MEASURES = {
@@ -31,7 +32,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
          "componentposition": "componentGroupItems"}
 
 
-def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None):
+def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None, drawings=None):
     parts, photos, views = [], {}, {}
     tags = Counter()
     definitions = defaultdict(list)
@@ -73,11 +74,15 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None)
                     parts.extend((p, root.attrib) for p in root.findall("part"))
             elif suffix == ".ema":
                 variants, objects, libraries, points, overview = [], [], {}, [], []
+                placements, by_view = [], {}
                 try:
                     for _, node in ET.iterparse(BytesIO(data)):
                         if node.tag == "MacroVariant":
                             ft, view = int(node.get("MacroFuncType")), int(node.get("VariantId"))
                             variants.append((ft, view))
+                            if drawings is not None and ft in (1, 2, 4):
+                                by_view[ft, view] = edz_native.inventory(node, libraries, placements)
+                            placements = []
                             if ft == 1:
                                 points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
                             if ft in (1, 4):
@@ -92,10 +97,12 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None)
                                                 if libraries.get(lib) == "SPECIAL" and o["master"] == "13")
                             objects, libraries = [], {}
                         elif evidence is not None:
+                            if node.tag in ("P11", "S40x1201", "S89x5", "S142x5"):
+                                continue  # Needed when the owning placement closes.
+                            if node.tag in ("O17", "O42", "O59", "O130") and drawings is not None:
+                                placements.append(edz_native.source_object(node))
                             if node.tag == "ESymLib":
                                 libraries[node.get("ID")] = node.get("Name")
-                            elif node.tag == "P11":
-                                continue  # Keep the immediate child's plug and part reference until O17 closes.
                             elif node.tag == "O17" and node.get("A1262") in (
                                     "0", "13", "22", "23", "34", "36", "43", "385", "408", "427", "512", "529", "1573"):
                                 props = node.find("P11")
@@ -109,6 +116,8 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None)
                 except ET.ParseError:
                     variants = None
                 views[name] = variants
+                if drawings is not None and variants:
+                    drawings[name] = by_view
                 if evidence is not None and variants:
                     evidence[name] = points
                     if earth is not None:
@@ -313,8 +322,8 @@ def macro_content(v, bound):
     symbols = sum(g.get("type") == "symbol" for g in items)
     result = dict(graphs=len(items), symbols=symbols)
     if drawing is not None:
-        if (bound or not items or symbols or content.get("wires") or content.get("linkInfos")
-                or not all(g.get("svg") for g in items)
+        if (bound or not items or symbols != drawing.get("symbols", 0) or content.get("wires") or content.get("linkInfos")
+                or not all(g.get("svg") or g.get("type") == "symbol" for g in items)
                 or len({g["id"] for g in items}) != len(items)
                 or drawing["functionType"] not in (1, 2, 4)
                 or v["representationType"] != VIEW_TYPE[drawing["functionType"]]
@@ -324,7 +333,7 @@ def macro_content(v, bound):
         for t in tags:
             if t.get("kind") != "Tag" or not all(math.isfinite(t["pos"][k]) for k in ("x", "y")):
                 raise ValueError("Invalid drawing tag coordinates")
-        result.update(kind="drawing", unresolved=drawing["unresolved"], omitted_fields=drawing["omittedFields"],
+        result.update(kind="window" if symbols else "drawing", unresolved=drawing["unresolved"], omitted_fields=drawing["omittedFields"],
                       tag_fields=len(tags), anchors=drawing.get("anchors", []))
     elif symbols:
         result["kind"] = "bound" if bound else "window"
@@ -381,10 +390,23 @@ def resources(article, material, other, index, photos, views, detail):
     for ref in sorted(macros):
         for v in index["macros"].get(ref, {}).get("variants", []):
             items, result = macro_content(v, ref == material.get("macroRefKey"))
-            if result["kind"] == "drawing":
+            if "anchors" in result:
                 ft = next(k for k, name in VIEW_TYPE.items() if name == v["representationType"])
                 saved = [c for c in ext.get("emaConnections", []) if c["functionType"] == ft
                          and c["variantId"] == ord(v["type"]) - 65]
+                content = json.loads(v["content"])
+                drawing = content["extra"]["edzGraphic"]
+                if "bindings" in drawing:
+                    locators = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
+                    key = ft, drawing["variantId"]
+                    choices = [s[key] for locator in locators if (s := resolve(index["drawings"], locator)) and key in s]
+                    if len(choices) != 1:
+                        raise ValueError("Cannot identify native drawing source")
+                    result.update(edz_native.verify(content, drawing, choices[0], index["symbols"], saved))
+                    counts["converted_views"] += bool(result["symbols"])
+                    counts["converted_symbols"] += result["symbols"]
+                    counts["pinless_views"] += result["artwork"]
+                    counts["resolved_references"] += result["recovered"]
                 supplied = result.pop("anchors")
                 expected = []
                 for c in saved:
@@ -1202,14 +1224,15 @@ def compare(path, output, check_earth=False, check_pictures=False):
     evidence = {}
     earth = dict(patterns=defaultdict(list), overviews={}) if check_earth else None
     tiffs = {}
-    patterns = defaultdict(list)
+    patterns, drawings = defaultdict(list), {}
     parts, photos, views, tags, definitions = source_inventory(
-        path, evidence, earth, tiffs if check_pictures else None, patterns)
+        path, evidence, earth, tiffs if check_pictures else None, patterns, drawings)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
-             for kind in ("pictures", "macros", "layouts")}
+             for kind in ("pictures", "macros", "layouts", "symbols")}
     index["tiffs"] = tiffs
+    index["drawings"] = drawings
     materials, targets = defaultdict(list), defaultdict(list)
     keys = [m["refKey"] for m in ads["materials"]]
     if len(set(keys)) != len(keys):

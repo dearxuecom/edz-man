@@ -137,6 +137,34 @@ def score(manifest, converted, audit):
     return row, review
 
 
+def native_views(row, audit, baseline):
+    """Account for every formerly graphics-only view and unresolved reference."""
+    name = row["file"]
+    require(row["input_sha256"] == baseline["input_sha256"], f"{name}: drawing baseline mismatch")
+    views, references = [], []
+    for part in audit["details"]:
+        for v in part["matched_views"]:
+            if "recovered" not in v:
+                continue
+            item = dict(file=name, part=part["part"], variant=part["variant"], source=v["source"])
+            placed = v["symbols"] > 0
+            require(placed != bool(v["artwork"]) and v["kind"] == ("window" if placed else "drawing"),
+                    f"{name}: missing or ambiguous drawing conversion")
+            views.append(dict(**item, kind="placed" if placed else "pinless", symbols=v["symbols"],
+                              recovered=v["recovered"], outlines=v["outlines"], groups=v["groups"],
+                              unresolved=v["unresolved"], omitted_fields=v["omitted_fields"]))
+            require(len(v["references"]) == v["recovered"], f"{name}: incomplete reference list")
+            references.extend(dict(**item, **ref) for ref in v["references"])
+    c = Counter(audit["counts"])
+    require(int(baseline["view_drawing"]) == len(views) == c["converted_views"] + c["pinless_views"]
+            and row["view_drawing"] == c["pinless_views"] == sum(v["kind"] == "pinless" for v in views)
+            and c["converted_symbols"] == sum(v["symbols"] for v in views), f"{name}: drawing inventory changed")
+    require(int(baseline["unresolved"]) == c["resolved_references"] == len(references)
+            and row["unresolved"] == 0, f"{name}: drawing references incomplete")
+    row.update({k: c[k] for k in ("converted_views", "pinless_views", "converted_symbols", "resolved_references")})
+    return views, references
+
+
 def write_csv(path, rows, keys):
     with path.open("w", newline="", encoding="utf-8") as f:
         table = csv.DictWriter(f, fieldnames=keys, lineterminator="\n")
@@ -148,6 +176,8 @@ def write_csv(path, rows, keys):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--require-90", action="store_true")
+    cli.add_argument("--native-2d", action="store_true",
+                     help="Compare against the original 497-file drawing audit and export placements and references")
     cli.add_argument("--manifest", type=Path, default=Path("docs/ads-90/completion-files.csv"))
     cli.add_argument("output", type=Path)
     cli.add_argument("conversion", type=Path)
@@ -164,9 +194,18 @@ def main():
     converted = keyed(load([args.conversion]))
     inspected = keyed(load(args.inventories))
     require(expected and expected.keys() == converted.keys() == inspected.keys(), "Missing or unexpected files")
+    if args.native_2d:
+        with Path("docs/ads-90/coverage-files.csv").open(encoding="utf-8") as f:
+            baseline = keyed(csv.DictReader(f))
+        require(expected.keys() == baseline.keys(), "Drawing baseline inputs differ")
+        views, references = [], []
     rows, review, fields = [], [], {}
     for name, manifest in expected.items():
         row, issues = score(manifest, converted[name], inspected[name])
+        if args.native_2d:
+            drawings, refs = native_views(row, inspected[name], baseline[name])
+            views.extend(drawings)
+            references.extend(refs)
         rows.append(row)
         review.extend(issues)
         for name_scope, field in inspected[name]["fields"].items():
@@ -183,6 +222,11 @@ def main():
     require(sum(f["all"] for f in fields.values()) == sum(int(r["attributes"]) for r in expected.values()),
             "Incomplete field breakdown")
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.native_2d:
+        require(views and references, "Missing native 2D evidence")
+        write_csv(args.output / "coverage-views.csv", views, views[0].keys())
+        write_csv(args.output / "coverage-references.csv", references, references[0].keys())
+        print(f"{len(views)} former graphics-only views, {len(references)} recovered references")
     columns = "all blank zero provenance resource native label document unmapped".split()
     write_csv(args.output / "coverage-fields.csv",
               [dict(field=k, **{col: v[col] for col in columns}) for k, v in sorted(fields.items())],

@@ -139,7 +139,8 @@ interface WindowLink extends Partial<Omit<WindowPort, 'symbolName' | 'variant'>>
 /** Potential transfer is not evidence of a physical wire. Keep the raw marker
  * positions and native pin indices in the same local EMA coordinate frame. */
 export function emaConnections(part: Part, rows: AdsMaterialFeatureItem[], linkWindow: ReturnType<typeof windowPinLinks> | undefined,
-  dual?: DualWindow, plc?: ReturnType<typeof plcWindows>, ports = groupedPorts(part)) {
+  dual?: DualWindow, plc?: ReturnType<typeof plcWindows>, ports = groupedPorts(part),
+  drawings?: { functionType: number; variantId: number; resolved: string[] }[]) {
   const linkRoutes = dual || part.variants?.some(v => v.topology?.routes?.length) ? routeRowLookup(part, rows) : undefined
   return (part.variants ?? []).flatMap(v => {
     const { symbol, connection_markers: markers, transfers, connections, unresolved } = v
@@ -152,6 +153,8 @@ export function emaConnections(part: Part, rows: AdsMaterialFeatureItem[], linkW
     if (!(symbol.bridges?.length || devices?.length || markers?.length || transfers?.length ||
       connections || graph || objects?.length || unresolved?.length || v.library_anchors?.length)) return []
     const window = plc?.get(v)
+    const resolved = new Set(drawings?.find(d => d.functionType === v.function_type && d.variantId === v.variant_id)?.resolved)
+    const recovered = (r: unknown) => !!r && resolved.has((r as AnchorSource).object)
     const complex = dual?.view === v ? dual : undefined
     const plan = window?.plan ?? complex
     const rowMap = graph && linkRoutes?.(v, graph, !!complex)
@@ -163,7 +166,9 @@ export function emaConnections(part: Part, rows: AdsMaterialFeatureItem[], linkW
     return [{
       path: v.macro_source?.path, functionType: v.function_type, variantId: v.variant_id,
       ...pinGraph(symbol, devicePins(v), graph, routeRows),
-      objects, markers, transfers, connections, unresolved, devices, libraryAnchors: v.library_anchors,
+      objects, markers, transfers, connections, devices, libraryAnchors: v.library_anchors,
+      unresolved: resolved.size ? unresolved?.filter(r => !recovered(r)) : unresolved,
+      resolvedReferences: resolved.size ? unresolved?.filter(recovered) : undefined,
       groupedPorts: ports.get(v), windowPins,
       plcFrames: window?.frames, plcBoxCount: window?.boxCount,
       plcKind: window?.kind, plcOriginShift: window?.originShift, hiddenPlcPin: window?.hiddenPin,

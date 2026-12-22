@@ -8,13 +8,24 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## Native 2D follow-up
+
+The [current converter](native-2d/README.md) emits ADS 1.0 system graphs and separate artwork resources. The following changes would improve editing across importers.
+
+| Observed limitation | Proposed ADS change | Acceptance check |
+|---|---|---|
+| 77 pinless drawings depend on the optional `edzGraphic.artwork` link. | Allow a window to reference an embedded symbol by package key, letter and insertion point. Declare illustration-only use. | Edit and reopen all 77 with no synthetic contacts and the same 5,137 shapes. |
+| 410 frames remain polygons, including 16 reconstructed from selection extents. | Give a frame a geometric origin independent of a DCP or PCP. Record whether a border was drawn or inferred. | Resize an empty frame. Its scope, origin and source status survive without adding a material row. |
+| Generic network and optical symbols retain port names but lose specialized glyphs. Six sockets have one measured point and multiple logical terminals. | Support distinct port glyphs and an ordered list of logical slots per physical anchor. | Retain the literal range `1-8` and each F09 terminal list without creating extra pin positions. |
+| 53 dynamic fields require project data. | Persist a typed placeholder with its position, orientation and value source. | Reopening the library preserves an empty placeholder. A supplied project value renders at the same position. |
+
 ## 497-file audit · Keep drawings, property types and attachments usable
 
 The [measured results](coverage.md) separate saved content from editable structure. The following proposals require importer support. Existing ADS 1.0 files remain readable without these changes.
 
 | Evidence | Proposed ADS behavior | Acceptance check |
 |---|---|---|
-| 535 schematics have only graphics. 53 tag positions lack resolved text. | Link a material to a drawing by representation, variant and purpose. Keep electrical rows independent. Support a symbol instance, its ordered logical slots, measured pins, a coordinate frame and deferred tag bindings. | Opening a different view preserves all row IDs, label order and terminal counts. An ambiguous pin or a missing project value remains explicitly unresolved. |
+| The baseline had 535 graphics-only schematics. 53 tag positions lack resolved text. | Link a material to a drawing by representation, variant and purpose. Keep electrical rows independent. Support a symbol instance, its ordered logical slots, measured pins, a coordinate frame and deferred tag bindings. | Opening a different view preserves all row IDs, label order and terminal counts. An ambiguous pin or a missing project value remains explicitly unresolved. |
 | 37 roles need descriptions, 12 pins allow AC or DC, 14 records have conflicting PE/FE evidence. | Support typed roles, alternative ratings on a single contact and provenance for each supplied signal. | Both ratings survive without splitting one pin. A conflict retains both sources until resolved. |
 | Only 7,211 of 19,941 checked property values use named fields. | Keep an independent source part number and scoped typed properties with original units, language and explicit presence for zero and false. | Sorting by a rating uses its numeric value. Changing the display language leaves the order number and variant identity intact. |
 | 1,602 document references and 36 secondary picture associations | Allow ordered document and picture links with role, locator, language and optional local resource. Distinguish embedded content from external references. | A material retains its primary photo, each contact diagram and each numbered locator. Opening a package requires no external downloads. |

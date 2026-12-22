@@ -1,5 +1,7 @@
 # EDZ → ADS coverage across 497 packages
 
+> This is the baseline before [native 2D symbol conversion](native-2d/README.md). Keep the input hashes and drawing counts for comparison.
+
 [Group totals](coverage-groups.csv) · [Per-file scores](coverage-files.csv) · [Field inventory](coverage-fields.csv) · [Function and drawing exceptions](coverage-review.csv) · [ADS proposals](ads-evolution.md)
 
 **466 of 497 files (93.76%) met the 90% threshold in every applicable group.** All six pooled rates exceed 90%. The stronger requirement that *every file* pass remains open. Of 31 files below threshold, seven missed functions alone, 19 missed views alone and five missed both.

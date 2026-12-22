@@ -33,6 +33,7 @@
 | `acs510-verify.mjs` | `node scripts/e2e/acs510-verify.mjs <ACS510.edz>` | 原始样本及最新 WASM、mapper 构建产物，核对归档、清单、原图、品牌系列、材料规格、原生设备盒、端点、材料行、76 处重复 PE 的跨视图行号、面板、虚线和文字。另测关闭备注 |
 | `edz-coverage.mjs` | `node scripts/e2e/edz-coverage.mjs .scratch/ads a.edz b.edz` | 逐文件运行 WASM 和 mapper，开启宏和备注，解包校验，拒绝覆盖旧文件，输出 JSON Lines |
 | `edz-panel-verify.mjs` | `node scripts/e2e/edz-panel-verify.mjs .scratch/ads F17.edz F18.edz` | 对照两个双面板样本的 A、B 变体，独立核对等比拟合、端点、顶点和文字 |
+| [二维符号核验](../docs/ads-90/native-2d/README.md) | `python3 scripts/e2e/edz-score.py --native-2d .scratch/native-report .scratch/converted.jsonl .scratch/hir.jsonl .scratch/orig.jsonl` | `edz_native.py` 核对源几何和图元，另列 535 个视图、122 个引用 |
 | [497 份分组核验](../docs/ads-90/coverage.md) | `python3 scripts/e2e/edz-score.py .scratch/report .scratch/converted.jsonl .scratch/hir.jsonl .scratch/orig.jsonl` | 对照源清单与摘要后写四份 CSV。加 `--require-90` 时，任一文件的适用组低于 90% 返回 2 |
 | [第十六阶段及收尾](../docs/ads-90/phase16.md) | `python3 scripts/e2e/edz-coverage.py --check-hirschmann --check-pictures --require-variants .scratch/ads .scratch/hir/*.edz` | 核对天线、可变设备点、箱体、电源、端子、来源证据及图片，TIFF 校验需 Pillow。单独的 `--check-functions` 继续拒绝所有近似行 |
 | [第十五阶段实测](../docs/ads-90/phase15.md) | `python3 scripts/e2e/edz-coverage.py --require-power-points .scratch/power-ads .scratch/power/*.edz` | 检查三类电源行的源索引、类型、插头、编号、信号、顺序、近似标志及复核提示。至少须有一条目标记录，多线图证据另计 |

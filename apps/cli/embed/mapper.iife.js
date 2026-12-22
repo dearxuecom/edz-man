@@ -1360,7 +1360,7 @@ var EdzMapper = (() => {
       return;
     const templates = source.variant?.function_templates.length ? source.variant.function_templates : source.part.function_templates;
     const positions = templates.map((t) => t.find(([k]) => k.toLowerCase() === "pos")?.[1].trim());
-    const targets = templateTargets(part);
+    const targets2 = templateTargets(part);
     const features = part.features.filter((f) => f.feature_type === "function-template");
     const result = /* @__PURE__ */ new Map();
     for (const { index, graphId, phases, featureRowId } of primary) {
@@ -1370,7 +1370,7 @@ var EdzMapper = (() => {
         return;
       for (let j = 0; j < 4; j++) {
         const f = features[index - 3 + j];
-        const t = targets.get(f);
+        const t = targets2.get(f);
         const slot = String(Number(pos) - 3 + j);
         const xmlIndex = Number(props.sourceTemplateIndex) - 3 + j;
         if (!t || t.approximate || t.definition !== (j === 3 ? "1302/1/2" : "1302/1/1") || f.pins?.length !== 1 || f.pins[0] !== (phases[j] ?? "PE") || f.properties.sourceDefinition !== t.definition || f.properties.sourcePosition !== slot || f.properties.sourceTemplateIndex !== String(xmlIndex) || positions[xmlIndex] !== slot || positions.filter((p) => p === slot).length !== 1)
@@ -1449,10 +1449,10 @@ var EdzMapper = (() => {
   function splitLabels(v, records, rows) {
     if (v.variant_id !== 0 || new Set(records.map((r) => r.designation)).size === records.length || !records.every((r, i) => r.master === "391" && !r.plug && /^X\d+$/i.test(r.designation) && /^[\w+-]+$/.test(r.description) && v.symbol.pins[i].description === r.description))
       return;
-    const targets = matchingRows(records, rows);
-    const byName = new Map(targets.map((row2) => [row2.linkPointIndex, row2.featureDefinition]));
+    const targets2 = matchingRows(records, rows);
+    const byName = new Map(targets2.map((row2) => [row2.linkPointIndex, row2.featureDefinition]));
     const labels = records.map((r) => r.designation + "." + r.description);
-    if (targets.length !== labels.length || byName.size !== labels.length || new Set(labels).size !== labels.length || !labels.every((l) => byName.has(l)))
+    if (targets2.length !== labels.length || byName.size !== labels.length || new Set(labels).size !== labels.length || !labels.every((l) => byName.has(l)))
       return;
     const conflicts = labels.map((l, i) => byName.get(l) !== devicePointName(records[i].definition));
     if (conflicts.some((conflict, i) => conflict && !(records[i].description === "GND" && records[i].definition.join("/") === "1302/1/2" && byName.get(labels[i]) === devicePointName(["1302", "1", "1"]))))
@@ -11932,12 +11932,12 @@ var EdzMapper = (() => {
   }
   function routeRowLookup(part, rows) {
     const unique = (map, key3, value) => map.set(key3, map.has(key3) ? void 0 : value);
-    const targets = /* @__PURE__ */ new Map();
+    const targets2 = /* @__PURE__ */ new Map();
     for (const [feature, match] of templateTargets(part)) {
       if (!feature.pins?.length || !match.target || !match.definition.startsWith("1302/"))
         continue;
       const label2 = feature.pins.flatMap((p) => p.split("\xB6")).filter(Boolean).join(" ");
-      unique(targets, label2, match.definition);
+      unique(targets2, label2, match.definition);
     }
     const byLabel = /* @__PURE__ */ new Map();
     for (const row2 of rows)
@@ -11962,7 +11962,7 @@ var EdzMapper = (() => {
         const index = slots.filter(Boolean).join(" ");
         const row2 = byLabel.get(index);
         const dual = group === "2" && row2?.symbolLibraryName === "SPECIAL" && row2.symbolName === "DCP2" && (id === "1" ? !row2.featureDesc : !!row2.featureDesc && row2.featureDesc === dualDescription(id));
-        if (targets.get(index) === f.definition.join("/") && row2?.id != null && (dual || row2.featureDefinition === devicePointName([category, "1", id])))
+        if (targets2.get(index) === f.definition.join("/") && row2?.id != null && (dual || row2.featureDefinition === devicePointName([category, "1", id])))
           matches.set(f.object, row2.id);
       }
       const result = /* @__PURE__ */ new Map();
@@ -11979,7 +11979,7 @@ var EdzMapper = (() => {
       return result;
     };
   }
-  function emaConnections(part, rows, linkWindow, dual, plc2, ports = groupedPorts(part)) {
+  function emaConnections(part, rows, linkWindow, dual, plc2, ports = groupedPorts(part), drawings) {
     const linkRoutes = dual || part.variants?.some((v) => v.topology?.routes?.length) ? routeRowLookup(part, rows) : void 0;
     return (part.variants ?? []).flatMap((v) => {
       const { symbol, connection_markers: markers, transfers, connections, unresolved } = v;
@@ -11995,6 +11995,8 @@ var EdzMapper = (() => {
       if (!(symbol.bridges?.length || devices2?.length || markers?.length || transfers?.length || connections || graph || objects?.length || unresolved?.length || v.library_anchors?.length))
         return [];
       const window = plc2?.get(v);
+      const resolved = new Set(drawings?.find((d) => d.functionType === v.function_type && d.variantId === v.variant_id)?.resolved);
+      const recovered = (r) => !!r && resolved.has(r.object);
       const complex = dual?.view === v ? dual : void 0;
       const plan = window?.plan ?? complex;
       const rowMap = graph && linkRoutes?.(v, graph, !!complex);
@@ -12015,9 +12017,10 @@ var EdzMapper = (() => {
         markers,
         transfers,
         connections,
-        unresolved,
         devices: devices2,
         libraryAnchors: v.library_anchors,
+        unresolved: resolved.size ? unresolved?.filter((r) => !recovered(r)) : unresolved,
+        resolvedReferences: resolved.size ? unresolved?.filter(recovered) : void 0,
         groupedPorts: ports.get(v),
         windowPins,
         plcFrames: window?.frames,
@@ -12609,6 +12612,18 @@ var EdzMapper = (() => {
       index.set(k, index.has(k) ? null : i);
     });
     return {
+      // For partial drawings, remove the decoder ink only as a complete
+      // set. An annotation that happens to touch the pin is not a stem.
+      contact(center, outer, inner) {
+        const near2 = (end) => ({ x: center.x + (end.x - center.x) / 4, y: center.y + (end.y - center.y) / 4 });
+        const keys = [key3("ring", center), key3("stem", near2(outer), outer)];
+        if (inner)
+          keys.push(key3("stem", { x: (center.x + inner.x) / 2, y: (center.y + inner.y) / 2 }, inner));
+        const indices = keys.map((k) => index.get(k));
+        if (indices.every((i) => i != null))
+          return indices;
+        return [];
+      },
       take(kind, a, b) {
         const i = index.get(key3(kind, a, b));
         if (i == null || removed.has(i))
@@ -13472,607 +13487,6 @@ var EdzMapper = (() => {
       item.variant.content = JSON.stringify(content);
     }
     return result;
-  }
-
-  // packages/ads-mapper/dist/ema-graphics.js
-  function edzGraphicViews(part, native) {
-    const variants = [];
-    const sources = (part.variants ?? []).filter((v) => {
-      const rep = macroRepFromEplanFuncType(v.function_type);
-      return rep && isSchematicRep(rep);
-    });
-    const path = sources[0]?.macro_source?.path;
-    const views = [];
-    if (!path?.toLowerCase().endsWith(".ema") || sources.some((v) => v.macro_source?.path !== path)) {
-      return { variants, views };
-    }
-    const keys = /* @__PURE__ */ new Map();
-    for (const v of sources) {
-      const key3 = v.function_type + ":" + v.variant_id;
-      keys.set(key3, keys.has(key3) ? null : v);
-    }
-    for (const v of keys.values()) {
-      if (!v?.macro_source?.attr || !v.symbol?.key?.startsWith("user:ema:"))
-        continue;
-      const representationType = macroRepFromEplanFuncType(v.function_type);
-      const name = macroVariantLetter(v.variant_id);
-      if (!name || native.some((n2) => n2.representationType === representationType && n2.type === name))
-        continue;
-      const visible = v.symbol.prims.filter((p) => !("Text" in p && !p.Text.text?.trim()));
-      const tagFields = [];
-      const prims = visible.filter((p) => {
-        if (!("Field" in p && p.Field?.kind === "Tag"))
-          return true;
-        tagFields.push(p.Field);
-        return false;
-      });
-      const omittedFields = tagFields.length;
-      const geo = drawing(v, prims, "g" + v.function_type + name);
-      if (!geo)
-        continue;
-      const view = {
-        functionType: v.function_type,
-        variantId: v.variant_id,
-        omittedFields,
-        unresolved: v.unresolved?.length ?? 0
-      };
-      const anchors = (v.symbol.pins ?? []).flatMap((p) => p.source_object && p.source_slot ? [{
-        object: p.source_object,
-        slot: p.source_slot,
-        pos: p.pos,
-        label: p.label,
-        unnamed: p.unnamed,
-        description: p.description
-      }] : []);
-      const extra = { edzGraphic: {
-        ...view,
-        originShift: geo.originShift,
-        ...tagFields.length && { tagFields },
-        ...anchors.length && { anchors }
-      } };
-      const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [], extra });
-      variants.push({ name, type: name, representationType, content });
-      views.push(view);
-    }
-    return { variants, views };
-  }
-  function drawing(v, prims, prefix) {
-    for (const item of v.connections?.interruptions ?? []) {
-      const { label: label2, pos } = item;
-      if (!label2 || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
-        return null;
-      prims.push({ Text: { text: label2, pos, size: 2.5, anchor: "Left" } });
-    }
-    const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix, allowFlatDrawing: true });
-    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((g) => g.type === "picture"))
-      return null;
-    return geo;
-  }
-  function graphicWindows(part) {
-    const variants = [];
-    for (const v of part.variants ?? []) {
-      const representationType = macroRepFromEplanFuncType(v.function_type);
-      if (!representationType || !isSchematicRep(representationType))
-        continue;
-      const name = macroVariantLetter(v.variant_id);
-      if (!name || v.symbol.pins?.length || v.ema_functions?.length || v.unresolved?.length || v.devices?.length || v.connection_markers?.length || v.transfers?.length || Object.keys(v.connections ?? {}).some((k) => k !== "interruptions"))
-        return null;
-      const geo = drawing(v, [...v.symbol.prims], name + "g");
-      if (!geo)
-        return null;
-      const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [] });
-      variants.push({ name, type: name, representationType, content });
-    }
-    return variants.length ? variants : null;
-  }
-
-  // packages/ads-mapper/dist/macro-content.js
-  var MM_TO_PX = 5;
-  var ROW_PITCH_MM = 40;
-  var ORIGIN_MM = [100, 100];
-  var PIN_SEPARATOR = "\xB6";
-  function macroVariant(rows, opts = {}) {
-    if (!rows.length)
-      return null;
-    const prefix = opts.idPrefix ?? "m";
-    const pitch = opts.rowPitchMm ?? ROW_PITCH_MM;
-    const name = opts.variantName ?? "A";
-    const graphs = [];
-    rows.forEach((row2, i) => {
-      const x = ORIGIN_MM[0];
-      const y = ORIGIN_MM[1] + i * pitch;
-      const graph = {
-        id: `${prefix}sym${i + 1}`,
-        type: "symbol",
-        // nHe 的 symbol 分支：`o.position=[$p(u),$p(s)]`（$p = ×5）
-        // ⇒ 此处必须写 mm，写 px 会被放大 5 倍。
-        position: [x, y],
-        rotation: 0,
-        symbolInfo: {
-          symbolLibraryName: row2.symbol.symbolLibraryName,
-          symbolName: row2.symbol.symbolName,
-          // FHe 读 variant ?? variantName，两者都给更稳
-          variant: row2.symbol.variant,
-          variantName: row2.symbol.variant
-        },
-        fields: {
-          featureDefinition: row2.featureDefinition,
-          mainFunction: row2.isMain
-        }
-      };
-      if (row2.pins?.length) {
-        graph.param = {
-          pins: row2.pins.map((index, k) => ({
-            id: k + 1,
-            type: "none",
-            index,
-            desc: "",
-            rotation: 0,
-            direction: k % 2 === 0 ? "up" : "down",
-            offset: [0, k % 2 === 0 ? -25 : 25]
-          }))
-        };
-      }
-      graphs.push(graph);
-    });
-    for (const [i, sh] of (opts.extraShapes ?? []).entries()) {
-      graphs.push({
-        id: `${prefix}sh${i + 1}`,
-        type: sh.type ?? "line",
-        svg: sh.svg
-      });
-    }
-    const content = {
-      graphs,
-      wires: [],
-      linkInfos: [],
-      // CHe 会按解析到的 variantId 重建；这里留空
-      defs: []
-    };
-    return {
-      name,
-      type: name,
-      representationType: "Multi-line",
-      content: JSON.stringify(content)
-    };
-  }
-  function estimateMacroSize(rows, rowPitchMm = ROW_PITCH_MM) {
-    const h = Math.max(rowPitchMm, rows.length * rowPitchMm);
-    const w = rowPitchMm;
-    return { widthMm: w, heightMm: h, widthPx: w * MM_TO_PX, heightPx: h * MM_TO_PX };
-  }
-  function attributeTextGraph(id, code, positionMm) {
-    const names2 = { 22001: "\u90E8\u4EF6\u7F16\u53F7[1]", 22002: "\u578B\u53F7[1]", 22003: "\u8BA2\u8D27\u53F7[1]" };
-    return {
-      id,
-      type: "dynamicText",
-      text: names2[code],
-      position: positionMm,
-      binding: { code, name: names2[code] }
-    };
-  }
-
-  // packages/ads-mapper/dist/macro-category.js
-  var MACRO_CATEGORIES = ["WINDOW_MACRO", "SYMBOL_MACRO", "PAGE_MACRO"];
-  function macroExtension(path) {
-    const m = /\.([A-Za-z0-9]+)$/.exec(path.trim());
-    return m ? m[1].toLowerCase() : "";
-  }
-  function categoryFromMacroPath(path) {
-    const p = (path ?? "").trim();
-    if (!p)
-      return { category: "SYMBOL_MACRO", basis: "synthesized" };
-    const ext = macroExtension(p);
-    if (ext === "ema")
-      return { category: "WINDOW_MACRO", basis: "vendor-ema", sourcePath: p };
-    if (ext === "ems")
-      return { category: "SYMBOL_MACRO", basis: "vendor-ems", sourcePath: p };
-    if (ext === "emp")
-      return { category: "PAGE_MACRO", basis: "vendor-other", sourcePath: p };
-    return { category: "SYMBOL_MACRO", basis: "vendor-other", sourcePath: p };
-  }
-  function isSchematicMacroSource(functionType) {
-    return functionType === EPLAN_FUNC_TYPE.MULTI_LINE || functionType === EPLAN_FUNC_TYPE.SINGLE_LINE || functionType === EPLAN_FUNC_TYPE.OVERVIEW;
-  }
-
-  // packages/ads-mapper/dist/report.js
-  var EXTENSION_KEY = "edzImport";
-  var EXTENSION_VERSION = 1;
-  var MACRO_FEATURE_LOSSES = [
-    { field: "isMainFunction", code: "4004", scope: "macro-only", reason: "Kk \u4E0D\u8F93\u51FA\uFF1B\u4E3B\u529F\u80FD\u6539\u7531\u56FE\u5143\u6392\u5E8F\u8868\u8FBE" },
-    { field: "featureDesc", code: "4003", scope: "macro-only", reason: "Kk \u786C\u5199\u7A7A\u4E32" },
-    { field: "featureSafety", code: "4015", scope: "macro-only", reason: "\u4EC5 ZHe\uFF08\u65E0\u5B8F\u8DEF\u5F84\uFF09\u8865 4015" },
-    { field: "intrinsicallySafety", code: "4008", scope: "macro-only", reason: "\u4EC5 ZHe \u8865 4008" },
-    { field: "terminalLevel", code: "3107", scope: "macro-only", reason: "YHe camelCase\u2192\u7801\u6620\u5C04\u4EC5\u5728 ZHe \u5C3E\u90E8" },
-    { field: "channelCode", code: "3308", scope: "macro-only", reason: "\u540C\u4E0A" },
-    { field: "cableColor", code: "3205", scope: "macro-only", reason: "\u540C\u4E0A" },
-    { field: "cabDiameter", code: "3206", scope: "macro-only", reason: "\u540C\u4E0A" },
-    { field: "cabUnit", code: "3207", scope: "macro-only", reason: "\u540C\u4E0A" },
-    { field: "plugLocationAuto", code: "3316", scope: "macro-only", reason: "Kk \u4ECE attributeRecord \u53D6\uFF0C\u529F\u80FD\u884C\u4E0A\u7684\u503C\u4E0D\u751F\u6548" },
-    { field: "shieldedFrom", code: null, scope: "both", reason: "ADS \u65E0\u6620\u5C04" },
-    { field: "potentialType", code: null, scope: "both", reason: "ADS \u65E0\u6620\u5C04" }
-  ];
-  var MACRO_LOST_FIELDS = new Set(MACRO_FEATURE_LOSSES.filter((l) => l.scope === "macro-only").map((l) => l.field));
-  function extractLostFields(row2) {
-    const lost = {};
-    for (const [k, v] of Object.entries(row2)) {
-      if (!MACRO_LOST_FIELDS.has(k))
-        continue;
-      if (v == null || v === "")
-        continue;
-      if (k === "isMainFunction" && v === false)
-        continue;
-      lost[k] = v;
-    }
-    return lost;
-  }
-  function buildExtension(input) {
-    const { featureRows, plan } = input;
-    const ext = {
-      version: EXTENSION_VERSION,
-      producer: input.producer ?? "openecraft-edz\u2192ads",
-      macro: plan.eligible
-    };
-    if (!plan.eligible) {
-      ext.macroBlockers = plan.blockers.map((b) => b.code);
-    }
-    const remarks = featureRows.map((row2, i) => {
-      const r = { id: Number(row2.id ?? i + 1) };
-      if (row2.featureDefinition)
-        r.featureDefinition = String(row2.featureDefinition);
-      if (row2.linkPointIndex)
-        r.linkPointIndex = String(row2.linkPointIndex);
-      if (row2.linkPointDesc)
-        r.linkPointDesc = String(row2.linkPointDesc);
-      if (plan.eligible) {
-        const lost = extractLostFields(row2);
-        if (Object.keys(lost).length)
-          r.lost = lost;
-        const p = plan.rows.find((x) => x.originalDefinition === String(row2.featureDefinition ?? "") && x.sourcePins.join(" ") === String(row2.linkPointIndex ?? "")) ?? plan.rows[i];
-        if (p) {
-          r.macroSymbol = {
-            name: p.symbol.symbolName,
-            library: p.symbol.symbolLibraryName,
-            variant: p.symbol.variant
-          };
-          r.macroPins = p.pins;
-        }
-      }
-      return r;
-    });
-    if (remarks.length)
-      ext.features = remarks;
-    if (input.overrides?.length)
-      ext.overrides = input.overrides;
-    const notes = [...input.notes ?? [], ...plan.blockers, ...plan.rows.flatMap((r) => r.notes)];
-    if (notes.length) {
-      ext.notes = notes.map((n2) => ({ code: n2.code, message: n2.message }));
-    }
-    return ext;
-  }
-  function summarizeCoverage(parts) {
-    const counts = {
-      sourceAttributes: 0,
-      preservedAttributes: 0,
-      sourceTemplates: 0,
-      parsedTemplates: 0,
-      deviceBoxTemplates: 0,
-      nativeDeviceBoxes: 0,
-      nativeDeviceBoxViews: 0,
-      noteFields: 0,
-      seriesFromNotes: 0,
-      specificationValues: 0,
-      variantValues: 0,
-      components: 0,
-      componentQuantities: 0,
-      unresolvedComponents: 0,
-      nestedProperties: 0,
-      propertyLabels: 0,
-      descriptionEntries: 0,
-      accessoryPositions: 0,
-      externalAccessories: 0,
-      originalPictures: 0,
-      declaredPictures: 0,
-      mappedTemplates: 0,
-      approximateTemplates: 0,
-      describedTemplates: 0,
-      signalConflicts: 0,
-      schematicViews: 0,
-      windowViews: 0,
-      graphicOnlyViews: 0,
-      multilinePrimitives: 0,
-      renderedPrimitives: 0,
-      decodedPins: 0,
-      windowPins: 0,
-      source3DViews: 0,
-      layouts: 0,
-      layoutVariants: 0,
-      pictures: 0,
-      plcBoxes: 0,
-      plcNativeBoxes: 0,
-      plcAddresses: 0,
-      plcNativeAddresses: 0,
-      plcAdaptedBases: 0,
-      plcChannels: 0,
-      plcAddressConflicts: 0,
-      plcViews: 0,
-      plcPins: 0,
-      plcPinsWithUniqueRow: 0,
-      plcNetworkPins: 0,
-      plcHiddenPins: 0
-    };
-    for (const { facts: f } of parts) {
-      counts.sourceAttributes += f.sourceAttributeCount ?? 0;
-      counts.deviceBoxTemplates += f.deviceBoxTemplateCount ?? 0;
-      counts.nativeDeviceBoxes += f.nativeDeviceBoxCount ?? 0;
-      counts.nativeDeviceBoxViews += f.nativeDeviceBoxViewCount ?? 0;
-      counts.noteFields += f.noteFieldCount ?? 0;
-      counts.seriesFromNotes += f.seriesFromNoteCount ?? 0;
-      counts.specificationValues += f.specificationValueCount ?? 0;
-      counts.variantValues += f.variantValueCount ?? 0;
-      counts.accessoryPositions += f.accessoryPositionCount ?? 0;
-      counts.externalAccessories += f.externalAccessoryCount ?? 0;
-      counts.components += f.componentCount ?? 0;
-      counts.componentQuantities += f.componentQuantityCount ?? 0;
-      counts.unresolvedComponents += f.unresolvedComponentCount ?? 0;
-      counts.nestedProperties += f.nestedPropertyCount ?? 0;
-      counts.propertyLabels += f.propertyLabelCount ?? 0;
-      counts.descriptionEntries += f.descriptionEntryCount ?? 0;
-      if (f.originalPicture != null)
-        counts.declaredPictures++;
-      if (f.originalPicture)
-        counts.originalPictures++;
-      if (f.sourcePreserved)
-        counts.preservedAttributes += f.sourceAttributeCount ?? 0;
-      if (f.sourceTemplateCount) {
-        counts.sourceTemplates += f.sourceTemplateCount;
-        counts.parsedTemplates += f.parsedTemplateCount ?? 0;
-        counts.mappedTemplates += f.mappedTemplateCount ?? 0;
-        counts.approximateTemplates += f.approximateRowCount ?? 0;
-        counts.describedTemplates += f.describedRowCount ?? 0;
-        counts.signalConflicts += f.signalConflictRowCount ?? 0;
-      }
-      counts.schematicViews += f.schematicViewCount ?? 0;
-      counts.windowViews += f.windowMacroVariantCount ?? 0;
-      counts.graphicOnlyViews += f.graphicOnlyCount ?? 0;
-      counts.multilinePrimitives += f.multilinePrimCount ?? 0;
-      counts.renderedPrimitives += f.renderedPrimCount ?? 0;
-      counts.decodedPins += f.decodedPinCount ?? 0;
-      counts.windowPins += f.windowPinCount ?? 0;
-      counts.plcBoxes += f.plcBoxCount ?? 0;
-      counts.plcNativeBoxes += f.plcNativeBoxCount ?? 0;
-      counts.plcNativeAddresses += f.plcNativeAddressCount ?? 0;
-      counts.plcAdaptedBases += f.plcAdaptedBaseCount ?? 0;
-      counts.plcAddresses += f.plcAddressCount ?? 0;
-      counts.plcChannels += f.plcChannelCount ?? 0;
-      counts.plcAddressConflicts += f.plcAddressConflictCount ?? 0;
-      counts.plcViews += f.plcViewCount ?? 0;
-      counts.plcPins += f.plcPinCount ?? 0;
-      counts.plcPinsWithUniqueRow += f.plcMappedRowCount ?? 0;
-      counts.plcNetworkPins += f.plcNetworkPinCount ?? 0;
-      counts.plcHiddenPins += f.plcHiddenPinCount ?? 0;
-      counts.source3DViews += f.source3DViewCount ?? 0;
-      counts.layouts += f.layoutCount;
-      counts.layoutVariants += f.layoutVariantCount ?? f.layoutCount;
-      counts.pictures += f.pictureCount;
-    }
-    return counts;
-  }
-  function coverageLines(summary) {
-    const c = summary.coverage;
-    if (!c)
-      return [];
-    const ratio = (n2, total) => total ? `${n2}/${total}\uFF08${(100 * n2 / total).toFixed(1)}%\uFF09` : "\u2014";
-    return [
-      `\u539F\u59CB\u5C5E\u6027\u7559\u5B58 ${ratio(c.preservedAttributes, c.sourceAttributes)}\uFF5C\u529F\u80FD\u6A21\u677F\u89E3\u6790 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
-      ...c.noteFields || c.variantValues ? [`\u53D8\u4F53\u89C4\u683C ${c.variantValues} \u9879\uFF5C\u5907\u6CE8\u5171 ${c.noteFields} \u9879\uFF5C\u5199\u5165\u7CFB\u5217 ${c.seriesFromNotes} \u9879\uFF5C\u5199\u5165\u89C4\u683C\u6587\u672C ${c.specificationValues} \u9879`] : [],
-      ...c.declaredPictures ? [`\u6E05\u5355\u539F\u56FE ${ratio(c.originalPictures, c.declaredPictures)}`] : [],
-      ...c.accessoryPositions ? [`\u4FDD\u7559\u9644\u4EF6\u5F15\u7528 ${c.accessoryPositions} \u6761\uFF5C\u5176\u4E2D\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.externalAccessories} \u6761`] : [],
-      ...c.components ? [`\u5B50\u4EF6\u5F15\u7528 ${c.components} \u6761\uFF5C\u660E\u786E\u6570\u91CF ${c.componentQuantities} \u6761\uFF5C\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.unresolvedComponents} \u6761`] : [],
-      ...c.nestedProperties ? [`\u5D4C\u5957\u5C5E\u6027\u5199\u5165\u89C4\u683C ${ratio(c.propertyLabels, c.nestedProperties)}`] : [],
-      ...c.descriptionEntries ? [`\u89E3\u6790\u63CF\u8FF0\u548C\u5907\u6CE8\u8BED\u8A00\u6761\u76EE ${c.descriptionEntries} \u6761\uFF08\u542B\u4E2D\u6027\u6587\u672C\uFF09`] : [],
-      ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
-      `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C\uFF0C\u7B26\u53F7\u52A0\u8BF4\u660E ${c.describedTemplates} \u884C\uFF0C\u529F\u80FD\u4E0E\u4FE1\u53F7\u51B2\u7A81 ${c.signalConflicts} \u884C`,
-      `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u7EAF\u56FE\u5F62 ${c.graphicOnlyViews} \u4E2A`,
-      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
-      ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
-      ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
-    ];
-  }
-  function buildReport(input) {
-    const issuesByCode = {};
-    let featureRows = 0;
-    let withMacro = 0;
-    for (const p of input.parts) {
-      if (p.facts.macro)
-        withMacro++;
-      featureRows += p.facts.featureRowCount;
-      for (const n2 of p.notes)
-        issuesByCode[n2.code] = (issuesByCode[n2.code] ?? 0) + 1;
-      for (const l of p.losses) {
-        const code = `LOSS_${l.kind.toUpperCase()}`;
-        issuesByCode[code] = (issuesByCode[code] ?? 0) + 1;
-      }
-    }
-    const parts = [...input.parts].sort((a, b) => {
-      const wa = a.losses.length + a.notes.length;
-      const wb = b.losses.length + b.notes.length;
-      if (wa !== wb)
-        return wb - wa;
-      return a.materialNo.localeCompare(b.materialNo);
-    });
-    return {
-      version: 1,
-      producer: input.producer ?? "openecraft-edz\u2192ads",
-      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      summary: {
-        ...input.archive && { archive: input.archive },
-        coverage: summarizeCoverage(input.parts),
-        parts: input.parts.length,
-        withMacro,
-        withoutMacro: input.parts.length - withMacro,
-        candidateSegments: input.parts.reduce((n2, p) => n2 + (p.facts.candidateSegmentCount ?? 0), 0),
-        candidateRoutes: input.parts.reduce((n2, p) => n2 + (p.facts.candidateRouteCount ?? 0), 0),
-        untracedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.untracedSegmentCount ?? 0), 0),
-        routePinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.routePinRowCount ?? 0), 0),
-        blockedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.blockedSegmentCount ?? 0), 0),
-        addressedTransfers: input.parts.reduce((n2, p) => n2 + (p.facts.addressedTransferCount ?? 0), 0),
-        logicRows: input.parts.reduce((n2, p) => n2 + (p.facts.logicRowCount ?? 0), 0),
-        dualPoints: input.parts.reduce((n2, p) => n2 + (p.facts.dualPointCount ?? 0), 0),
-        foldedPoints: input.parts.reduce((n2, p) => n2 + (p.facts.foldedPointCount ?? 0), 0),
-        sharedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.sharedSegmentCount ?? 0), 0),
-        nativeJunctions: input.parts.reduce((n2, p) => n2 + (p.facts.nativeJunctionCount ?? 0), 0),
-        nativeWires: input.parts.reduce((n2, p) => n2 + (p.facts.nativeWireCount ?? 0), 0),
-        windowPins: input.parts.reduce((n2, p) => n2 + (p.facts.windowPinCount ?? 0), 0),
-        windowPinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.uniqueWindowRowCount ?? 0), 0),
-        peGroupMatches: input.parts.reduce((n2, p) => n2 + (p.facts.peGroupMatchCount ?? 0), 0),
-        recoveredReferences: input.parts.reduce((n2, p) => n2 + (p.facts.recoveredReferenceCount ?? 0), 0),
-        unresolvedReferences: input.parts.reduce((n2, p) => n2 + (p.facts.unresolvedReferenceCount ?? 0), 0),
-        unnamedAnchors: input.parts.reduce((n2, p) => n2 + (p.facts.unnamedAnchorCount ?? 0), 0),
-        standaloneWindowMacros: input.parts.filter((p) => p.facts.windowMacroVariantCount).length,
-        featureRows,
-        issuesByCode
-      },
-      adsCaveats: MACRO_FEATURE_LOSSES,
-      parts
-    };
-  }
-  function reportToText(report, maxParts = 20) {
-    const L = [];
-    const s = report.summary;
-    L.push(`\u8F6C\u6362\u62A5\u544A  ${report.producer}  ${report.generatedAt}`);
-    const windows = s.standaloneWindowMacros ?? 0;
-    L.push(`\u90E8\u4EF6 ${s.parts}\uFF5C\u6750\u6599\u6709\u5B8F ${s.withMacro}\uFF5C\u6750\u6599\u65E0\u5B8F ${s.withoutMacro}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F ${windows}\uFF5C\u529F\u80FD\u884C ${s.featureRows}`);
-    L.push(...coverageLines(s));
-    if (s.recoveredReferences || s.unresolvedReferences) {
-      L.push(`\u7B26\u53F7\u5E93\u5F15\u7528\u5DF2\u5B9A\u4F4D ${s.recoveredReferences ?? 0}\uFF5C\u5F85\u89E3\u6790 ${s.unresolvedReferences ?? 0}\uFF5C\u65E0\u4EE3\u53F7\u7AEF\u70B9 ${s.unnamedAnchors ?? 0}`);
-    }
-    if (s.dualPoints || s.foldedPoints) {
-      L.push(`DCP2 ${s.dualPoints ?? 0}\uFF5C\u6309\u65AD\u70B9\u6298\u53E0\u4E3A DCP ${s.foldedPoints ?? 0}\uFF5C\u5B9E\u9A8C\u6027\u5BFC\u7EBF ${s.nativeWires ?? 0}\uFF5CADS \u8F6C\u5411\u8282\u70B9 ${s.nativeJunctions ?? 0}`);
-    }
-    if (s.windowPins) {
-      L.push(`\u7A97\u53E3\u5B8F\u7AEF\u70B9 ${s.windowPins}\uFF5C\u552F\u4E00\u5339\u914D\u6750\u6599\u884C ${s.windowPinsWithUniqueRow ?? 0}`);
-      if (s.peGroupMatches)
-        L.push(`\u5176\u4E2D ${s.peGroupMatches} \u4E2A PE \u7AEF\u70B9\u6309\u8FDE\u7EED\u6A21\u677F\u4F4D\u7F6E\u548C\u591A\u4E2A\u89C6\u56FE\u4E2D\u7684\u4E09\u76F8\u7AEF\u5B50\u7EC4\u5339\u914D`);
-    }
-    if (s.logicRows || s.addressedTransfers || s.candidateSegments || s.blockedSegments) {
-      L.push(`\u7AEF\u5B50\u903B\u8F91\u884C ${s.logicRows ?? 0}\uFF5C\u5DF2\u5B9A\u4F4D\u4F20\u9012\u8BB0\u5F55 ${s.addressedTransfers ?? 0}\uFF5C\u5019\u9009\u8FDE\u63A5\u6BB5 ${s.candidateSegments ?? 0}\uFF5C\u65AD\u70B9\u963B\u6B62 ${s.blockedSegments ?? 0}${s.nativeWires ? "" : "\uFF08\u672A\u751F\u6210\u5BFC\u7EBF\uFF09"}`);
-    }
-    if (s.candidateRoutes || s.untracedSegments) {
-      L.push(`\u5019\u9009\u8DEF\u5F84 ${s.candidateRoutes ?? 0}\uFF5C\u5339\u914D\u6750\u6599\u884C\u7684\u8DEF\u5F84\u7AEF\u70B9 ${s.routePinsWithUniqueRow ?? 0}\uFF5C\u5171\u7528\u6BB5 ${s.sharedSegments ?? 0}\uFF5C\u672A\u6210\u8DEF\u5F84\u7684\u5019\u9009\u6BB5 ${s.untracedSegments ?? 0}`);
-    }
-    const issues = Object.entries(s.issuesByCode).sort((a, b) => b[1] - a[1]);
-    if (issues.length) {
-      L.push("");
-      L.push("\u95EE\u9898\u6C47\u603B\uFF1A");
-      for (const [code, n2] of issues)
-        L.push(`  ${code}  \xD7${n2}`);
-    }
-    const flagged = report.parts.filter((p) => p.losses.length || p.notes.length);
-    if (flagged.length) {
-      L.push("");
-      L.push(`\u9700\u5173\u6CE8\u7684\u90E8\u4EF6\uFF08${flagged.length}\uFF0C\u5217\u524D ${Math.min(maxParts, flagged.length)}\uFF09\uFF1A`);
-      for (const p of flagged.slice(0, maxParts)) {
-        L.push(`  ${p.materialNo}${p.name ? " \u2014 " + p.name : ""}`);
-        for (const n2 of p.notes)
-          L.push(`    [${n2.code}] ${n2.message}`);
-        for (const l of p.losses)
-          L.push(`    [\u4E22\u5931\xB7${l.kind}] ${l.message}`);
-      }
-    }
-    L.push("");
-    L.push("ADS \u4FA7\u5DF2\u77E5\u635F\u5931\uFF08\u5B8F\u8DEF\u5F84\uFF09\uFF1A");
-    for (const c of report.adsCaveats) {
-      L.push(`  ${c.field}${c.code ? "(" + c.code + ")" : ""} \u2014 ${c.reason}${c.scope === "both" ? "\uFF3B\u4E24\u6761\u8DEF\u5F84\u90FD\u4E22\uFF3D" : ""}`);
-    }
-    return L.join("\n");
-  }
-
-  // packages/ads-mapper/dist/name-override.js
-  function kindOfDefinition(name) {
-    const s = String(name ?? "");
-    if (/^常开触点/.test(s))
-      return "no";
-    if (/^常闭触点/.test(s))
-      return "nc";
-    return null;
-  }
-  var NO_DEFINITION = "\u5E38\u5F00\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
-  var NC_DEFINITION = "\u5E38\u95ED\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
-  function templateContacts(rows) {
-    const kinds2 = rows.map((r) => {
-      const byDef = kindOfDefinition(String(r.featureDefinition ?? ""));
-      if (byDef)
-        return byDef;
-      const pins = String(r.linkPointIndex ?? "").split(/[\s¶]+/).filter(Boolean);
-      const sem = pins.length ? pinSemantics(pins) : null;
-      if (sem?.kind === "no" || sem?.kind === "nc")
-        return sem.kind;
-      return null;
-    });
-    return {
-      no: kinds2.filter((k) => k === "no").length,
-      nc: kinds2.filter((k) => k === "nc").length,
-      kinds: kinds2
-    };
-  }
-  function applyNameOverride(part, rows, policy = "off") {
-    if (policy === "off" || !rows.length)
-      return { rows: [...rows], records: [] };
-    const decl = [part.name, part.description, part.type_number].map((s) => declaredContacts(s ?? "")).find((d) => d != null) ?? null;
-    if (!decl)
-      return { rows: [...rows], records: [] };
-    const tpl = templateContacts(rows);
-    if (tpl.kinds.some((k) => k === null))
-      return { rows: [...rows], records: [] };
-    if (tpl.no === decl.no && tpl.nc === decl.nc)
-      return { rows: [...rows], records: [] };
-    if (tpl.no + tpl.nc !== decl.no + decl.nc)
-      return { rows: [...rows], records: [] };
-    const groups = auxPinGroups(decl);
-    if (groups.length !== rows.length)
-      return { rows: [...rows], records: [] };
-    const records = [];
-    const out = rows.map((row2, i) => {
-      const want = decl.order[i];
-      const have = tpl.kinds[i];
-      const pins = groups[i];
-      const next = { ...row2 };
-      if (have !== want) {
-        const toDef = want === "no" ? NO_DEFINITION : NC_DEFINITION;
-        records.push({
-          field: `features[${i}].featureDefinition`,
-          from: row2.featureDefinition ?? null,
-          to: toDef,
-          reason: `\u540D\u79F0\u58F0\u660E ${decl.no}NO+${decl.nc}NC\uFF0C\u5382\u5546\u6A21\u677F\u4E3A ${tpl.no}NO+${tpl.nc}NC\uFF0C\u4EE5\u540D\u79F0\u4E3A\u51C6`
-        });
-        next.featureDefinition = toDef;
-        const toSym = want === "no" ? "S" : "O";
-        if (row2.symbolName !== toSym) {
-          records.push({
-            field: `features[${i}].symbolName`,
-            from: row2.symbolName ?? null,
-            to: toSym,
-            reason: "\u7B26\u53F7\u968F\u529F\u80FD\u5B9A\u4E49\u7EA0\u6B63"
-          });
-          next.symbolName = toSym;
-          next.symbolLibraryName = row2.symbolLibraryName || "IEC_SYS_Symbol";
-        }
-      }
-      const fromPins = String(row2.linkPointIndex ?? "");
-      const toPins = pins.join(" ");
-      if (fromPins !== toPins) {
-        records.push({
-          field: `features[${i}].linkPointIndex`,
-          from: fromPins || null,
-          to: toPins,
-          reason: "\u8FDE\u63A5\u70B9\u4EE3\u53F7\u6309\u540D\u79F0\u58F0\u660E\u7684\u89E6\u70B9\u7C7B\u578B\u91CD\u6392\uFF08EPLAN \u60EF\u4F8B NO=13/14\u2026\u3001NC=21/22\u2026\uFF09"
-        });
-        next.linkPointIndex = toPins;
-      }
-      return next;
-    });
-    return { rows: out, records };
   }
 
   // packages/ads-mapper/dist/symbol-number-data.js
@@ -27614,6 +27028,915 @@ var EdzMapper = (() => {
     "SPECIAL;4"
   ];
 
+  // packages/ads-mapper/dist/ema-editable.js
+  var targets = new Set(SYMBOL_NUMBER_ENTRIES.flatMap((s) => s.variants.map((letter) => [s.symbolLibraryName, s.symbolName, letter].join("/"))));
+  var finite = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  var multi = (s) => s.replace(/;/g, "") ? s.replace(/;/g, "\xB6") : "";
+  var same2 = (a, b) => Math.abs(a.x - b.x) <= 1e-3 && Math.abs(a.y - b.y) <= 1e-3;
+  var signs = ["A", "B", "C", "D", "A", "D", "C", "B"];
+  var steps = { A: [0, -1], B: [-1, 0], C: [0, 1], D: [1, 0] };
+  var controls = /* @__PURE__ */ new Map([
+    ["O42/SPECIAL/66/0", "TOUR/A"],
+    ["O42/SPECIAL/66/1", "TOUR/B"],
+    ["O59/SPECIAL/308/0", "CDP/A"],
+    ["O130/SPECIAL/75/0", "COST/A"],
+    ["O130/SPECIAL/75/2", "COST/C"],
+    ["O130/SPECIAL/78/0", "TST/A"],
+    ["O130/SPECIAL/78/2", "TST/C"]
+  ]);
+  var components2 = /* @__PURE__ */ new Map([
+    ["1", "S"],
+    ["2", "O"],
+    ["35", "SSD"],
+    ["50", "F1"],
+    ["56", "G22"],
+    ["57", "G32"],
+    ["99", "VTHY3"],
+    ["119", "RST2"],
+    ["312", "A3FILTER"],
+    ["1012", "W3"],
+    ["1025", "G33"]
+  ]);
+  function groupTerminals(r, ref, groups) {
+    const labels = ref.designations;
+    if (!r.plug || r.definition.join("/") !== "300/4/1" || labels.length < 2 || labels.some((n2) => !n2.trim() || /^\.+$/.test(n2)) || new Set(labels).size !== labels.length)
+      return;
+    const names2 = labels.map((n2) => r.plug + "." + n2);
+    const hits = groups.filter((g) => g.object === r.object && g.plug === r.plug && JSON.stringify(g.terminals) === JSON.stringify(names2));
+    return hits.length === 1 ? names2 : void 0;
+  }
+  function addEnvelopes(v, prims) {
+    for (const r of v.ema_functions ?? []) {
+      const f = r.plc_envelope;
+      if (!f || r.library !== "SPECIAL" || r.master !== "14" || r.orientation !== "0" || r.definition.join("/") !== "301/1/1" || !finite(r.placement) || !same2(r.placement, f) || !Number.isFinite(f.width) || !Number.isFinite(f.height) || f.width < 1 || f.height < 1)
+        continue;
+      const { x, y, width, height } = f;
+      if (prims.some((p) => matchesBoxBorder(p, { ...f, mark: "" })))
+        continue;
+      const poly = {
+        dashed: true,
+        closed: true,
+        fill: false,
+        pts: [
+          { x, y },
+          { x: x + width, y },
+          { x: x + width, y: y + height },
+          { x, y: y + height }
+        ]
+      };
+      prims.push({ Poly: poly });
+    }
+  }
+  function editableDrawing(v, prims, geo, prefix, groups) {
+    const shapes = [...geo.shapes];
+    const graphs = [];
+    const bindings2 = [];
+    const resolved = /* @__PURE__ */ new Set();
+    const [dx, dy] = geo.originShift;
+    const rep = repCodeFromEplanFuncType(v.function_type);
+    const records = v.ema_functions ?? [];
+    const raw = (v.unresolved ?? []).filter((value) => {
+      const r = value;
+      return !!r?.object && !!r.master && !!r.record && finite(r.placement) && Array.isArray(r.designations) && Array.isArray(r.descriptions);
+    });
+    const ids = /* @__PURE__ */ new Set();
+    const repeated = /* @__PURE__ */ new Set();
+    for (const r of [...records, ...raw.filter((u) => u.record !== "O17")]) {
+      if (ids.has(r.object))
+        repeated.add(r.object);
+      ids.add(r.object);
+    }
+    const refs = /* @__PURE__ */ new Map();
+    for (const r of raw) {
+      if (refs.has(r.object))
+        repeated.add(r.object);
+      refs.set(r.object, r);
+    }
+    const anchors = new Map((v.library_anchors ?? []).filter((a) => a.applied).map((a) => [a.source.object, a]));
+    const removed = /* @__PURE__ */ new Set();
+    const drawing2 = contactDrawing(prims);
+    function place(object, master, role, pos, name, variant, label2 = "", description = "", plug = "", slot, terminals) {
+      const lib = master.startsWith("IEC_symbol/") ? LIB_IEC : LIB_SPECIAL;
+      if (!object || repeated.has(object) || !finite(pos) || rep !== 1 && rep !== 2 && rep !== 4 || !targets.has([lib, name, variant].join("/")))
+        return;
+      const id = prefix + "s" + (graphs.length + 1);
+      const symbolInfo = {
+        symbolLibraryName: lib,
+        symbolName: name,
+        variant,
+        variantName: variant,
+        representationType: rep
+      };
+      const graph = {
+        id,
+        type: "symbol",
+        rotation: 0,
+        position: [pos.x + dx, pos.y + dy],
+        symbolInfo,
+        fields: { mainFunction: false },
+        ...plug && { param: { plugLocation: plug, plugLocationAuto: plug } },
+        attributeRecord: {
+          ...label2 && { 3003: label2 },
+          ...description && { 3004: description },
+          ...plug && { 3301: plug, 3316: plug }
+        }
+      };
+      graphs.push(graph);
+      bindings2.push({ object, master, graphId: id, position: pos, role, slot, terminals });
+      return graph;
+    }
+    for (const ref of raw) {
+      const target = controls.get(ref.record + "/" + ref.master);
+      if (!target || ref.designations?.length || ref.descriptions?.length || ref.plug || !ref.object.startsWith(ref.record.slice(1) + "/"))
+        continue;
+      const [name, variant] = target.split("/");
+      if (place(ref.object, ref.master, "control", ref.placement, name, variant))
+        resolved.add(ref.object);
+    }
+    const frames = [];
+    const pins = v.symbol.pins ?? [];
+    const unbound = /* @__PURE__ */ new Map();
+    const sourcePins = /* @__PURE__ */ new Map();
+    pins.forEach((p, i) => {
+      const object = p.source_object ?? v.topology?.ports[i]?.object;
+      const index = object ? sourcePins : unbound;
+      const key3 = object ?? p.label;
+      const list = index.get(key3) ?? [];
+      list.push(p);
+      index.set(key3, list);
+    });
+    for (const r of records) {
+      const pos = r.placement;
+      if (!finite(pos) || !r.object?.startsWith("17/") || /[¶\r\n]/.test(r.plug + r.designation + r.description) || repeated.has(r.object) || r.library !== (r.special ? "SPECIAL" : "IEC_symbol") || !/^[0-7]$/.test(r.orientation))
+        continue;
+      const master = [r.library, r.master, r.orientation].join("/");
+      const ref = refs.get(r.object);
+      const tuple = r.definition.join("/");
+      const letter = signs[Number(r.orientation)];
+      const [sx, sy] = steps[letter];
+      const offset = (d) => ({ x: pos.x + d * sx, y: pos.y + d * sy });
+      if (ref && (ref.record !== "O17" || ref.master !== master || !finite(ref.placement) || !same2(pos, ref.placement) || ref.plug !== r.plug || ref.designations.join(";") !== r.designation || ref.descriptions.join(";") !== r.description))
+        continue;
+      if (r.special && r.orientation === "0" && (r.plc_frame || r.device_frame || r.plc_envelope)) {
+        frames.push(r);
+        continue;
+      }
+      const emit = (point, name, orient, label2, desc, slot, terminals) => place(r.object, master, terminals ? "group" : "contact", point, name, orient, label2 === "." ? "" : label2, desc, r.plug, slot, terminals);
+      if (ref) {
+        const [label2, tail] = ref.designations;
+        const single = label2 && label2 !== "." && ref.designations.length === 2 && tail === "" && ref.descriptions.length <= 2 && !ref.descriptions[1];
+        const desc = ref.descriptions[0] ?? "";
+        if (master === "IEC_symbol/1573/0" && tuple === "430/1/1" && single && !r.plug && emit(pos, "ANT", "A", label2, desc, 1))
+          resolved.add(r.object);
+        if (master === "SPECIAL/23/2" && tuple === "300/99/0" && single && r.plug && emit(pos, "PLCCP", "C", label2, desc, 1))
+          resolved.add(r.object);
+        const bank = v.function_type === 2 && master === "SPECIAL/236/2";
+        const overview = v.function_type === 4 && master === "SPECIAL/13/7";
+        const terminals = (bank || overview) && groupTerminals(r, ref, groups);
+        if (terminals && emit(bank ? offset(4) : { x: pos.x + 2, y: pos.y }, "NWB1CPPOJIC", bank ? "C" : "D", "", "", void 0, terminals))
+          resolved.add(r.object);
+        continue;
+      }
+      const a = anchors.get(r.object);
+      const linked = sourcePins.get(r.object) ?? [];
+      if (a) {
+        if (a.source.record !== "O17" || a.source.master !== master || !same2(pos, a.source.placement) || a.source.plug !== r.plug || a.source.designations.join(";") !== r.designation || a.source.descriptions.join(";") !== r.description || a.slots.length !== linked.length || !linked.every((p, i) => p.source_slot === i + 1 && !p.internal && finite(p.pos) && same2(p.pos, { x: pos.x + a.slots[i][0], y: pos.y - a.slots[i][1] })))
+          continue;
+        if (!r.special) {
+          const name = components2.get(r.master);
+          const contact = r.master === "195" && tuple === "201/1/2";
+          if (contact && a.name === "SH" || name && name === a.name)
+            place(r.object, master, "component", pos, contact ? "S" : a.name, String.fromCharCode(65 + Number(r.orientation)), multi(r.designation), multi(r.description), r.plug);
+          continue;
+        }
+        if (r.master === "22" && a.slots.length === 2 && tuple.startsWith("1302/2/")) {
+          emit(pos, "DCP2", letter, multi(r.designation), multi(r.description));
+          continue;
+        }
+        const network3 = r.master === "36" && tuple === "300/4/5" || r.master === "236" && tuple === "300/4/1";
+        const device3 = ["427", "512", "529"].includes(r.master) && tuple === "1302/99/1" || r.master === "408" && tuple.startsWith("1302/1/");
+        const plc3 = ["385", "43", "13"].includes(r.master) && tuple.startsWith("300/");
+        if (!network3 && !device3 && !plc3)
+          continue;
+        for (const [i, pin] of linked.entries()) {
+          const variant = { 1: "A", 2: "D", 4: "C", 8: "B" }[a.slots[i][2]];
+          emit(pin.pos, network3 ? "NWB1CPPOJIC" : device3 ? "DCP" : "PLCCP", variant, a.source.designations[i] ?? "", a.source.descriptions[i] ?? "", i + 1);
+        }
+        continue;
+      }
+      const device2 = ["17", "22"].includes(r.master) && tuple.startsWith("1302/");
+      const plc2 = ["13", "34", "35"].includes(r.master) && tuple.startsWith("300/");
+      if (!r.special || !device2 && !plc2)
+        continue;
+      const names2 = r.designation.split(";");
+      const dual = r.master === "22";
+      if (names2.length > (dual ? 2 : 1) || names2.some((n2) => n2 && n2 !== names2[0]))
+        continue;
+      const expected = names2[0] && r.plug ? r.plug + "." + names2[0] : names2[0];
+      const actual = linked.length ? linked : (unbound.get(expected) ?? []).filter((p) => same2(p.pos, offset(4)) || dual && same2(p.pos, offset(-2)));
+      if (actual.length !== (dual ? 2 : 1) || actual.some((p) => p.internal || p.label !== expected) || !actual.some((p) => same2(p.pos, offset(4))) || dual && !actual.some((p) => same2(p.pos, offset(-2))))
+        continue;
+      const target = dual ? "DCP2" : device2 ? "DCP" : r.master === "35" ? "NWB1CPPOJIC" : "PLCCP";
+      if (!emit(dual ? pos : offset(4), target, letter, multi(r.designation), multi(r.description), 1))
+        continue;
+      for (const i of drawing2.contact(pos, offset(4), dual ? offset(-2) : void 0))
+        removed.add(i);
+    }
+    for (const r of frames) {
+      const bounds = r.device_frame ?? r.plc_frame ?? r.plc_envelope;
+      const { x, y, width, height } = bounds;
+      if (![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1)
+        continue;
+      const master = "SPECIAL/" + r.master + "/0";
+      const ref = refs.get(r.object);
+      if (ref && (!same2(ref.placement, bounds) || r.designation.replace(/;/g, "") || r.description.replace(/;/g, "") || !["SPECIAL/14/0", "SPECIAL/0/0"].includes(master)))
+        continue;
+      const found = prims.flatMap((p, i) => matchesBoxBorder(p, { ...bounds, mark: "" }) ? [i] : []);
+      if (found.length !== 1)
+        continue;
+      const id = prefix + (found[0] + 1);
+      const border = shapes.find((g) => g.id === id && g.type === "polygon");
+      if (!border)
+        continue;
+      const members = graphs.filter((g) => {
+        const [px2, py] = g.position.map(Number);
+        return !g.boxGraph && ["DCP", "NWB1CPPOJIC", "PLCCP", "DCP2"].includes(g.symbolInfo.symbolName) && px2 >= x + dx - 1e-3 && px2 <= x + dx + width + 1e-3 && py >= y + dy - 1e-3 && py <= y + dy + height + 1e-3;
+      });
+      if (!r.plc_envelope && frames.length === 1 && members.some((g) => g.symbolInfo.symbolName === "DCP")) {
+        const box = place(r.object, master, "frame", { x, y }, r.device_frame ? "DC" : "PLCC", "A");
+        if (!box)
+          continue;
+        Object.assign(box, { width, height, fields: { mainFunction: true, bpDirection: "In/Out" } });
+        removed.add(found[0]);
+        for (const g of members)
+          g.boxGraph = box.id;
+      } else {
+        bindings2.push({ object: r.object, master, graphId: id, role: "outline", position: { x, y } });
+      }
+      if (ref)
+        resolved.add(r.object);
+    }
+    const erased = new Set([...removed].map((i) => prefix + (i + 1)));
+    return {
+      graphs: [...shapes.filter((g) => !erased.has(g.id)), ...graphs],
+      bindings: bindings2,
+      resolved: [...resolved],
+      symbols: graphs.length
+    };
+  }
+  function checkDrawingBindings(graphs, extra, rep, letter, artwork) {
+    const d = extra?.edzGraphic;
+    if (!d || typeof d !== "object" || !("bindings" in d))
+      return true;
+    if (!Array.isArray(d.bindings) || !Array.isArray(d.resolved) || !Array.isArray(d.originShift) || d.originShift.length !== 2 || !d.originShift.every(Number.isFinite) || macroRepFromEplanFuncType(d.functionType) !== rep || macroVariantLetter(d.variantId) !== letter)
+      return false;
+    const ids = new Map(graphs.map((g) => [g?.id, g]));
+    const used = /* @__PURE__ */ new Set();
+    const objects = /* @__PURE__ */ new Set();
+    let count = 0;
+    for (const b of d.bindings) {
+      const g = ids.get(b?.graphId);
+      if (!g || used.has(g.id) || !b.object || !finite(b.position))
+        return false;
+      used.add(g.id);
+      objects.add(b.object);
+      if (b.role === "outline") {
+        if (g.type !== "polygon" || !g.svg)
+          return false;
+        continue;
+      }
+      const s = g.symbolInfo;
+      if (g.type !== "symbol" || !s || !Array.isArray(g.position) || s.representationType !== repCodeFromEplanFuncType(d.functionType) || !targets.has([s.symbolLibraryName, s.symbolName, s.variantName].join("/")) || !same2({ x: Number(g.position[0]) - d.originShift[0], y: Number(g.position[1]) - d.originShift[1] }, b.position))
+        return false;
+      count++;
+    }
+    if (d.artwork && (count || !artwork.has(JSON.stringify([d.artwork.refKey, d.artwork.variant]))))
+      return false;
+    return ids.size === graphs.length && count === d.symbols && count === graphs.filter((g) => g?.type === "symbol").length && new Set(d.resolved).size === d.resolved.length && d.resolved.every((id) => objects.has(id));
+  }
+
+  // packages/ads-mapper/dist/ema-graphics.js
+  function edzGraphicViews(part, native, groups = groupedPorts(part), artwork) {
+    const variants = [];
+    const sources = (part.variants ?? []).filter((v) => {
+      const rep = macroRepFromEplanFuncType(v.function_type);
+      return rep && isSchematicRep(rep);
+    });
+    const path = sources[0]?.macro_source?.path;
+    const views = [];
+    if (!path?.toLowerCase().endsWith(".ema") || sources.some((v) => v.macro_source?.path !== path)) {
+      return { variants, views };
+    }
+    const keys = /* @__PURE__ */ new Map();
+    for (const v of sources) {
+      const key3 = v.function_type + ":" + v.variant_id;
+      keys.set(key3, keys.has(key3) ? null : v);
+    }
+    for (const v of keys.values()) {
+      if (!v?.macro_source?.attr || !v.symbol?.key?.startsWith("user:ema:"))
+        continue;
+      const representationType = macroRepFromEplanFuncType(v.function_type);
+      const name = macroVariantLetter(v.variant_id);
+      if (!name || native.some((n2) => n2.representationType === representationType && n2.type === name))
+        continue;
+      const visible = v.symbol.prims.filter((p) => !("Text" in p && !p.Text.text?.trim()));
+      const tagFields = [];
+      const prims = visible.filter((p) => {
+        if (!("Field" in p && p.Field?.kind === "Tag"))
+          return true;
+        tagFields.push(p.Field);
+        return false;
+      });
+      const omittedFields = tagFields.length;
+      addEnvelopes(v, prims);
+      const prefix = "g" + v.function_type + name;
+      const geo = drawing(v, prims, prefix);
+      if (!geo)
+        continue;
+      const { graphs, bindings: bindings2, symbols, resolved } = editableDrawing(v, prims, geo, prefix, groups.get(v) ?? []);
+      const unresolved = (v.unresolved?.length ?? 0) - resolved.length;
+      const pinless = !symbols && !unresolved && !v.symbol.pins?.length && !v.connection_markers?.length && !v.devices?.length && (v.ema_functions ?? []).every((r) => bindings2.some((b) => b.object === r.object && b.role === "outline"));
+      const view = {
+        functionType: v.function_type,
+        variantId: v.variant_id,
+        omittedFields,
+        symbols,
+        resolved,
+        unresolved,
+        pinless: false
+      };
+      const anchors = (v.symbol.pins ?? []).flatMap((p) => p.source_object && p.source_slot ? [{
+        object: p.source_object,
+        slot: p.source_slot,
+        pos: p.pos,
+        label: p.label,
+        unnamed: p.unnamed,
+        description: p.description
+      }] : []);
+      const extra = { edzGraphic: {
+        functionType: v.function_type,
+        variantId: v.variant_id,
+        omittedFields,
+        symbols,
+        resolved,
+        unresolved,
+        originShift: geo.originShift,
+        bindings: bindings2,
+        ...tagFields.length && { tagFields },
+        ...anchors.length && { anchors }
+      } };
+      const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [], extra });
+      const window = { name, type: name, representationType, content };
+      view.pinless = pinless && !!artwork?.(v, prims, window);
+      variants.push(window);
+      views.push(view);
+    }
+    return { variants, views };
+  }
+  function drawing(v, prims, prefix) {
+    for (const item of v.connections?.interruptions ?? []) {
+      const { label: label2, pos } = item;
+      if (!label2 || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
+        return null;
+      prims.push({ Text: { text: label2, pos, size: 2.5, anchor: "Left" } });
+    }
+    const geo = symbolToEaShapes({ ...v.symbol, prims }, { prefix, allowFlatDrawing: true });
+    if (!geo || geo.renderedPrimCount !== prims.length || geo.shapes.some((g) => g.type === "picture"))
+      return null;
+    return geo;
+  }
+  function graphicWindows(part) {
+    const variants = [];
+    for (const v of part.variants ?? []) {
+      const representationType = macroRepFromEplanFuncType(v.function_type);
+      if (!representationType || !isSchematicRep(representationType))
+        continue;
+      const name = macroVariantLetter(v.variant_id);
+      if (!name || v.symbol.pins?.length || v.ema_functions?.length || v.unresolved?.length || v.devices?.length || v.connection_markers?.length || v.transfers?.length || Object.keys(v.connections ?? {}).some((k) => k !== "interruptions"))
+        return null;
+      const geo = drawing(v, [...v.symbol.prims], name + "g");
+      if (!geo)
+        return null;
+      const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [] });
+      variants.push({ name, type: name, representationType, content });
+    }
+    return variants.length ? variants : null;
+  }
+
+  // packages/ads-mapper/dist/macro-content.js
+  var MM_TO_PX = 5;
+  var ROW_PITCH_MM = 40;
+  var ORIGIN_MM = [100, 100];
+  var PIN_SEPARATOR = "\xB6";
+  function macroVariant(rows, opts = {}) {
+    if (!rows.length)
+      return null;
+    const prefix = opts.idPrefix ?? "m";
+    const pitch = opts.rowPitchMm ?? ROW_PITCH_MM;
+    const name = opts.variantName ?? "A";
+    const graphs = [];
+    rows.forEach((row2, i) => {
+      const x = ORIGIN_MM[0];
+      const y = ORIGIN_MM[1] + i * pitch;
+      const graph = {
+        id: `${prefix}sym${i + 1}`,
+        type: "symbol",
+        // nHe 的 symbol 分支：`o.position=[$p(u),$p(s)]`（$p = ×5）
+        // ⇒ 此处必须写 mm，写 px 会被放大 5 倍。
+        position: [x, y],
+        rotation: 0,
+        symbolInfo: {
+          symbolLibraryName: row2.symbol.symbolLibraryName,
+          symbolName: row2.symbol.symbolName,
+          // FHe 读 variant ?? variantName，两者都给更稳
+          variant: row2.symbol.variant,
+          variantName: row2.symbol.variant
+        },
+        fields: {
+          featureDefinition: row2.featureDefinition,
+          mainFunction: row2.isMain
+        }
+      };
+      if (row2.pins?.length) {
+        graph.param = {
+          pins: row2.pins.map((index, k) => ({
+            id: k + 1,
+            type: "none",
+            index,
+            desc: "",
+            rotation: 0,
+            direction: k % 2 === 0 ? "up" : "down",
+            offset: [0, k % 2 === 0 ? -25 : 25]
+          }))
+        };
+      }
+      graphs.push(graph);
+    });
+    for (const [i, sh] of (opts.extraShapes ?? []).entries()) {
+      graphs.push({
+        id: `${prefix}sh${i + 1}`,
+        type: sh.type ?? "line",
+        svg: sh.svg
+      });
+    }
+    const content = {
+      graphs,
+      wires: [],
+      linkInfos: [],
+      // CHe 会按解析到的 variantId 重建；这里留空
+      defs: []
+    };
+    return {
+      name,
+      type: name,
+      representationType: "Multi-line",
+      content: JSON.stringify(content)
+    };
+  }
+  function estimateMacroSize(rows, rowPitchMm = ROW_PITCH_MM) {
+    const h = Math.max(rowPitchMm, rows.length * rowPitchMm);
+    const w = rowPitchMm;
+    return { widthMm: w, heightMm: h, widthPx: w * MM_TO_PX, heightPx: h * MM_TO_PX };
+  }
+  function attributeTextGraph(id, code, positionMm) {
+    const names2 = { 22001: "\u90E8\u4EF6\u7F16\u53F7[1]", 22002: "\u578B\u53F7[1]", 22003: "\u8BA2\u8D27\u53F7[1]" };
+    return {
+      id,
+      type: "dynamicText",
+      text: names2[code],
+      position: positionMm,
+      binding: { code, name: names2[code] }
+    };
+  }
+
+  // packages/ads-mapper/dist/macro-category.js
+  var MACRO_CATEGORIES = ["WINDOW_MACRO", "SYMBOL_MACRO", "PAGE_MACRO"];
+  function macroExtension(path) {
+    const m = /\.([A-Za-z0-9]+)$/.exec(path.trim());
+    return m ? m[1].toLowerCase() : "";
+  }
+  function categoryFromMacroPath(path) {
+    const p = (path ?? "").trim();
+    if (!p)
+      return { category: "SYMBOL_MACRO", basis: "synthesized" };
+    const ext = macroExtension(p);
+    if (ext === "ema")
+      return { category: "WINDOW_MACRO", basis: "vendor-ema", sourcePath: p };
+    if (ext === "ems")
+      return { category: "SYMBOL_MACRO", basis: "vendor-ems", sourcePath: p };
+    if (ext === "emp")
+      return { category: "PAGE_MACRO", basis: "vendor-other", sourcePath: p };
+    return { category: "SYMBOL_MACRO", basis: "vendor-other", sourcePath: p };
+  }
+  function isSchematicMacroSource(functionType) {
+    return functionType === EPLAN_FUNC_TYPE.MULTI_LINE || functionType === EPLAN_FUNC_TYPE.SINGLE_LINE || functionType === EPLAN_FUNC_TYPE.OVERVIEW;
+  }
+
+  // packages/ads-mapper/dist/report.js
+  var EXTENSION_KEY = "edzImport";
+  var EXTENSION_VERSION = 1;
+  var MACRO_FEATURE_LOSSES = [
+    { field: "isMainFunction", code: "4004", scope: "macro-only", reason: "Kk \u4E0D\u8F93\u51FA\uFF1B\u4E3B\u529F\u80FD\u6539\u7531\u56FE\u5143\u6392\u5E8F\u8868\u8FBE" },
+    { field: "featureDesc", code: "4003", scope: "macro-only", reason: "Kk \u786C\u5199\u7A7A\u4E32" },
+    { field: "featureSafety", code: "4015", scope: "macro-only", reason: "\u4EC5 ZHe\uFF08\u65E0\u5B8F\u8DEF\u5F84\uFF09\u8865 4015" },
+    { field: "intrinsicallySafety", code: "4008", scope: "macro-only", reason: "\u4EC5 ZHe \u8865 4008" },
+    { field: "terminalLevel", code: "3107", scope: "macro-only", reason: "YHe camelCase\u2192\u7801\u6620\u5C04\u4EC5\u5728 ZHe \u5C3E\u90E8" },
+    { field: "channelCode", code: "3308", scope: "macro-only", reason: "\u540C\u4E0A" },
+    { field: "cableColor", code: "3205", scope: "macro-only", reason: "\u540C\u4E0A" },
+    { field: "cabDiameter", code: "3206", scope: "macro-only", reason: "\u540C\u4E0A" },
+    { field: "cabUnit", code: "3207", scope: "macro-only", reason: "\u540C\u4E0A" },
+    { field: "plugLocationAuto", code: "3316", scope: "macro-only", reason: "Kk \u4ECE attributeRecord \u53D6\uFF0C\u529F\u80FD\u884C\u4E0A\u7684\u503C\u4E0D\u751F\u6548" },
+    { field: "shieldedFrom", code: null, scope: "both", reason: "ADS \u65E0\u6620\u5C04" },
+    { field: "potentialType", code: null, scope: "both", reason: "ADS \u65E0\u6620\u5C04" }
+  ];
+  var MACRO_LOST_FIELDS = new Set(MACRO_FEATURE_LOSSES.filter((l) => l.scope === "macro-only").map((l) => l.field));
+  function extractLostFields(row2) {
+    const lost = {};
+    for (const [k, v] of Object.entries(row2)) {
+      if (!MACRO_LOST_FIELDS.has(k))
+        continue;
+      if (v == null || v === "")
+        continue;
+      if (k === "isMainFunction" && v === false)
+        continue;
+      lost[k] = v;
+    }
+    return lost;
+  }
+  function buildExtension(input) {
+    const { featureRows, plan } = input;
+    const ext = {
+      version: EXTENSION_VERSION,
+      producer: input.producer ?? "openecraft-edz\u2192ads",
+      macro: plan.eligible
+    };
+    if (!plan.eligible) {
+      ext.macroBlockers = plan.blockers.map((b) => b.code);
+    }
+    const remarks = featureRows.map((row2, i) => {
+      const r = { id: Number(row2.id ?? i + 1) };
+      if (row2.featureDefinition)
+        r.featureDefinition = String(row2.featureDefinition);
+      if (row2.linkPointIndex)
+        r.linkPointIndex = String(row2.linkPointIndex);
+      if (row2.linkPointDesc)
+        r.linkPointDesc = String(row2.linkPointDesc);
+      if (plan.eligible) {
+        const lost = extractLostFields(row2);
+        if (Object.keys(lost).length)
+          r.lost = lost;
+        const p = plan.rows.find((x) => x.originalDefinition === String(row2.featureDefinition ?? "") && x.sourcePins.join(" ") === String(row2.linkPointIndex ?? "")) ?? plan.rows[i];
+        if (p) {
+          r.macroSymbol = {
+            name: p.symbol.symbolName,
+            library: p.symbol.symbolLibraryName,
+            variant: p.symbol.variant
+          };
+          r.macroPins = p.pins;
+        }
+      }
+      return r;
+    });
+    if (remarks.length)
+      ext.features = remarks;
+    if (input.overrides?.length)
+      ext.overrides = input.overrides;
+    const notes = [...input.notes ?? [], ...plan.blockers, ...plan.rows.flatMap((r) => r.notes)];
+    if (notes.length) {
+      ext.notes = notes.map((n2) => ({ code: n2.code, message: n2.message }));
+    }
+    return ext;
+  }
+  function summarizeCoverage(parts) {
+    const counts = {
+      sourceAttributes: 0,
+      preservedAttributes: 0,
+      sourceTemplates: 0,
+      parsedTemplates: 0,
+      deviceBoxTemplates: 0,
+      nativeDeviceBoxes: 0,
+      nativeDeviceBoxViews: 0,
+      noteFields: 0,
+      seriesFromNotes: 0,
+      specificationValues: 0,
+      variantValues: 0,
+      components: 0,
+      componentQuantities: 0,
+      unresolvedComponents: 0,
+      nestedProperties: 0,
+      propertyLabels: 0,
+      descriptionEntries: 0,
+      accessoryPositions: 0,
+      externalAccessories: 0,
+      originalPictures: 0,
+      declaredPictures: 0,
+      mappedTemplates: 0,
+      approximateTemplates: 0,
+      describedTemplates: 0,
+      signalConflicts: 0,
+      schematicViews: 0,
+      windowViews: 0,
+      graphicOnlyViews: 0,
+      pinlessSymbols: 0,
+      placedSymbols: 0,
+      multilinePrimitives: 0,
+      renderedPrimitives: 0,
+      decodedPins: 0,
+      windowPins: 0,
+      source3DViews: 0,
+      layouts: 0,
+      layoutVariants: 0,
+      pictures: 0,
+      plcBoxes: 0,
+      plcNativeBoxes: 0,
+      plcAddresses: 0,
+      plcNativeAddresses: 0,
+      plcAdaptedBases: 0,
+      plcChannels: 0,
+      plcAddressConflicts: 0,
+      plcViews: 0,
+      plcPins: 0,
+      plcPinsWithUniqueRow: 0,
+      plcNetworkPins: 0,
+      plcHiddenPins: 0
+    };
+    for (const { facts: f } of parts) {
+      counts.sourceAttributes += f.sourceAttributeCount ?? 0;
+      counts.deviceBoxTemplates += f.deviceBoxTemplateCount ?? 0;
+      counts.nativeDeviceBoxes += f.nativeDeviceBoxCount ?? 0;
+      counts.nativeDeviceBoxViews += f.nativeDeviceBoxViewCount ?? 0;
+      counts.noteFields += f.noteFieldCount ?? 0;
+      counts.seriesFromNotes += f.seriesFromNoteCount ?? 0;
+      counts.specificationValues += f.specificationValueCount ?? 0;
+      counts.variantValues += f.variantValueCount ?? 0;
+      counts.accessoryPositions += f.accessoryPositionCount ?? 0;
+      counts.externalAccessories += f.externalAccessoryCount ?? 0;
+      counts.components += f.componentCount ?? 0;
+      counts.componentQuantities += f.componentQuantityCount ?? 0;
+      counts.unresolvedComponents += f.unresolvedComponentCount ?? 0;
+      counts.nestedProperties += f.nestedPropertyCount ?? 0;
+      counts.propertyLabels += f.propertyLabelCount ?? 0;
+      counts.descriptionEntries += f.descriptionEntryCount ?? 0;
+      if (f.originalPicture != null)
+        counts.declaredPictures++;
+      if (f.originalPicture)
+        counts.originalPictures++;
+      if (f.sourcePreserved)
+        counts.preservedAttributes += f.sourceAttributeCount ?? 0;
+      if (f.sourceTemplateCount) {
+        counts.sourceTemplates += f.sourceTemplateCount;
+        counts.parsedTemplates += f.parsedTemplateCount ?? 0;
+        counts.mappedTemplates += f.mappedTemplateCount ?? 0;
+        counts.approximateTemplates += f.approximateRowCount ?? 0;
+        counts.describedTemplates += f.describedRowCount ?? 0;
+        counts.signalConflicts += f.signalConflictRowCount ?? 0;
+      }
+      counts.schematicViews += f.schematicViewCount ?? 0;
+      counts.windowViews += f.windowMacroVariantCount ?? 0;
+      counts.graphicOnlyViews += f.graphicOnlyCount ?? 0;
+      counts.pinlessSymbols += f.pinlessSymbolCount ?? 0;
+      counts.placedSymbols += f.placedSymbolCount ?? 0;
+      counts.multilinePrimitives += f.multilinePrimCount ?? 0;
+      counts.renderedPrimitives += f.renderedPrimCount ?? 0;
+      counts.decodedPins += f.decodedPinCount ?? 0;
+      counts.windowPins += f.windowPinCount ?? 0;
+      counts.plcBoxes += f.plcBoxCount ?? 0;
+      counts.plcNativeBoxes += f.plcNativeBoxCount ?? 0;
+      counts.plcNativeAddresses += f.plcNativeAddressCount ?? 0;
+      counts.plcAdaptedBases += f.plcAdaptedBaseCount ?? 0;
+      counts.plcAddresses += f.plcAddressCount ?? 0;
+      counts.plcChannels += f.plcChannelCount ?? 0;
+      counts.plcAddressConflicts += f.plcAddressConflictCount ?? 0;
+      counts.plcViews += f.plcViewCount ?? 0;
+      counts.plcPins += f.plcPinCount ?? 0;
+      counts.plcPinsWithUniqueRow += f.plcMappedRowCount ?? 0;
+      counts.plcNetworkPins += f.plcNetworkPinCount ?? 0;
+      counts.plcHiddenPins += f.plcHiddenPinCount ?? 0;
+      counts.source3DViews += f.source3DViewCount ?? 0;
+      counts.layouts += f.layoutCount;
+      counts.layoutVariants += f.layoutVariantCount ?? f.layoutCount;
+      counts.pictures += f.pictureCount;
+    }
+    return counts;
+  }
+  function coverageLines(summary) {
+    const c = summary.coverage;
+    if (!c)
+      return [];
+    const ratio = (n2, total) => total ? `${n2}/${total}\uFF08${(100 * n2 / total).toFixed(1)}%\uFF09` : "\u2014";
+    return [
+      `\u539F\u59CB\u5C5E\u6027\u7559\u5B58 ${ratio(c.preservedAttributes, c.sourceAttributes)}\uFF5C\u529F\u80FD\u6A21\u677F\u89E3\u6790 ${ratio(c.parsedTemplates, c.sourceTemplates)}`,
+      ...c.noteFields || c.variantValues ? [`\u53D8\u4F53\u89C4\u683C ${c.variantValues} \u9879\uFF5C\u5907\u6CE8\u5171 ${c.noteFields} \u9879\uFF5C\u5199\u5165\u7CFB\u5217 ${c.seriesFromNotes} \u9879\uFF5C\u5199\u5165\u89C4\u683C\u6587\u672C ${c.specificationValues} \u9879`] : [],
+      ...c.declaredPictures ? [`\u6E05\u5355\u539F\u56FE ${ratio(c.originalPictures, c.declaredPictures)}`] : [],
+      ...c.accessoryPositions ? [`\u4FDD\u7559\u9644\u4EF6\u5F15\u7528 ${c.accessoryPositions} \u6761\uFF5C\u5176\u4E2D\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.externalAccessories} \u6761`] : [],
+      ...c.components ? [`\u5B50\u4EF6\u5F15\u7528 ${c.components} \u6761\uFF5C\u660E\u786E\u6570\u91CF ${c.componentQuantities} \u6761\uFF5C\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807 ${c.unresolvedComponents} \u6761`] : [],
+      ...c.nestedProperties ? [`\u5D4C\u5957\u5C5E\u6027\u5199\u5165\u89C4\u683C ${ratio(c.propertyLabels, c.nestedProperties)}`] : [],
+      ...c.descriptionEntries ? [`\u89E3\u6790\u63CF\u8FF0\u548C\u5907\u6CE8\u8BED\u8A00\u6761\u76EE ${c.descriptionEntries} \u6761\uFF08\u542B\u4E2D\u6027\u6587\u672C\uFF09`] : [],
+      ...c.deviceBoxTemplates ? [`\u4E3B\u89C6\u56FE\u539F\u751F\u8BBE\u5907\u76D2 ${c.nativeDeviceBoxes}/${c.deviceBoxTemplates}\uFF5C\u542B\u539F\u751F\u8BBE\u5907\u76D2\u7684\u89C6\u56FE ${c.nativeDeviceBoxViews} \u4E2A\uFF08\u4E0D\u65B0\u589E\u7AEF\u5B50\uFF09`] : [],
+      `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C\uFF0C\u7B26\u53F7\u52A0\u8BF4\u660E ${c.describedTemplates} \u884C\uFF0C\u529F\u80FD\u4E0E\u4FE1\u53F7\u51B2\u7A81 ${c.signalConflicts} \u884C`,
+      `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u65E0\u7CFB\u7EDF\u7B26\u53F7 ${c.graphicOnlyViews} \u4E2A`,
+      `\u8865\u5145\u653E\u7F6E\u7CFB\u7EDF\u7B26\u53F7 ${c.placedSymbols} \u4E2A\uFF5C\u65E0\u7AEF\u5B50\u89C6\u56FE\u5173\u8054\u72EC\u7ACB\u7B26\u53F7 ${c.pinlessSymbols} \u4E2A`,
+      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
+      ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
+      ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
+    ];
+  }
+  function buildReport(input) {
+    const issuesByCode = {};
+    let featureRows = 0;
+    let withMacro = 0;
+    for (const p of input.parts) {
+      if (p.facts.macro)
+        withMacro++;
+      featureRows += p.facts.featureRowCount;
+      for (const n2 of p.notes)
+        issuesByCode[n2.code] = (issuesByCode[n2.code] ?? 0) + 1;
+      for (const l of p.losses) {
+        const code = `LOSS_${l.kind.toUpperCase()}`;
+        issuesByCode[code] = (issuesByCode[code] ?? 0) + 1;
+      }
+    }
+    const parts = [...input.parts].sort((a, b) => {
+      const wa = a.losses.length + a.notes.length;
+      const wb = b.losses.length + b.notes.length;
+      if (wa !== wb)
+        return wb - wa;
+      return a.materialNo.localeCompare(b.materialNo);
+    });
+    return {
+      version: 1,
+      producer: input.producer ?? "openecraft-edz\u2192ads",
+      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      summary: {
+        ...input.archive && { archive: input.archive },
+        coverage: summarizeCoverage(input.parts),
+        parts: input.parts.length,
+        withMacro,
+        withoutMacro: input.parts.length - withMacro,
+        candidateSegments: input.parts.reduce((n2, p) => n2 + (p.facts.candidateSegmentCount ?? 0), 0),
+        candidateRoutes: input.parts.reduce((n2, p) => n2 + (p.facts.candidateRouteCount ?? 0), 0),
+        untracedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.untracedSegmentCount ?? 0), 0),
+        routePinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.routePinRowCount ?? 0), 0),
+        blockedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.blockedSegmentCount ?? 0), 0),
+        addressedTransfers: input.parts.reduce((n2, p) => n2 + (p.facts.addressedTransferCount ?? 0), 0),
+        logicRows: input.parts.reduce((n2, p) => n2 + (p.facts.logicRowCount ?? 0), 0),
+        dualPoints: input.parts.reduce((n2, p) => n2 + (p.facts.dualPointCount ?? 0), 0),
+        foldedPoints: input.parts.reduce((n2, p) => n2 + (p.facts.foldedPointCount ?? 0), 0),
+        sharedSegments: input.parts.reduce((n2, p) => n2 + (p.facts.sharedSegmentCount ?? 0), 0),
+        nativeJunctions: input.parts.reduce((n2, p) => n2 + (p.facts.nativeJunctionCount ?? 0), 0),
+        nativeWires: input.parts.reduce((n2, p) => n2 + (p.facts.nativeWireCount ?? 0), 0),
+        windowPins: input.parts.reduce((n2, p) => n2 + (p.facts.windowPinCount ?? 0), 0),
+        windowPinsWithUniqueRow: input.parts.reduce((n2, p) => n2 + (p.facts.uniqueWindowRowCount ?? 0), 0),
+        peGroupMatches: input.parts.reduce((n2, p) => n2 + (p.facts.peGroupMatchCount ?? 0), 0),
+        recoveredReferences: input.parts.reduce((n2, p) => n2 + (p.facts.recoveredReferenceCount ?? 0), 0),
+        unresolvedReferences: input.parts.reduce((n2, p) => n2 + (p.facts.unresolvedReferenceCount ?? 0), 0),
+        unnamedAnchors: input.parts.reduce((n2, p) => n2 + (p.facts.unnamedAnchorCount ?? 0), 0),
+        standaloneWindowMacros: input.parts.filter((p) => p.facts.windowMacroVariantCount).length,
+        featureRows,
+        issuesByCode
+      },
+      adsCaveats: MACRO_FEATURE_LOSSES,
+      parts
+    };
+  }
+  function reportToText(report, maxParts = 20) {
+    const L = [];
+    const s = report.summary;
+    L.push(`\u8F6C\u6362\u62A5\u544A  ${report.producer}  ${report.generatedAt}`);
+    const windows = s.standaloneWindowMacros ?? 0;
+    L.push(`\u90E8\u4EF6 ${s.parts}\uFF5C\u6750\u6599\u6709\u5B8F ${s.withMacro}\uFF5C\u6750\u6599\u65E0\u5B8F ${s.withoutMacro}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F ${windows}\uFF5C\u529F\u80FD\u884C ${s.featureRows}`);
+    L.push(...coverageLines(s));
+    if (s.recoveredReferences || s.unresolvedReferences) {
+      L.push(`\u7B26\u53F7\u5E93\u5F15\u7528\u5DF2\u5B9A\u4F4D ${s.recoveredReferences ?? 0}\uFF5C\u5F85\u89E3\u6790 ${s.unresolvedReferences ?? 0}\uFF5C\u65E0\u4EE3\u53F7\u7AEF\u70B9 ${s.unnamedAnchors ?? 0}`);
+    }
+    if (s.dualPoints || s.foldedPoints) {
+      L.push(`DCP2 ${s.dualPoints ?? 0}\uFF5C\u6309\u65AD\u70B9\u6298\u53E0\u4E3A DCP ${s.foldedPoints ?? 0}\uFF5C\u5B9E\u9A8C\u6027\u5BFC\u7EBF ${s.nativeWires ?? 0}\uFF5CADS \u8F6C\u5411\u8282\u70B9 ${s.nativeJunctions ?? 0}`);
+    }
+    if (s.windowPins) {
+      L.push(`\u7A97\u53E3\u5B8F\u7AEF\u70B9 ${s.windowPins}\uFF5C\u552F\u4E00\u5339\u914D\u6750\u6599\u884C ${s.windowPinsWithUniqueRow ?? 0}`);
+      if (s.peGroupMatches)
+        L.push(`\u5176\u4E2D ${s.peGroupMatches} \u4E2A PE \u7AEF\u70B9\u6309\u8FDE\u7EED\u6A21\u677F\u4F4D\u7F6E\u548C\u591A\u4E2A\u89C6\u56FE\u4E2D\u7684\u4E09\u76F8\u7AEF\u5B50\u7EC4\u5339\u914D`);
+    }
+    if (s.logicRows || s.addressedTransfers || s.candidateSegments || s.blockedSegments) {
+      L.push(`\u7AEF\u5B50\u903B\u8F91\u884C ${s.logicRows ?? 0}\uFF5C\u5DF2\u5B9A\u4F4D\u4F20\u9012\u8BB0\u5F55 ${s.addressedTransfers ?? 0}\uFF5C\u5019\u9009\u8FDE\u63A5\u6BB5 ${s.candidateSegments ?? 0}\uFF5C\u65AD\u70B9\u963B\u6B62 ${s.blockedSegments ?? 0}${s.nativeWires ? "" : "\uFF08\u672A\u751F\u6210\u5BFC\u7EBF\uFF09"}`);
+    }
+    if (s.candidateRoutes || s.untracedSegments) {
+      L.push(`\u5019\u9009\u8DEF\u5F84 ${s.candidateRoutes ?? 0}\uFF5C\u5339\u914D\u6750\u6599\u884C\u7684\u8DEF\u5F84\u7AEF\u70B9 ${s.routePinsWithUniqueRow ?? 0}\uFF5C\u5171\u7528\u6BB5 ${s.sharedSegments ?? 0}\uFF5C\u672A\u6210\u8DEF\u5F84\u7684\u5019\u9009\u6BB5 ${s.untracedSegments ?? 0}`);
+    }
+    const issues = Object.entries(s.issuesByCode).sort((a, b) => b[1] - a[1]);
+    if (issues.length) {
+      L.push("");
+      L.push("\u95EE\u9898\u6C47\u603B\uFF1A");
+      for (const [code, n2] of issues)
+        L.push(`  ${code}  \xD7${n2}`);
+    }
+    const flagged = report.parts.filter((p) => p.losses.length || p.notes.length);
+    if (flagged.length) {
+      L.push("");
+      L.push(`\u9700\u5173\u6CE8\u7684\u90E8\u4EF6\uFF08${flagged.length}\uFF0C\u5217\u524D ${Math.min(maxParts, flagged.length)}\uFF09\uFF1A`);
+      for (const p of flagged.slice(0, maxParts)) {
+        L.push(`  ${p.materialNo}${p.name ? " \u2014 " + p.name : ""}`);
+        for (const n2 of p.notes)
+          L.push(`    [${n2.code}] ${n2.message}`);
+        for (const l of p.losses)
+          L.push(`    [\u4E22\u5931\xB7${l.kind}] ${l.message}`);
+      }
+    }
+    L.push("");
+    L.push("ADS \u4FA7\u5DF2\u77E5\u635F\u5931\uFF08\u5B8F\u8DEF\u5F84\uFF09\uFF1A");
+    for (const c of report.adsCaveats) {
+      L.push(`  ${c.field}${c.code ? "(" + c.code + ")" : ""} \u2014 ${c.reason}${c.scope === "both" ? "\uFF3B\u4E24\u6761\u8DEF\u5F84\u90FD\u4E22\uFF3D" : ""}`);
+    }
+    return L.join("\n");
+  }
+
+  // packages/ads-mapper/dist/name-override.js
+  function kindOfDefinition(name) {
+    const s = String(name ?? "");
+    if (/^常开触点/.test(s))
+      return "no";
+    if (/^常闭触点/.test(s))
+      return "nc";
+    return null;
+  }
+  var NO_DEFINITION = "\u5E38\u5F00\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
+  var NC_DEFINITION = "\u5E38\u95ED\u89E6\u70B9,\u8F85\u52A9\u89E6\u70B9";
+  function templateContacts(rows) {
+    const kinds2 = rows.map((r) => {
+      const byDef = kindOfDefinition(String(r.featureDefinition ?? ""));
+      if (byDef)
+        return byDef;
+      const pins = String(r.linkPointIndex ?? "").split(/[\s¶]+/).filter(Boolean);
+      const sem = pins.length ? pinSemantics(pins) : null;
+      if (sem?.kind === "no" || sem?.kind === "nc")
+        return sem.kind;
+      return null;
+    });
+    return {
+      no: kinds2.filter((k) => k === "no").length,
+      nc: kinds2.filter((k) => k === "nc").length,
+      kinds: kinds2
+    };
+  }
+  function applyNameOverride(part, rows, policy = "off") {
+    if (policy === "off" || !rows.length)
+      return { rows: [...rows], records: [] };
+    const decl = [part.name, part.description, part.type_number].map((s) => declaredContacts(s ?? "")).find((d) => d != null) ?? null;
+    if (!decl)
+      return { rows: [...rows], records: [] };
+    const tpl = templateContacts(rows);
+    if (tpl.kinds.some((k) => k === null))
+      return { rows: [...rows], records: [] };
+    if (tpl.no === decl.no && tpl.nc === decl.nc)
+      return { rows: [...rows], records: [] };
+    if (tpl.no + tpl.nc !== decl.no + decl.nc)
+      return { rows: [...rows], records: [] };
+    const groups = auxPinGroups(decl);
+    if (groups.length !== rows.length)
+      return { rows: [...rows], records: [] };
+    const records = [];
+    const out = rows.map((row2, i) => {
+      const want = decl.order[i];
+      const have = tpl.kinds[i];
+      const pins = groups[i];
+      const next = { ...row2 };
+      if (have !== want) {
+        const toDef = want === "no" ? NO_DEFINITION : NC_DEFINITION;
+        records.push({
+          field: `features[${i}].featureDefinition`,
+          from: row2.featureDefinition ?? null,
+          to: toDef,
+          reason: `\u540D\u79F0\u58F0\u660E ${decl.no}NO+${decl.nc}NC\uFF0C\u5382\u5546\u6A21\u677F\u4E3A ${tpl.no}NO+${tpl.nc}NC\uFF0C\u4EE5\u540D\u79F0\u4E3A\u51C6`
+        });
+        next.featureDefinition = toDef;
+        const toSym = want === "no" ? "S" : "O";
+        if (row2.symbolName !== toSym) {
+          records.push({
+            field: `features[${i}].symbolName`,
+            from: row2.symbolName ?? null,
+            to: toSym,
+            reason: "\u7B26\u53F7\u968F\u529F\u80FD\u5B9A\u4E49\u7EA0\u6B63"
+          });
+          next.symbolName = toSym;
+          next.symbolLibraryName = row2.symbolLibraryName || "IEC_SYS_Symbol";
+        }
+      }
+      const fromPins = String(row2.linkPointIndex ?? "");
+      const toPins = pins.join(" ");
+      if (fromPins !== toPins) {
+        records.push({
+          field: `features[${i}].linkPointIndex`,
+          from: fromPins || null,
+          to: toPins,
+          reason: "\u8FDE\u63A5\u70B9\u4EE3\u53F7\u6309\u540D\u79F0\u58F0\u660E\u7684\u89E6\u70B9\u7C7B\u578B\u91CD\u6392\uFF08EPLAN \u60EF\u4F8B NO=13/14\u2026\u3001NC=21/22\u2026\uFF09"
+        });
+        next.linkPointIndex = toPins;
+      }
+      return next;
+    });
+    return { rows: out, records };
+  }
+
   // packages/ads-mapper/dist/symbol-number.js
   var LIB_ALIAS = {
     IEC_SYMBOL: "IEC_SYS_Symbol",
@@ -28114,11 +28437,14 @@ var EdzMapper = (() => {
       const layouts = [];
       const pictures = [];
       const macros = [];
+      const artwork = [];
       const materials = [];
       for (const part of pkg.parts) {
-        const built = this.buildPartResources(part, symbols, layouts, pictures, macros);
+        const built = this.buildPartResources(part, symbols, layouts, pictures, macros, artwork);
         materials.push(this.buildMaterial(part, built));
       }
+      for (const finish of artwork)
+        finish();
       const unused = [...this.plcTable.values()].filter((r) => !r.used);
       if (unused.length)
         this.push("warning", "PLC_MAP_UNUSED", `PLC \u5730\u5740\u8868\u4E2D ${unused.length} \u6761\u8BB0\u5F55\u672A\u5339\u914D\u5230\u5DF2\u5BFC\u51FA\u7684 I/O \u7AEF\u5B50`, { terminals: unused.slice(0, 20).map((r) => r.materialNo + " / " + r.terminal) });
@@ -28223,7 +28549,7 @@ var EdzMapper = (() => {
       const cat = part.category_path?.length ? part.category_path : part.category_id ? this.categoryById.get(part.category_id)?.path : void 0;
       return [this.root, ...cat ?? []];
     }
-    buildPartResources(part, symbols, layouts, pictures, macros) {
+    buildPartResources(part, symbols, layouts, pictures, macros, artwork) {
       const folder = this.partFolder(part);
       const sibling = this.siblingVariants.get(part);
       const baseName = sanitizeResourceName((part.part_number || part.name || part.id) + (sibling ? "_V" + sibling : ""), "part");
@@ -28304,13 +28630,19 @@ var EdzMapper = (() => {
           out.layoutVariantCount = variants.length;
         }
       }
+      const symbolByView = /* @__PURE__ */ new Map();
       if (this.opts.emitSymbols) {
         const ft1 = (part.variants ?? []).filter((v) => v.function_type === 1 && v.symbol?.prims?.length);
         if (ft1.length) {
           const name = `${baseName}_\u7B26\u53F7`;
           const seq = this.seq.alloc("symbol", folder, name);
           const refKey = symbolKey(folder, name, seq);
-          const variants = ft1.map((v, i) => symbolVariant(v, variantName(i), "1", `s${seq}_${i}_`)).filter((r) => r != null);
+          const variants = ft1.map((v, i) => {
+            const result = symbolVariant(v, variantName(i), "1", `s${seq}_${i}_`);
+            if (result)
+              symbolByView.set(v, { refKey, variant: variantName(i) });
+            return result;
+          }).filter((r) => r != null);
           if (variants.length) {
             const target = this.standalone ? null : this.resolvePartFeature(part);
             out.renderedPrimCount = variants.reduce((n2, v) => n2 + (v.renderedPrimCount ?? 0), 0);
@@ -28360,7 +28692,35 @@ var EdzMapper = (() => {
       if (this.opts.emitMacros) {
         const native = dual ? [dual.variant] : plc2 ? Array.from(plc2.values(), (p) => p.variant) : device2?.variants;
         out.deviceBox = device2?.deviceBox;
-        const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? []) : void 0;
+        const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? [], groups, (v, prims, window) => {
+          if (!this.opts.emitSymbols)
+            return false;
+          const existing = symbolByView.get(v);
+          const letter = window.name;
+          const name = baseName + "_" + window.representationType + "_" + letter;
+          const shape = existing ? void 0 : symbolVariant({ ...v, symbol: { ...v.symbol, prims } }, letter, "1", `a${artwork.length + 1}_`);
+          if (!existing && (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length))
+            return false;
+          if (shape)
+            out.symbolCount = (out.symbolCount ?? 0) + 1;
+          artwork.push(() => {
+            const refKey = existing?.refKey ?? symbolKey(folder, name, this.seq.alloc("symbol", folder, name));
+            if (shape)
+              symbols.push({
+                refKey,
+                name,
+                folderPath: folder,
+                representationType: "1",
+                type: 1,
+                description: part.description || void 0,
+                variants: [shape.variant]
+              });
+            const content = JSON.parse(window.content);
+            content.extra.edzGraphic.artwork = existing ?? { refKey, variant: letter };
+            window.content = JSON.stringify(content);
+          });
+          return true;
+        }) : void 0;
         const graphics = fallback?.variants ?? (this.standalone && !native ? graphicWindows(part) : null) ?? [];
         const windows = [...native ?? [], ...graphics];
         if (windows.length) {
@@ -28381,7 +28741,7 @@ var EdzMapper = (() => {
           out.windowMacro = {
             refKey,
             count: windows.length,
-            graphicCount: graphics.length,
+            graphicCount: fallback ? fallback.views.filter((v) => !v.symbols).length : graphics.length,
             ...fallback?.views.length && { graphics: fallback.views }
           };
         } else if (plan.eligible) {
@@ -28417,7 +28777,7 @@ var EdzMapper = (() => {
           });
         }
       }
-      out.ema = emaConnections(part, rows, device2?.linkWindow, dual, plc2, groups);
+      out.ema = emaConnections(part, rows, device2?.linkWindow, dual, plc2, groups, out.windowMacro?.graphics);
       out.additionalTemplates = (out.additionalTemplates ?? 0) + unnumbered.filter((p) => !p.parsed).length;
       const nativePlc = out.ema.some((v) => v.plcFrames?.some((f) => f.native));
       const drawn = /* @__PURE__ */ new Set();
@@ -28576,14 +28936,14 @@ var EdzMapper = (() => {
       const external = refs.accessoryRows?.filter((r) => !r.resolved).length ?? 0;
       if (external)
         this.push("info", "ACCESSORY_EXTERNAL", `\u90E8\u4EF6 ${part.part_number} \u7684 ${external} \u6761\u9644\u4EF6\u5F15\u7528\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807\uFF0C\u5DF2\u6309\u539F\u90E8\u4EF6\u53F7\u4FDD\u7559`);
-      const components2 = this.buildRelatedItems(part, "component", refs);
+      const components3 = this.buildRelatedItems(part, "component", refs);
       const unresolved = refs.componentRows?.filter((r) => !r.resolved).length;
       if (unresolved)
         this.push("info", "COMPONENT_UNRESOLVED", `\u90E8\u4EF6 ${part.part_number} \u7684 ${unresolved} \u6761\u5B50\u4EF6\u5F15\u7528\u65E0\u552F\u4E00\u5305\u5185\u76EE\u6807\uFF0C\u5DF2\u6309\u539F\u90E8\u4EF6\u53F7\u4FDD\u7559`);
       if (accessories.length)
         other.accessoryItems = accessories;
-      if (components2.length)
-        other.componentGroupItems = components2;
+      if (components3.length)
+        other.componentGroupItems = components3;
       const plan = refs.macroPlan;
       const provenance = this.macroProvenanceNotes(part, !!refs.macroRefKey);
       if (refs.approximateRowIds?.length) {
@@ -28699,13 +29059,27 @@ var EdzMapper = (() => {
         provenance.push({ code: "EMA_PLC_SKIPPED", message, detail: { views } });
         this.push("warning", "EMA_PLC_SKIPPED", message, { partNumber: part.part_number, views });
       }
-      if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - refs.windowMacro.graphicCount) {
+      if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - (refs.windowMacro.graphics?.length ?? 0)) {
         const message = "\u8BBE\u5907\u76D2\u8FB9\u6846\u4E0E\u539F\u59CB\u51E0\u4F55\u6216\u7AEF\u70B9\u672A\u80FD\u552F\u4E00\u5339\u914D\uFF0C\u76F8\u5173\u89C6\u56FE\u4FDD\u7559\u7ED8\u5236\u8F6E\u5ED3\u3002";
         provenance.push({ code: "DEVICE_BOX_OUTLINE", message, detail: refs.deviceBox });
         this.push("warning", "DEVICE_BOX_OUTLINE", message, { partNumber: part.part_number, ...refs.deviceBox });
       }
-      if (refs.windowMacro?.graphicCount) {
-        const message = `${refs.windowMacro.graphicCount} \u4E2A\u89C6\u56FE\u4EC5\u4FDD\u7559\u53EF\u89E3\u7801\u7684\u56FE\u5F62\u4E0E\u6587\u5B57\uFF0C\u672A\u521B\u5EFA\u7535\u6C14\u7AEF\u70B9\u6216\u5BFC\u7EBF\u3002\u8BF7\u6838\u5BF9\u672A\u89E3\u6790\u7684\u5E93\u7B26\u53F7\u548C\u52A8\u6001\u5B57\u6BB5\u3002`;
+      const drawings = refs.windowMacro?.graphics ?? [];
+      const placements = drawings.reduce((n2, v) => n2 + v.symbols, 0);
+      const pinless = drawings.filter((v) => v.pinless).length;
+      const tags = drawings.reduce((n2, v) => n2 + v.omittedFields, 0);
+      if (placements || pinless) {
+        const message = `\u6309\u6E90\u4F4D\u7F6E\u751F\u6210 ${placements} \u4E2A\u7CFB\u7EDF\u7B26\u53F7\uFF0C\u53E6\u6709 ${pinless} \u4E2A\u65E0\u7AEF\u5B50\u89C6\u56FE\u5173\u8054\u72EC\u7ACB\u7B26\u53F7\u8D44\u6E90\u3002\u8BF7\u6838\u5BF9\u7F51\u7EDC\u63D2\u53E3\u3001\u53CC\u7AEF\u89E6\u70B9\u4E0E\u5916\u6846\u7684\u663E\u793A\u3002`;
+        provenance.push({ code: "EMA_EDITABLE", message });
+        this.push("info", "EMA_EDITABLE", message, { partNumber: part.part_number });
+      }
+      if (tags) {
+        const message = `${tags} \u4E2A\u52A8\u6001\u6807\u8BC6\u4FDD\u7559\u4F4D\u7F6E\uFF0C\u7F3A\u5C11\u9879\u76EE\u503C\uFF0C\u672A\u5199\u5165\u56FA\u5B9A\u6587\u5B57\u3002`;
+        provenance.push({ code: "EMA_DYNAMIC_TAG", message });
+        this.push("warning", "EMA_DYNAMIC_TAG", message, { partNumber: part.part_number });
+      }
+      if (refs.windowMacro && refs.windowMacro.graphicCount > pinless) {
+        const message = `${refs.windowMacro.graphicCount - pinless} \u4E2A\u89C6\u56FE\u4EC5\u4FDD\u7559\u56FE\u5F62\u4E0E\u6587\u5B57\uFF0C\u672A\u521B\u5EFA\u7535\u6C14\u7AEF\u70B9\u6216\u5BFC\u7EBF\u3002\u8BF7\u6838\u5BF9\u672A\u89E3\u6790\u7684\u5E93\u7B26\u53F7\u548C\u52A8\u6001\u5B57\u6BB5\u3002`;
         provenance.push({ code: "EMA_GRAPHIC_ONLY", message, detail: refs.windowMacro });
         this.push("warning", "EMA_GRAPHIC_ONLY", message, { partNumber: part.part_number });
       }
@@ -28820,7 +29194,7 @@ var EdzMapper = (() => {
         material.macroRefKey = refs.macroRefKey;
       if (part.accessory)
         material.accessory = true;
-      if (components2.length)
+      if (components3.length)
         material.componentGroup = true;
       return material;
     }
@@ -28974,12 +29348,14 @@ var EdzMapper = (() => {
           multilinePrimCount: schematic.reduce((n2, v) => n2 + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
           renderedPrimCount: refs.renderedPrimCount ?? 0,
           graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
+          pinlessSymbolCount: refs.windowMacro?.graphics?.filter((v) => v.pinless).length ?? 0,
+          placedSymbolCount: refs.windowMacro?.graphics?.reduce((n2, v) => n2 + v.symbols, 0) ?? 0,
           ...refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length },
           ...refs.describedRowIds?.length && { describedRowCount: refs.describedRowIds.length },
           ...refs.signalConflictRowIds?.length && { signalConflictRowCount: refs.signalConflictRowIds.length },
           ...refs.ema?.length && {
             emaDescriptionCount: refs.emaDescriptionCount,
-            recoveredReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.libraryAnchors?.filter((a) => a.applied).length ?? 0), 0),
+            recoveredReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.libraryAnchors?.filter((a) => a.applied).length ?? 0) + (v.resolvedReferences?.length ?? 0), 0),
             unresolvedReferenceCount: refs.ema.reduce((n2, v) => n2 + (v.unresolved?.length ?? 0), 0),
             unnamedAnchorCount: refs.ema.reduce((n2, v) => n2 + v.pins.filter((p) => p.unnamed).length, 0),
             groupedPortCount: refs.ema.reduce((n2, v) => n2 + (v.groupedPorts?.length ?? 0), 0),
@@ -33965,7 +34341,12 @@ var EdzMapper = (() => {
           }
         }
       }
-      this.checkMacros(r.macros, errors, warnings, materialRows);
+      const artwork = /* @__PURE__ */ new Set();
+      for (const symbol of r.symbols ?? [])
+        for (const v of symbol.variants ?? []) {
+          artwork.add(JSON.stringify([symbol.refKey, v.type]));
+        }
+      this.checkMacros(r.macros, errors, warnings, materialRows, artwork);
       return { valid: errors.length === 0, errors, warnings };
     }
     /**
@@ -33985,7 +34366,7 @@ var EdzMapper = (() => {
      * - `sHe`：宏含盒子（DC/SC/PLCC/PAN）且无 DCP/PCP → **throw**
      * - `Kk`：只有 `Multi-line` 变体会产功能行
      */
-    checkMacros(list, errors, warnings, materialRows) {
+    checkMacros(list, errors, warnings, materialRows, artwork) {
       const REP_OK = /* @__PURE__ */ new Set(["Multi-line", "Single-line", "Overview", "D2_layout"]);
       const CAT_OK = /* @__PURE__ */ new Set(["WINDOW_MACRO", "SYMBOL_MACRO", "PAGE_MACRO"]);
       const BOX = /* @__PURE__ */ new Set(["DC", "SC", "PLCC", "PAN", "DC2", "PLCC3", "SC2"]);
@@ -34124,6 +34505,8 @@ var EdzMapper = (() => {
             checkWires(c.graphs, c.wires, va, errors);
           if (c.extra)
             checkPlcBindings(c.graphs, c.extra, va, errors);
+          if (c.extra && !checkDrawingBindings(c.graphs, c.extra, rep, v.name ?? "", artwork))
+            errors.push(va + " EDZ \u89C6\u56FE\u7684\u7B26\u53F7\u3001\u6765\u6E90\u5BF9\u8C61\u6216\u5750\u6807\u4E0E\u7ED1\u5B9A\u4E0D\u4E00\u81F4");
           const links = c.extra?.peRowLinks;
           if (links !== void 0) {
             const key3 = Array.isArray(links) ? links[0]?.materialRefKey : void 0;

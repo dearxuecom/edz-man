@@ -4,9 +4,64 @@ import unittest
 from collections import Counter, defaultdict
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
+import edz_native
 
 audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
+
+
+class NativeDrawingTest(unittest.TestCase):
+    def test_pinless_text_rotation_follows_the_drawing_origin(self):
+        def text(x, pivot):
+            svg = f'<text x="{x}" y="2" transform="rotate(-90 {pivot} 2)">ID</text>'
+            return [dict(type="text", svg=svg)]
+
+        edz_native.verify_artwork(text(6, 6), text(9, 9))
+        with self.assertRaisesRegex(ValueError, "artwork geometry"):
+            edz_native.verify_artwork(text(6, 6), text(9, 6))
+
+    def test_measured_contact_and_label_survive_translation_and_y_flip(self):
+        source = dict(master="IEC_symbol/1573/0", record="O17", pos="11/25", plug="", label="8;", desc="A;")
+        binding = dict(role="contact", master=source["master"], object="17/9", slot=1)
+        graph = dict(type="symbol", symbolInfo=dict(symbolLibraryName="IEC_SYS_Symbol", symbolName="ANT",
+                     variant="A", variantName="A", representationType=2), position=[6, 9],
+                     attributeRecord={"3003": "8", "3004": "A"})
+
+        def verify(item):
+            edz_native.verify_placement(item, binding, source, (10, 32), (5, 2), 4)
+
+        verify(graph)
+        with self.assertRaisesRegex(ValueError, "location"):
+            verify(dict(graph, position=[6, 8.99]))
+        with self.assertRaisesRegex(ValueError, "label"):
+            verify(dict(graph, attributeRecord={"3003": "9", "3004": "A"}))
+        with self.assertRaisesRegex(ValueError, "representation"):
+            verify(dict(graph, symbolInfo=dict(graph["symbolInfo"], representationType=4)))
+
+    def test_outline_must_reproduce_all_four_source_corners(self):
+        source = dict(master="SPECIAL/14/0", record="O17", pos="36/248", a="0/-140", b="72/0")
+        binding = dict(role="outline", master=source["master"], object="17/1")
+
+        def verify(points):
+            graph = dict(type="polygon", svg=f'<polygon points="{points}"/>')
+            edz_native.verify_placement(graph, binding, source, (32, 252), (1, 2), 4)
+
+        verify("5,6 77,6 77,146 5,146")
+        with self.assertRaisesRegex(ValueError, "outline corners"):
+            verify("5,6 77,6 77,146 5,145")
+
+    def test_audit_rejects_dropped_views_and_cleared_unresolved_lists(self):
+        baseline = dict(input_sha256="hash", view_drawing="1", unresolved="1")
+        row = dict(file="a", input_sha256="hash", view_drawing=1, unresolved=0)
+        audit_data = dict(counts={}, details=[])
+        with self.assertRaisesRegex(ValueError, "drawing inventory"):
+            scoring["native_views"](row, audit_data, baseline)
+        view = dict(source="4/0", symbols=0, artwork=1, kind="drawing", recovered=0, outlines=0, groups=0,
+                    unresolved=0, omitted_fields=0, references=[])
+        audit_data["details"].append(dict(part="a", variant="1", matched_views=[view]))
+        audit_data["counts"]["pinless_views"] = 1
+        with self.assertRaisesRegex(ValueError, "references incomplete"):
+            scoring["native_views"](row, audit_data, baseline)
 
 
 class CatalogScoreTest(unittest.TestCase):

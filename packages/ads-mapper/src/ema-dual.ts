@@ -51,6 +51,16 @@ export function contactDrawing(prims: Prim[]) {
     index.set(k, index.has(k) ? null : i)
   })
   return {
+    // For partial drawings, remove the decoder ink only as a complete
+    // set. An annotation that happens to touch the pin is not a stem.
+    contact(center: XY, outer: XY, inner?: XY) {
+      const near = (end: XY) => ({ x:center.x + (end.x-center.x)/4, y:center.y + (end.y-center.y)/4 })
+      const keys = [key('ring',center), key('stem',near(outer),outer)]
+      if (inner) keys.push(key('stem',{x:(center.x+inner.x)/2,y:(center.y+inner.y)/2},inner))
+      const indices = keys.map(k => index.get(k))
+      if (indices.every(i => i != null)) return indices as number[]
+      return []
+    },
     take(kind: string, a: XY, b?: XY) {
       const i = index.get(key(kind, a, b))
       if (i == null || removed.has(i)) return false

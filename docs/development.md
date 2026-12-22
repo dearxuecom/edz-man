@@ -201,6 +201,14 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
 
+### 独立窗口宏的原生二维符号
+
+[本次核验](ads-90/native-2d/README.md) 使用同一组输入。在原核验命令的 `edz-score.py` 后加 `--native-2d`，另写视图和引用两张表。新结果为 480 份通过、17 份待核。要求原理图符号且只认原生图片关联时为 445 份通过。下节保留上次基线。
+
+- `ema.rs` 与 `ema_topology.rs` 从 EDZ 内的 EMA 提取直接放置位置，按参考点归一化，转为向下的 Y 轴。缺失边框时仅用经过选择范围校验的 `SPECIAL/14` 包围框重建虚线轮廓。
+- `ema-editable.ts` 仅处理尚未生成原生宏的独立视图。位置、方向、库变体和端点须有依据。`content.extra.edzGraphic.bindings` 按源对象定位图元。无端子的图纸用 `artwork` 关联独立符号，不创建虚构的端点和连线。附加符号最后分配引用键，避免更改旧资源的编号。
+- `edz_native.py` 对照原始 XML、重开的 ADS、系统符号清单和绘制坐标。122 个已处理引用可在启用备注时通过 `edzImport.emaConnections[].resolvedReferences` 回查。未在 Eleace 中验证编辑和回存。
+
 ### 497 份 EDZ 的分组核验
 
 按[本地复现流程](ads-90/coverage.md#reproduce-locally)重建 WASM 和映射库，逐份转换并解压 ADS。`scripts/e2e/edz-score.py` 对照 `completion-files.csv` 的输入摘要和源清单，核对转换与复查日志中的 ADS 摘要，输出[逐文件结果](ads-90/coverage-files.csv)、分类汇总、属性清单和异常明细。`--require-90` 要求每个文件的每个适用组都达到 90%，任一组不足时写完报告后返回 2。输入缺失或证据不一致会单独报错。

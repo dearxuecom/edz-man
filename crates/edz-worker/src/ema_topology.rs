@@ -104,6 +104,44 @@ fn placements<'a>(el: &'a Element, at: &mut BTreeMap<&'a str, P>) -> Option<()> 
     Some(())
 }
 
+// Use the same direct-placement guard as the topology pass. A mixed view
+// can have an unresolved object and still contain valid placed contacts.
+pub(super) fn drawing_positions(variant: &Element) -> Option<BTreeMap<&str, P>> {
+    let origin = xy(variant.attribute("ReferencePoint")?)?;
+    let mut points = BTreeMap::new();
+    placements(variant, &mut points)?;
+    for at in points.values_mut() {
+        let delta = *at - origin;
+        *at = p(delta.x, -delta.y);
+    }
+    Some(points)
+}
+
+// PLCC2 may have no visible border record. In those cases its selection
+// envelope is useful as an editable outline, never as a source of pins.
+pub(super) fn plc_envelope(variant: &Element, el: &Element, at: P) -> Option<Value> {
+    if !matches!(variant.attribute("MacroFuncType")?, "1" | "4")
+        || el.child("S142x5").is_some()
+        || el.child("S89x5").is_some()
+    {
+        return None;
+    }
+    let a = xy(el.attribute("A190")?)?;
+    let b = xy(el.attribute("A191")?)?;
+    if a.x != 0. || b.y != 0. || b.x < 1. || -a.y < 1. {
+        return None;
+    }
+    let area = variant.attribute("SelectionArea")?;
+    let (_, end) = area.split_once('/')?.1.split_once('/')?;
+    let origin = xy(variant.attribute("ReferencePoint")?)?;
+    let lo = xy(area)? - origin;
+    let hi = xy(end)? - origin;
+    if at.x < lo.x || at.y < -lo.y || at.x + b.x > hi.x || at.y - a.y > -hi.y {
+        return None;
+    }
+    Some(serde_json::json!({"x":at.x, "y":at.y, "width":b.x, "height":-a.y}))
+}
+
 #[derive(Serialize)]
 struct Port<'a> {
     object: &'a str,

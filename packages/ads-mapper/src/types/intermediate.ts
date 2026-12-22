@@ -233,6 +233,9 @@ export type BoxFrame = { x: number; y: number; width: number; height: number; ma
 /** Source O17 metadata, ordered as in the selected schematic EMA variant. */
 export interface EmaFunction {
   object: string
+  library?: 'SPECIAL' | 'IEC_symbol'
+  placement?: XY
+  plc_envelope?: Omit<BoxFrame, 'mark'>
   part_reference?: string
   definition: [string, string, string]
   special: boolean

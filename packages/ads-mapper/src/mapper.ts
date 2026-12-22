@@ -500,11 +500,15 @@ export class AdsMapper {
     const pictures: AdsSymbol[] = []
     const macros: AdsMacro[] = []
 
+    const artwork: (() => void)[] = []
     const materials: AdsMaterial[] = []
     for (const part of pkg.parts) {
-      const built = this.buildPartResources(part, symbols, layouts, pictures, macros)
+      const built = this.buildPartResources(part, symbols, layouts, pictures, macros, artwork)
       materials.push(this.buildMaterial(part, built))
     }
+
+    // Allocate supplemental symbol IDs last to keep existing resource keys stable.
+    for (const finish of artwork) finish()
 
     const unused = [...this.plcTable.values()].filter(r => !r.used)
     if (unused.length) this.push('warning', 'PLC_MAP_UNUSED',
@@ -628,6 +632,7 @@ export class AdsMapper {
     layouts: AdsLayout[],
     pictures: AdsSymbol[],
     macros: AdsMacro[],
+    artwork: (() => void)[],
   ): BuiltRefs {
     const folder = this.partFolder(part)
     const sibling = this.siblingVariants.get(part)
@@ -709,6 +714,7 @@ export class AdsMapper {
     }
 
     // ---- 原理图符号（ft1 多线）----
+    const symbolByView = new Map<EplanVariant, { refKey: string; variant: string }>()
     if (this.opts.emitSymbols) {
       const ft1 = (part.variants ?? []).filter((v) => v.function_type === 1 && v.symbol?.prims?.length)
       if (ft1.length) {
@@ -716,7 +722,11 @@ export class AdsMapper {
         const seq = this.seq.alloc('symbol', folder, name)
         const refKey = symbolKey(folder, name, seq)
         const variants = ft1
-          .map((v, i) => symbolVariant(v, variantName(i), '1', `s${seq}_${i}_`))
+          .map((v, i) => {
+            const result = symbolVariant(v, variantName(i), '1', `s${seq}_${i}_`)
+            if (result) symbolByView.set(v, { refKey, variant: variantName(i) })
+            return result
+          })
           .filter((r): r is NonNullable<typeof r> => r != null)
         if (variants.length) {
           const target = this.standalone ? null : this.resolvePartFeature(part)
@@ -777,7 +787,28 @@ export class AdsMapper {
     if (this.opts.emitMacros) {
       const native = dual ? [dual.variant] : plc ? Array.from(plc.values(), p => p.variant) : device?.variants
       out.deviceBox = device?.deviceBox
-      const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? []) : undefined
+      const fallback = !this.standalone && !plan.eligible ? edzGraphicViews(part, native ?? [], groups,
+        (v, prims, window) => {
+          if (!this.opts.emitSymbols) return false
+          const existing = symbolByView.get(v)
+          const letter = window.name
+          const name = baseName + '_' + window.representationType + '_' + letter
+          const shape = existing ? undefined : symbolVariant({ ...v, symbol: { ...v.symbol, prims } },
+            letter, '1', `a${artwork.length + 1}_`)
+          if (!existing && (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length)) return false
+          if (shape) out.symbolCount = (out.symbolCount ?? 0) + 1
+          artwork.push(() => {
+            // The standalone symbol has code 1. Its original representation
+            // and letter stay on the window, including sparse overviews.
+            const refKey = existing?.refKey ?? symbolKey(folder, name, this.seq.alloc('symbol', folder, name))
+            if (shape) symbols.push({ refKey, name, folderPath: folder, representationType: '1', type: 1,
+              description: part.description || undefined, variants: [shape.variant] })
+            const content = JSON.parse(window.content!)
+            content.extra.edzGraphic.artwork = existing ?? { refKey, variant: letter }
+            window.content = JSON.stringify(content)
+          })
+          return true
+        }) : undefined
       const graphics = fallback?.variants ?? (this.standalone && !native ? graphicWindows(part) : null) ?? []
       const windows = [...(native ?? []), ...graphics]
       if (windows.length) {
@@ -790,7 +821,8 @@ export class AdsMapper {
         const refKey = macroKey(folder, name, this.seq.alloc('macro', folder, name))
         macros.push({ refKey, name, description: part.description || undefined,
           category: 'WINDOW_MACRO', folderPath: folder, variants: windows })
-        out.windowMacro = { refKey, count: windows.length, graphicCount: graphics.length,
+        out.windowMacro = { refKey, count: windows.length, graphicCount: fallback
+          ? fallback.views.filter(v => !v.symbols).length : graphics.length,
           ...(fallback?.views.length && { graphics: fallback.views }) }
       } else if (plan.eligible) {
         const name = `${baseName}_宏`
@@ -842,7 +874,7 @@ export class AdsMapper {
       }
     }
 
-    out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups)
+    out.ema = emaConnections(part, rows, device?.linkWindow, dual, plc, groups, out.windowMacro?.graphics)
     // Match electrical geometry against numbered rows first. Inserting
     // anonymous functions earlier would shift row ids or create false pins.
     out.additionalTemplates = (out.additionalTemplates ?? 0) + unnumbered.filter(p => !p.parsed).length
@@ -1151,13 +1183,27 @@ export class AdsMapper {
       provenance.push({ code: 'EMA_PLC_SKIPPED', message, detail: { views } })
       this.push('warning', 'EMA_PLC_SKIPPED', message, { partNumber: part.part_number, views })
     }
-    if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - refs.windowMacro.graphicCount) {
+    if (refs.deviceBox && refs.windowMacro && refs.deviceBox.views < refs.windowMacro.count - (refs.windowMacro.graphics?.length ?? 0)) {
       const message = '设备盒边框与原始几何或端点未能唯一匹配，相关视图保留绘制轮廓。'
       provenance.push({ code: 'DEVICE_BOX_OUTLINE', message, detail: refs.deviceBox })
       this.push('warning', 'DEVICE_BOX_OUTLINE', message, { partNumber: part.part_number, ...refs.deviceBox })
     }
-    if (refs.windowMacro?.graphicCount) {
-      const message = `${refs.windowMacro.graphicCount} 个视图仅保留可解码的图形与文字，未创建电气端点或导线。请核对未解析的库符号和动态字段。`
+    const drawings = refs.windowMacro?.graphics ?? []
+    const placements = drawings.reduce((n, v) => n + v.symbols, 0)
+    const pinless = drawings.filter(v => v.pinless).length
+    const tags = drawings.reduce((n, v) => n + v.omittedFields, 0)
+    if (placements || pinless) {
+      const message = `按源位置生成 ${placements} 个系统符号，另有 ${pinless} 个无端子视图关联独立符号资源。请核对网络插口、双端触点与外框的显示。`
+      provenance.push({ code: 'EMA_EDITABLE', message })
+      this.push('info', 'EMA_EDITABLE', message, { partNumber: part.part_number })
+    }
+    if (tags) {
+      const message = `${tags} 个动态标识保留位置，缺少项目值，未写入固定文字。`
+      provenance.push({ code: 'EMA_DYNAMIC_TAG', message })
+      this.push('warning', 'EMA_DYNAMIC_TAG', message, { partNumber: part.part_number })
+    }
+    if (refs.windowMacro && refs.windowMacro.graphicCount > pinless) {
+      const message = `${refs.windowMacro.graphicCount - pinless} 个视图仅保留图形与文字，未创建电气端点或导线。请核对未解析的库符号和动态字段。`
       provenance.push({ code: 'EMA_GRAPHIC_ONLY', message, detail: refs.windowMacro })
       this.push('warning', 'EMA_GRAPHIC_ONLY', message, { partNumber: part.part_number })
     }
@@ -1440,12 +1486,15 @@ export class AdsMapper {
         multilinePrimCount: schematic.reduce((n, v) => n + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
         renderedPrimCount: refs.renderedPrimCount ?? 0,
         graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
+        pinlessSymbolCount: refs.windowMacro?.graphics?.filter(v => v.pinless).length ?? 0,
+        placedSymbolCount: refs.windowMacro?.graphics?.reduce((n, v) => n + v.symbols, 0) ?? 0,
         ...(refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length }),
         ...(refs.describedRowIds?.length && { describedRowCount: refs.describedRowIds.length }),
         ...(refs.signalConflictRowIds?.length && { signalConflictRowCount: refs.signalConflictRowIds.length }),
         ...(refs.ema?.length && {
           emaDescriptionCount: refs.emaDescriptionCount,
-          recoveredReferenceCount: refs.ema.reduce((n, v) => n + (v.libraryAnchors?.filter(a => a.applied).length ?? 0), 0),
+          recoveredReferenceCount: refs.ema.reduce((n, v) => n + (v.libraryAnchors?.filter(a => a.applied).length ?? 0)
+            + (v.resolvedReferences?.length ?? 0), 0),
           unresolvedReferenceCount: refs.ema.reduce((n, v) => n + (v.unresolved?.length ?? 0), 0),
           unnamedAnchorCount: refs.ema.reduce((n, v) => n + v.pins.filter(p => p.unnamed).length, 0),
           groupedPortCount: refs.ema.reduce((n, v) => n + (v.groupedPorts?.length ?? 0), 0),

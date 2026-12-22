@@ -1,0 +1,115 @@
+file,part,variant,group,source,position,reason,row,plug,pin,signal,unresolved,omitted_tags
+HIR.943662003.edz,HIR.943662003,1,functions,700/99/1,1,described,7,,,,,
+HIR.943662003.edz,HIR.943662003,1,functions,1302/99/1,5,described,4,,+1 | +2,,,
+HIR.943662003.edz,HIR.943662003,1,functions,1302/99/1,6,described,5,,-1 | -2,,,
+HIR.943662015.edz,HIR.943662015,1,functions,700/99/1,1,described,6,,,,,
+HIR.943662015.edz,HIR.943662015,1,functions,1302/99/1,6,described,5,,-1 | -2,,,
+HIR.943662080.edz,HIR.943662080,1,functions,700/99/1,1,described,6,,,,,
+HIR.943662080.edz,HIR.943662080,1,functions,1302/99/1,5,described,4,,+1 | +2,,,
+HIR.943662080.edz,HIR.943662080,1,functions,1302/99/1,6,described,5,,-1 | -2,,,
+HIR.943662121.edz,HIR.943662121,1,functions,700/99/1,1,described,8,,,,,
+HIR.943662121.edz,HIR.943662121,1,functions,1302/99/1,5,described,4,,+1 | +2,,,
+HIR.943662121.edz,HIR.943662121,1,functions,1302/99/1,6,described,5,,-1 | -2,,,
+HIR.943874001.edz,HIR.943874001,1,functions,801/99/1,1,described,4,,,,,
+HIR.943874001.edz,HIR.943874001,1,functions,1302/99/1,2,described,1,,1 | 1.1 | 1.2 | 1.3,L | L | L | L,,
+HIR.943874001.edz,HIR.943874001,1,functions,1302/99/1,3,described,2,,2 | 2.1 | 2.2 | 2.3,N | N | N | N,,
+HIR.943874001.edz,HIR.943874001,1,functions,1302/99/1,4,described,3,,3 | 3.1 | 3.2 | 3.3,PE | PE | PE | PE,,
+HIR.943875001.edz,HIR.943875001,1,functions,1302/99/1,2,described,1,,1 | 1.1,L | L,,
+HIR.943875001.edz,HIR.943875001,1,functions,1302/99/1,3,described,2,,2 | 2.1,N | N,,
+HIR.943875001.edz,HIR.943875001,1,functions,1302/99/1,4,described,3,,3 | 3.1,PE | PE,,
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,functions,300/2/5,2,approx,1,X1,1,L/+,,
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,functions,300/2/7,3,approx,2,X1,2,N/-,,
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,functions,300/2/5,4,approx,3,X2,1,L/+,,
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,functions,300/2/7,5,approx,4,X2,2,N/-,,
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,functions,300/2/5,2,approx,1,X1,1,L/+,,
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,functions,300/2/7,3,approx,2,X1,2,N/-,,
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,functions,300/2/5,5,approx,4,X2,1,L/+,,
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,functions,300/2/7,6,approx,5,X2,2,N/-,,
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,functions,300/2/5,2,approx,1,X1,1,L/+,,
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,functions,300/2/7,3,approx,2,X1,2,N/-,,
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,functions,300/2/5,5,approx,4,X2,1,L/+,,
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,functions,300/2/7,6,approx,5,X2,2,N/-,,
+F01.edz,SIE.6EP1322-5BA10,1,functions,1302/2/3,6,described,4,,N | N,,,
+F01.edz,SIE.6EP1322-5BA10,1,functions,1302/2/2,7,described,5,,PE | PE,,,
+F04.edz,SIE.6EP3436-8SB00-2AY0,1,functions,1302/2/2,2,described,1,,PE,,,
+F06.edz,SIE.6ES7217-1AG40-0XB0,1,functions,300/2/4,6,signal_conflict,3,X10,3,FE,,
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,views,1/1,,drawing,,,,,0,1
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,views,2/0,,window,,,,,0,1
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,views,4/0,,window,,,,,0,1
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,views,1/2,,drawing,,,,,0,1
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,views,2/0,,window,,,,,0,1
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,views,2/1,,window,,,,,0,1
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,views,4/0,,window,,,,,0,1
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7212-1AG50-0XB0,1,functions,300/3/4,23,signal_conflict,20,X80,2,FE,,
+F10.edz,SIE.6ES7212-1AG50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,functions,300/3/4,23,signal_conflict,20,X80,2,FE,,
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,views,1/8,,window,,,,,0,1
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,views,4/0,,window,,,,,0,2
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7212-1HG50-0XB0,1,functions,300/3/4,23,signal_conflict,20,X80,2,FE,,
+F10.edz,SIE.6ES7212-1HG50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7214-1AH50-0XB0,1,functions,300/3/4,33,signal_conflict,30,X80,2,FE,,
+F10.edz,SIE.6ES7214-1AH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,functions,300/3/4,33,signal_conflict,30,X80,2,FE,,
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,views,1/8,,window,,,,,0,1
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,views,4/0,,window,,,,,0,2
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7214-1HH50-0XB0,1,functions,300/3/4,33,signal_conflict,30,X80,2,FE,,
+F10.edz,SIE.6ES7214-1HH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7216-1ML50-0XB0,1,functions,300/3/4,6,signal_conflict,3,X80,2,FE,,
+F10.edz,SIE.6ES7216-1ML50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F10.edz,SIE.6ES7217-1MM50-0XB0,1,functions,300/3/4,6,signal_conflict,3,X80,2,FE,,
+F10.edz,SIE.6ES7217-1MM50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F11.edz,SIE.6ES7212-1AF50-0XB0,1,functions,300/3/4,23,signal_conflict,20,X80,2,FE,,
+F11.edz,SIE.6ES7212-1HF50-0XB0,1,functions,300/3/4,23,signal_conflict,20,X80,2,FE,,
+F11.edz,SIE.6ES7214-1AF50-0XB0,1,functions,300/3/4,33,signal_conflict,30,X80,2,FE,,
+F11.edz,SIE.6ES7214-1HF50-0XB0,1,functions,300/3/4,33,signal_conflict,30,X80,2,FE,,
+F12.edz,SIE.6ES7221-3BF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7222-5BF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7223-7AF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7223-7BF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7231-4HD50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7231-5PB50-0XB0,1,views,1/2,,drawing,,,,,0,1
+F12.edz,SIE.6ES7231-5PB50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7231-5QD50-0XB0,1,views,1/1,,drawing,,,,,0,1
+F12.edz,SIE.6ES7231-5QD50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7232-4HD50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F12.edz,SIE.6ES7233-4HD50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7221-1BH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7222-5BH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7222-5HH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7223-5BH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7223-5PH50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7231-4HF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7231-5PD50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7231-5QF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7232-4HF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F13.edz,SIE.6ES7233-4HF50-0XB0,1,views,4/4,,drawing,,,,,0,1
+F15.edz,SIE.6EP3333-4SB00-3AX0,1,functions,1302/2/3,5,described,4,,N/-,,,
+F15.edz,SIE.6EP3333-4SB00-3AX0,1,functions,1302/2/2,6,described,5,,PE,,,
+F15.edz,SIE.6EP3333-4SC00-3AX0,1,functions,1302/2/3,5,described,4,,N/-,,,
+F15.edz,SIE.6EP3333-4SC00-3AX0,1,functions,1302/2/2,6,described,5,,PE,,,
+F15.edz,SIE.6GK7277-1AA50-0AA0,1,functions,300/2/4,7,signal_conflict,2,X80,2,FE,,
+F15.edz,SIE.6GK7277-1AA50-0AA0,1,views,4/4,,drawing,,,,,0,1
+F16.edz,SIE.6EP3437-8SB00-2AY0,1,functions,1302/2/2,2,described,1,,PE,,,
+F17.edz,SIE.6SL3203-0BE22-0VA0,1,functions,1302/2/2,8,described,7,,PE | PE,,,
+F17.edz,SIE.6SL3203-0BE22-0VA0,1,functions,1302/2/2,9,described,8,,PE´ | PE´,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,functions,1302/2/2,6,described,5,,PE1 | PE1,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,functions,1302/2/2,7,described,6,,PE2 | PE2,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,functions,1302/2/2,8,described,7,,PE3 | PE3,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,functions,1302/2/4,11,described,10,,SH1 | SH1,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,functions,1302/2/4,12,described,11,,SH2 | SH2,,,
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,views,1/0,,window,,,,,0,1
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,views,2/0,,window,,,,,0,1
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,views,4/0,,window,,,,,0,1
+F19.edz,SIE.6SL3243-0BB30-1FA0,1,views,1/0,,window,,,,,0,1
+F19.edz,SIE.6SL3243-0BB30-1FA0,1,views,1/1,,window,,,,,0,1
+F19.edz,SIE.6SL3243-0BB30-1FA0,1,views,1/2,,window,,,,,0,1
+F19.edz,SIE.6SL3243-0BB30-1FA0,1,views,1/5,,window,,,,,0,1
+F19.edz,SIE.6SL3243-0BB30-1FA0,1,views,4/0,,window,,,,,0,1
+F69.edz,PXC.2320034,1,functions,700/99/1,1,described,11,,,,,
+F70.edz,PXC.2320102,1,functions,700/99/1,1,described,13,,,,,
+F71.edz,PXC.2866284,1,functions,700/99/1,1,described,11,,,,,
+F72.edz,PXC.2905009,1,functions,700/99/1,1,described,14,,,,,

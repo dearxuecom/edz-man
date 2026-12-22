@@ -18,6 +18,12 @@ fn functions(variant: &Element) -> Vec<Value> {
         .collect();
     let mut objects = Vec::new();
     variant.descendants("O17", &mut objects);
+    let positions = match variant.attribute("MacroFuncType") {
+        Some("1" | "2" | "4") => {
+            super::ema_topology::drawing_positions(variant).unwrap_or_default()
+        }
+        _ => BTreeMap::new(),
+    };
     objects
         .into_iter()
         .map(|el| {
@@ -38,6 +44,22 @@ fn functions(variant: &Element) -> Vec<Value> {
                 "designation": attr("A185"),
                 "description": attr("A186"),
             });
+            if let Some(at) = positions.get(attr("A1")) {
+                if let Some(lib @ ("SPECIAL" | "IEC_symbol")) = names.get(attr("A1261")).copied() {
+                    record["placement"] = json!(at);
+                    record["library"] = json!(lib);
+                }
+                if record["special"] == true
+                    && attr("A1262") == "14"
+                    && attr("A1263") == "0"
+                    && record["definition"] == json!(["301", "1", "1"])
+                    && attr("A185").is_empty()
+                {
+                    if let Some(bounds) = super::ema_topology::plc_envelope(variant, el, *at) {
+                        record["plc_envelope"] = bounds;
+                    }
+                }
+            }
             // The component named inside the drawing may differ from the
             // catalog number. Preserve both without renaming the part.
             if let Some(number) = el
@@ -75,6 +97,14 @@ fn functions(variant: &Element) -> Vec<Value> {
                             && attr("A185").is_empty() =>
                     {
                         Some("plc_frame")
+                    }
+                    ("700" | "801", "0")
+                        if attr("A1382") == "99"
+                            && attr("A1383") == "1"
+                            && attr("A1263") == "0"
+                            && attr("A185").chars().all(|c| c == ';') =>
+                    {
+                        Some("device_frame")
                     }
                     ("1303", "0")
                         if attr("A1382") == "1"
@@ -272,6 +302,38 @@ pub fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_placement_and_pinless_envelope_are_relative_to_the_view() {
+        let xml = r#"<Root><MacroVariant MacroFuncType="4" VariantId="0"
+          ReferencePoint="32/252/0" SelectionArea="28/256/112/108"><ESymLib ID="0" Name="SPECIAL"/>
+          <O4><O26><O17 A1="17/1" A1261="0" A1262="14" A1263="0" A1381="301" A1382="1" A1383="1"
+            A190="0/-140" A191="72/0"><S40x1201 A762="36/248">
+            <S39x761 A751="1" A752="0" A753="0" A754="1"/></S40x1201></O17></O26></O4>
+          </MacroVariant></Root>"#;
+        let decode = |s: &str| {
+            let mut v = json!({"function_type":4,"variant_id":0,"symbol":{"pins":[],"prims":[]}});
+            attach_xml(s.as_bytes(), &mut [&mut v], &mut 8192).unwrap();
+            v["ema_functions"][0].clone()
+        };
+        let r = decode(xml);
+        assert_eq!(r["library"], "SPECIAL");
+        assert_eq!(r["placement"], json!({"x":4.0,"y":4.0}));
+        assert_eq!(
+            r["plc_envelope"],
+            json!({"x":4.0,"y":4.0,"width":72.0,"height":140.0})
+        );
+        assert!(r.get("plc_frame").is_none());
+        assert!(decode(&xml.replace("72/0", "82/0"))
+            .get("plc_envelope")
+            .is_none());
+        assert!(decode(&xml.replace("A751=\"1\"", "A751=\"-1\""))
+            .get("placement")
+            .is_none());
+        assert!(decode(&xml.replace("SPECIAL", "OTHER"))
+            .get("plc_envelope")
+            .is_none());
+    }
 
     #[test]
     fn single_line_border_needs_matching_record_extents_and_placement() {

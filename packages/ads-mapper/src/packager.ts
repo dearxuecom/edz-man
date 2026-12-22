@@ -5,6 +5,7 @@
  */
 
 import { validPlcCode } from './ema-plc-attribute.js';
+import { checkDrawingBindings } from './ema-editable.js'
 import { pePairs } from './pe-groups.js'
 import * as pako from 'pako';
 import type { AdsMacroGraphJson, AdsMaterialFeatureItem, AdsPackage } from './types/ads.js';
@@ -340,7 +341,11 @@ export class AdsPackager {
       }
     }
 
-    this.checkMacros(r.macros as never, errors, warnings, materialRows)
+    const artwork = new Set<string>()
+    for (const symbol of r.symbols ?? []) for (const v of symbol.variants ?? []) {
+      artwork.add(JSON.stringify([symbol.refKey, v.type]))
+    }
+    this.checkMacros(r.macros as never, errors, warnings, materialRows, artwork)
     return { valid: errors.length === 0, errors, warnings };
   }
 
@@ -369,6 +374,7 @@ export class AdsPackager {
     errors: string[],
     warnings: string[],
     materialRows: MaterialRows,
+    artwork: Set<string>,
   ): void {
     const REP_OK = new Set(['Multi-line', 'Single-line', 'Overview', 'D2_layout']);
     const CAT_OK = new Set(['WINDOW_MACRO', 'SYMBOL_MACRO', 'PAGE_MACRO']);
@@ -482,6 +488,8 @@ export class AdsPackager {
         }
         if (Array.isArray(c.wires) && c.wires.length) checkWires(c.graphs, c.wires, va, errors);
         if (c.extra) checkPlcBindings(c.graphs, c.extra, va, errors)
+        if (c.extra && !checkDrawingBindings(c.graphs as AdsMacroGraphJson[], c.extra, rep, v.name ?? '', artwork))
+          errors.push(va + ' EDZ 视图的符号、来源对象或坐标与绑定不一致')
         const links = (c.extra as { peRowLinks?: unknown } | undefined)?.peRowLinks
         if (links !== undefined) {
           // Recheck the actual material and graph positions, including the

@@ -2,18 +2,23 @@ import type { AdsMacroVariant } from './types/ads.js'
 import type { EplanVariant, Part, Prim, XY } from './types/intermediate.js'
 import { symbolToEaShapes } from './geometry.js'
 import { macroRepFromEplanFuncType, macroVariantLetter, isSchematicRep } from './representation.js'
+import { addEnvelopes, editableDrawing } from './ema-editable.js'
+import { groupedPorts } from './ema-connections.js'
 
 // A drawing can coexist with verified electrical variants. It stays in the
 // independent window resource, never in a material's feature-producing macro.
 // Use the EDZ article's EMA reference, not the existence of a preview symbol.
-export function edzGraphicViews(part: Part, native: AdsMacroVariant[]) {
+type Artwork = (source: EplanVariant, prims: Prim[], window: AdsMacroVariant) => boolean
+
+export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = groupedPorts(part), artwork?: Artwork) {
   const variants: AdsMacroVariant[] = []
   const sources = (part.variants ?? []).filter(v => {
     const rep = macroRepFromEplanFuncType(v.function_type)
     return rep && isSchematicRep(rep)
   })
   const path = sources[0]?.macro_source?.path
-  const views: { functionType: number; variantId: number; omittedFields: number; unresolved: number }[] = []
+  const views: { functionType: number; variantId: number; omittedFields: number; unresolved: number
+    symbols: number; resolved: string[]; pinless: boolean }[] = []
   if (!path?.toLowerCase().endsWith('.ema') || sources.some(v => v.macro_source?.path !== path)) {
     return { variants, views }
   }
@@ -38,20 +43,32 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[]) {
       return false
     })
     const omittedFields = tagFields.length
-    const geo = drawing(v, prims, 'g' + v.function_type + name)
+    addEnvelopes(v, prims)
+    const prefix = 'g' + v.function_type + name
+    const geo = drawing(v, prims, prefix)
     if (!geo) continue
+    const { graphs, bindings, symbols, resolved } = editableDrawing(v, prims, geo, prefix, groups.get(v) ?? [])
+    const unresolved = (v.unresolved?.length ?? 0) - resolved.length
+    // A definition without contacts cannot be placed as a PLCC or DC.
+    // Supply a separately selectable, pinless vector symbol instead.
+    const pinless = !symbols && !unresolved && !v.symbol.pins?.length &&
+      !v.connection_markers?.length && !v.devices?.length &&
+      (v.ema_functions ?? []).every(r => bindings.some(b => b.object === r.object && b.role === 'outline'))
     const view = { functionType: v.function_type, variantId: v.variant_id,
-      omittedFields, unresolved: v.unresolved?.length ?? 0 }
+      omittedFields, symbols, resolved, unresolved, pinless: false }
     // Local EMA coordinates in mm. Keep the shift alongside these records
     // so they stay usable when the optional material extension is disabled.
     // A hidden contact must not create visible ink, a wire or a physical pin.
     const anchors = (v.symbol.pins ?? []).flatMap(p => p.source_object && p.source_slot
       ? [{ object: p.source_object, slot: p.source_slot, pos: p.pos, label: p.label,
           unnamed: p.unnamed, description: p.description }] : [])
-    const extra = { edzGraphic: { ...view, originShift: geo.originShift,
+    const extra = { edzGraphic: { functionType: v.function_type, variantId: v.variant_id,
+      omittedFields, symbols, resolved, unresolved, originShift: geo.originShift, bindings,
       ...(tagFields.length && { tagFields }), ...(anchors.length && { anchors }) } }
-    const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [], extra })
-    variants.push({ name, type: name, representationType, content })
+    const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [], extra })
+    const window = { name, type: name, representationType, content }
+    view.pinless = pinless && !!artwork?.(v, prims, window)
+    variants.push(window)
     views.push(view)
   }
   return { variants, views }

@@ -14,6 +14,7 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |
+| `src/ema_topology.rs`、`src/ema.rs` | [原生二维符号](../../docs/ads-90/native-2d/README.md) 核对直接放置位置和方向，区分绘制的边框与选择范围内的包围框。 |
 | `src/source_xml.rs` | [497 份核验](../../docs/ads-90/coverage.md) 兼容 `IS_ACCESSORY` 和 `ISACCESSORY`。按名称唯一匹配端子、安装和钻孔模板，原始位置保留在可选源数据中 |
 | `src/source_xml.rs` | 核对实体文件与清单引用，按部件与变体保留 XML 属性、单位、模板位置、无代号设备盒、备注字段、附件和子件位置、嵌套属性及其唯一定义、按语言排列的说明 |
 | `src/intermediate.rs` | 中间模型数据结构（与 mapper `types/intermediate.ts` 契约对齐） |
