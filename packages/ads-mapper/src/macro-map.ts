@@ -496,7 +496,8 @@ export function planMacro(
     }
   }
 
-  if (featureRows.some(row => !row.symbolName && isSourcePoint(row.featureDefinition))) {
+  if (featureRows.some(row => (!row.symbolName && isSourcePoint(row.featureDefinition)) ||
+      (row.symbolLibraryName === 'IEC_SYS_Symbol' && row.symbolName === 'ANT'))) {
     return {
       eligible: false,
       rows: [],

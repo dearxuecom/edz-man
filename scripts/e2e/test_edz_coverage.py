@@ -9,6 +9,34 @@ audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
 
 
 class CoverageTest(unittest.TestCase):
+    def test_antenna_keeps_the_part_number_when_only_overview_agrees(self):
+        check = audit["connection_evidence"]
+        props = dict(connectiondesignation="1", connectiondescription="WLAN 1")
+        row = dict(id=1, symbolLibraryName="IEC_SYS_Symbol", symbolName="ANT",
+                   linkPointIndex="1", linkPointDesc="WLAN 1", isMainFunction=False)
+        view = dict(object="17/1", master="1573", definition="430/1/1", plug="", designation="1;",
+                    description="WLAN 1;", variant=0, overview=True)
+        other = dict(view, overview=False, designation="1a;", description="WLAN 1.1;")
+        self.assertEqual(check("430/1/1", props, row, [other, view], {}, set()), ("antenna", view))
+        self.assertIsNone(check("430/1/1", props, row, [other], {}, set()))
+        for field, value in (("featureDefinition", "天线"), ("symbolName", "DCP"), ("linkPointIndex", "1a"),
+                             ("isMainFunction", True), ("symbolId", 1019)):
+            self.assertIsNone(check("430/1/1", props, {**row, field: value}, [view], {}, set()))
+
+    def test_variable_device_requires_all_four_slots_and_one_primary_object(self):
+        check = audit["connection_evidence"]
+        props = dict(connectiondesignation="1\n1.1\n1.2\n1.3", connectiondescription="L\nL\nL\nL")
+        row = dict(id=1, featureDefinition="设备连接点，常规", featureDesc="设备连接点，可变（4 个连接点）",
+                   linkPointIndex="1 1.1 1.2 1.3", linkPointDesc="L\nL\nL\nL", isMainFunction=False)
+        obj = dict(object="17/1", master="529", definition="1302/99/1", plug="", designation="1;1.1;1.2;1.3",
+                   description="L;L;L;L", variant=0)
+        self.assertEqual(check("1302/99/1", props, row, [obj, dict(obj, variant=1)], {}, set()),
+                         ("variable_device", obj))
+        self.assertIsNone(check("1302/99/1", props, row, [obj, obj], {}, set()))
+        for key, value in (("linkPointIndex", "1 1.1 1.3 1.2"), ("linkPointDesc", "L"), ("symbolName", "DCP2"),
+                           ("featureDesc", ""), ("featureDefinition", "PE 设备连接点")):
+            self.assertIsNone(check("1302/99/1", props, {**row, key: value}, [obj], {}, set()))
+
     def test_power_rows_require_literal_signals_and_review_flags(self):
         check = audit["power_match"]
         card = dict(id=2, featureDefinition="PLC 连接点, PLC卡电源(-)", linkPointDesc="0V_P2",

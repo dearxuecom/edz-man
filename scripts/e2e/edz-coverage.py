@@ -31,7 +31,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
          "componentposition": "componentGroupItems"}
 
 
-def source_inventory(path, evidence=None, earth=None):
+def source_inventory(path, evidence=None, earth=None, tiffs=None):
     parts, photos, views = [], {}, {}
     tags = Counter()
     definitions = defaultdict(list)
@@ -41,7 +41,7 @@ def source_inventory(path, evidence=None, earth=None):
             if not entry.isfile:
                 continue
             suffix = Path(entry.pathname).suffix.lower()
-            if suffix not in {".xml", ".ema", ".jpg", ".jpeg", ".png", ".bmp", ".svg", ".webp"}:
+            if suffix not in {".xml", ".ema", ".jpg", ".jpeg", ".png", ".bmp", ".svg", ".webp", ".tif", ".tiff"}:
                 continue
             data = bytearray()
             for block in entry.get_blocks():
@@ -74,6 +74,10 @@ def source_inventory(path, evidence=None, earth=None):
                             variants.append((ft, view))
                             if ft == 1:
                                 points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
+                            if ft in (1, 4):
+                                points.extend(dict(o, variant=view, overview=ft == 4) for lib, o in objects
+                                              if libraries.get(lib) == "IEC_symbol" and o["master"] == "1573"
+                                              and o["definition"] == "430/1/1")
                             if ft == 4:
                                 points.extend(dict(o, variant=view, overview=True) for lib, o in objects
                                               if libraries.get(lib) == "SPECIAL" and o["definition"] == "300/4/5")
@@ -86,7 +90,8 @@ def source_inventory(path, evidence=None, earth=None):
                                 libraries[node.get("ID")] = node.get("Name")
                             elif node.tag == "P11":
                                 continue  # Keep the immediate child's plug and part reference until O17 closes.
-                            elif node.tag == "O17" and node.get("A1262") in ("0", "13", "22", "34", "36", "43"):
+                            elif node.tag == "O17" and node.get("A1262") in (
+                                    "0", "13", "22", "23", "34", "36", "43", "385", "408", "427", "512", "529", "1573"):
                                 props = node.find("P11")
                                 attrs = props.attrib if props is not None else {}
                                 objects.append((node.get("A1261"), dict(
@@ -104,6 +109,8 @@ def source_inventory(path, evidence=None, earth=None):
                         earth["overviews"][name] = overview
             else:
                 photos[name] = hashlib.sha256(data).hexdigest()
+                if tiffs is not None and data.startswith((b"II*\0", b"MM\0*")):
+                    tiffs[photos[name]] = data
     if not parts:
         raise ValueError("No recognizable source parts")
     return parts, photos, views, tags, definitions
@@ -184,13 +191,25 @@ def properties(scope, xml, source, material, attrs, units, result, detail):
             detail["variant_fields"].append(dict(key=key, value=raw, label=label, matched=matched))
 
 
-def image_hashes(picture):
+def image_hashes(picture, pngs=None):
     hashes = set()
     for view in picture.get("variants", []):
         svg = json.loads(view["content"]).get("symbol", "")
-        for payload in re.findall(r"data:image/[^;]+;base64,([A-Za-z0-9+/=]+)", svg):
-            hashes.add(hashlib.sha256(base64.b64decode(payload, validate=True)).hexdigest())
+        for mime, payload in re.findall(r"data:image/([^;]+);base64,([A-Za-z0-9+/=]+)", svg):
+            data = base64.b64decode(payload, validate=True)
+            hashes.add(hashlib.sha256(data).hexdigest())
+            if pngs is not None and mime == "png":
+                pngs.append(data)
     return sorted(hashes)
+
+
+def same_picture(tiff, png):
+    """Check pixels and embedded profile without counting a transcode as byte-identical."""
+    from PIL import Image
+    with Image.open(BytesIO(tiff), formats=["TIFF"]) as src, Image.open(BytesIO(png), formats=["PNG"]) as dst:
+        return (src.n_frames == dst.n_frames == 1 and src.size == dst.size and src.mode == dst.mode == "RGB"
+                and src.width * src.height <= 16 * 1024**2 and src.getexif().get(274, 1) == 1
+                and src.info.get("icc_profile") == dst.info.get("icc_profile") and src.tobytes() == dst.tobytes())
 
 
 def macro_content(v, bound):
@@ -223,10 +242,16 @@ def resources(article, material, other, index, photos, views, detail):
         counts["images"] += 1
         picture = index["pictures"].get(material.get("pictureRefKey"), {})
         original = resolve(photos, photo)
-        hashes = image_hashes(picture)
+        tiff = index.get("tiffs", {}).get(original)
+        pngs = [] if tiff is not None else None
+        hashes = image_hashes(picture, pngs)
         matched = bool(original and hashes == [original])
         counts["originals"] += matched
         detail["picture"] = dict(locator=photo, original=original, saved=hashes, matched=matched)
+        if tiff is not None and not matched:
+            lossless = len(hashes) == len(pngs) == 1 and same_picture(tiff, pngs[0])
+            counts["lossless_png"] += lossless
+            detail["picture"]["lossless_png"] = lossless
     macros = {material.get("macroRefKey"), ext.get("windowMacroRefKey")} - {None}
     graphs = []
     present = defaultdict(list)
@@ -271,7 +296,8 @@ PLC = {"300/99/0": "PLC 连接点，常规，可变", "300/2/4": "PLC 连接点,
        "300/3/4": "PLC 连接点, PLC电源(PE)"}
 CONTACT = {"201/1/6": ("常开触点,断开延时", "SOV", "7"), "202/1/6": ("常闭触点,断开延时", "OOV", "5")}
 DESCRIBED = {"1302/2/2": "PE 设备连接点,2 个连接点", "1302/2/3": "N 设备连接点,2 个连接点",
-             "1302/2/4": "SH 设备连接点,2 个连接点", "700/99/1": "电压源,可变"}
+             "1302/2/4": "SH 设备连接点,2 个连接点", "700/99/1": "电压源,可变",
+             "801/99/1": "设备盒（源定义 801/99/1）"}
 
 # Reopen native fields independently of the mapper. The three ordinary contact
 # names are ambiguous, so checking for any featureDefinition would be unsafe.
@@ -388,10 +414,68 @@ def switch_match(row, plug, designation, description):
             and not any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "symbolName", "symbolLibraryName")))
 
 
+def connection_evidence(code, props, row, objects, terminals, approx):
+    """Compare XML, the reopened material row and its independent drawing evidence."""
+    plug = props.get("terminalnr", "")
+    raw = props.get("connectiondesignation", "")
+    desc = props.get("connectiondescription", "")
+    slots = re.split(r"\r?\n|¶", raw)
+    if (not row or not raw or row.get("isMainFunction") is not False
+            or row.get("plugLocationAuto") != (plug or None) or row.get("linkPointDesc", "") != desc
+            or row.get("linkPointIndex") != " ".join(plug + "." + s if plug else s for s in slots)
+            or any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "potentialType"))):
+        return
+    leaf = symbol = note = None
+    label, signal = ";".join(slots), re.sub(r"\r?\n|¶", ";", desc)
+    if code == "430/1/1":
+        if plug or len(slots) != 1 or not re.fullmatch(r"WLAN \d+(\.\d+)?", desc):
+            return
+        kind, masters = "antenna", {"1573"}
+        symbol = ("IEC_SYS_Symbol", "ANT")
+        label += ";"
+        signal += ";"
+    elif code == "1302/99/1":
+        if plug or len(slots) not in (2, 4) or len(set(slots)) != len(slots) or not all(slots):
+            return
+        kind = "variable_device"
+        note = f"设备连接点，可变（{len(slots)} 个连接点）"
+        if len(slots) == 2:
+            symbol, masters = ("SPECIAL", "DCP2"), {"427", "512"}
+        else:
+            leaf, masters = "设备连接点，常规", {"529"}
+        if not desc:
+            signal = ";" * (len(slots) - 1)
+    elif code == "1302/1/2" and plug and raw.isdecimal() and desc == "PE":
+        leaf, kind, masters = "PE 设备连接点", "numbered_pe", {"408"}
+    elif code == "300/2/5":
+        masters = {"34"}
+        if desc == "L/+" and raw == "1" and plug and terminals.get((plug, "2")) == [("300/2/7", "N/-")]:
+            kind, leaf = "card_dual_line", POWER_NAMES["card_dual"]
+            note = "源信号 L/+，请核对相线或正极"
+        elif re.fullmatch(r"(L[12] )?24 ?V(_P[0-9]+|\*)?|\+", desc):
+            kind, leaf = "card_plus", "PLC 连接点, PLC卡电源(+)"
+        else:
+            return
+    else:
+        return
+    if (row.get("featureDefinition") != leaf or row.get("featureDesc") != note
+            or (row.get("symbolLibraryName"), row.get("symbolName")) != (symbol or (None, None))
+            or (row["id"] in approx) != (kind == "card_dual_line")):
+        return
+    for overview in ([False, True] if kind == "antenna" else [False]):
+        hits = [o for o in objects if bool(o.get("overview")) == overview and o["master"] in masters
+                and (kind != "variable_device" or o["variant"] == 0)
+                and o["definition"] == code and o["plug"] == plug and o["designation"] == label
+                and o["description"] == signal]
+        if len(hits) == 1 and hits[0]["object"]:
+            return kind, hits[0]
+
+
 def function_evidence(code, template, row, pin, plug, desc, part, objects):
     raw = next((v for k, v in template.attrib.items() if k.lower() == "connectiondesignation"), "")
     labels = [s.strip() for s in re.split(r"\r?\n|¶", raw)]
-    if (not row or "featureId" in row or row.get("linkPointIndex") != (pin or None)
+    plug_only = code == "300/99/0" and bool(plug) and not raw
+    if (not row or "featureId" in row or row.get("linkPointIndex") != (None if plug_only else pin or None)
             or (row.get("plugLocationAuto") or "") != plug or desc and row.get("linkPointDesc") != desc):
         return
     symbol = row.get("symbolLibraryName"), row.get("symbolName")
@@ -402,29 +486,38 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
                 and re.fullmatch(r"\d+" + suffix, labels[0]) and str(int(labels[0]) + 1) == labels[1]):
             return dict(pair=labels)
         return
-    voltage = code == "700/99/1"
-    if row.get("isMainFunction") is not voltage:
+    box = code in ("700/99/1", "801/99/1")
+    if row.get("isMainFunction") is not box:
         return
     if code in PLC:
         if leaf != PLC[code] or symbol != (None, None):
             return
-        master = "43" if len(labels) == 2 else "13"
+        masters = {"43"} if len(labels) == 2 else {"13"}
+        if plug_only:
+            masters = {"385"}
+        elif code == "300/99/0" and plug and len(labels) == 1:
+            masters.add("23")
+        elif code == "300/2/4" and desc == "PE":
+            masters.add("34")
     else:
-        if leaf or row.get("featureDesc") != DESCRIBED[code] or symbol != ("SPECIAL", "DC" if voltage else "DCP2"):
+        if leaf or row.get("featureDesc") != DESCRIBED[code] or symbol != ("SPECIAL", "DC" if box else "DCP2"):
             return
-        master = "0" if voltage else "22"
-    candidates = [o for o in objects if not o.get("overview") and o["master"] == master and o["plug"] == plug
+        masters = {"0" if box else "22"}
+    candidates = [o for o in objects if not o.get("overview") and o["master"] in masters and o["plug"] == plug
                   and o["designation"].partition(";")[0] == labels[0]
                   and (code != "300/99/0" or o["variant"] == 0)]
     if len(candidates) != 1 or candidates[0]["definition"] != code:
         return
     o = candidates[0]
-    if voltage:
-        if pin or o["owner"] != part or o["designation"]:
+    if box:
+        if pin or o["owner"] != part or o["designation"].strip(";") or o["description"].strip(";"):
             return
     else:
-        if master == "22" and len(labels) == 1:
+        if o["master"] == "22" and len(labels) == 1:
             labels *= 2
+        if o["master"] == "23":
+            labels.append("")
+            desc = (desc or "") + ";"
         if o["designation"] != ";".join(labels):
             return
         if code in PLC and o["description"] != re.sub(r"\r?\n|¶", ";", desc or ""):
@@ -435,8 +528,13 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
 def expected_detail(template, i, code, row, proof):
     result = dict(templateIndex=i, rowId=row["id"], code=code,
                   multiline=dict(variantId=proof["variant"], object=proof["object"]))
-    if code == "700/99/1":
-        return dict(result, kind="voltageSource", connectionCount="variable", designations=[])
+    if code in ("700/99/1", "801/99/1"):
+        return dict(result, kind="voltageSource" if code == "700/99/1" else "deviceBox",
+                    connectionCount="variable", designations=[])
+    if code == "1302/99/1":
+        raw = next(v for k, v in template.attrib.items() if k.lower() == "connectiondesignation")
+        slots = re.split(r"\r?\n|¶", raw)
+        return dict(result, kind="variableDevicePoint", connectionCount=len(slots), designations=slots)
     if code in DESCRIBED:
         roles = {"1302/2/2": "PE", "1302/2/3": "N", "1302/2/4": "SH"}
         # Keep the distinction between one line, an explicit empty end and two equal lines.
@@ -518,6 +616,24 @@ def functions(templates, other, boxes, detail, objects, article=None):
                     counts["slots_cable"] += 1
                     counts["cable_sized" if "cabDiameter" in row else "cable_unsized"] += 1
                     proof = dict(color=row["cableColor"], size=row.get("cabDiameter"), unit=row.get("cabUnit"))
+        elif (definition in ("430/1/1", "1302/99/1")
+              or (definition == "1302/1/2" and plug and raw.isdecimal() and desc == "PE")
+              or (definition == "300/2/5" and desc and re.match(r"^(?:24 ?V|L[12] 24V|L/\+|\+$)", desc))):
+            counts["connection_templates"] += 1
+            verified = connection_evidence(definition, props, row, objects, terminals, approx)
+            if (verified and i in references and props.get("pos") and positions[props["pos"]] == 1
+                    and len(props) == len(template.attrib) and len(terminals[plug, raw]) == 1
+                    and len(by_pin[pin]) == 1):
+                kind, proof = verified
+                power_ids.append(row["id"])
+                counts["connection_match"] += 1
+                counts[kind] += 1
+                counts["antenna_overview"] += int(kind == "antenna" and proof.get("overview", False))
+                slots = len(labels)
+                counts["slots_label"] += slots
+                counts["slots_desc"] += slots
+                if kind == "antenna":
+                    symbol = row["symbolName"]
         elif definition in POWER_CODES:
             counts["power_templates"] += 1
             hits = [o for o in objects if not o.get("overview") and o["master"] == "34"
@@ -567,7 +683,8 @@ def functions(templates, other, boxes, detail, objects, article=None):
                 counts["slots_desc"] += slots
                 symbol = row.get("symbolName")
         elif plug and raw in ("", "."):
-            expected = {"300/4/1": "网络电缆连接点/总线电缆连接点, 常规", "1302/1/1": "设备连接点，常规"}
+            expected = {"300/4/1": "网络电缆连接点/总线电缆连接点, 常规", "1302/1/1": "设备连接点，常规",
+                        "300/99/0": PLC["300/99/0"]}
             if (row.get("plugLocationAuto") == plug and row.get("linkPointIndex") is None
                     and (dual or (leaf and expected.get(definition) == leaf))):
                 kind = "plug"
@@ -592,12 +709,15 @@ def functions(templates, other, boxes, detail, objects, article=None):
                 counts[kind] += 1
         if row and kind:
             status = "approx" if row["id"] in approx else "candidate"
-        if definition in PLC or definition in CONTACT or definition in DESCRIBED:
+        if kind == "variable_device":
+            status = "described"
+            quality_rows["describedRowIds"].append(row["id"])
+        elif definition in PLC or definition in CONTACT or definition in DESCRIBED:
             proof = function_evidence(definition, template, row, pin, plug, desc, detail["part"], objects)
             if proof:
                 if definition in DESCRIBED:
                     status = "described"
-                    kind = "voltage_source" if definition == "700/99/1" else "numbered"
+                    kind = {"700/99/1": "voltage_source", "801/99/1": "device_box"}.get(definition, "numbered")
                     quality_rows["describedRowIds"].append(row["id"])
                 elif definition in ("300/2/4", "300/3/4") and desc == "FE":
                     status = "signal_conflict"
@@ -875,14 +995,16 @@ def earth_checks(article, paths, earth, detail):
         detail["counts"]["earth_verified"] += verified
 
 
-def compare(path, output, check_earth=False):
+def compare(path, output, check_earth=False, check_pictures=False):
     evidence = {}
     earth = dict(patterns=defaultdict(list), overviews={}) if check_earth else None
-    parts, photos, views, tags, definitions = source_inventory(path, evidence, earth)
+    tiffs = {}
+    parts, photos, views, tags, definitions = source_inventory(path, evidence, earth, tiffs if check_pictures else None)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
              for kind in ("pictures", "macros", "layouts")}
+    index["tiffs"] = tiffs
     materials, targets = defaultdict(list), defaultdict(list)
     keys = [m["refKey"] for m in ads["materials"]]
     if len(set(keys)) != len(keys):
@@ -931,13 +1053,14 @@ def compare(path, output, check_earth=False):
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             effective = templates or part.findall("functiontemplate")
             functions(effective, other, boxes, detail, objects, article)
-            if counts["switch_templates"] or counts["cable_templates"] or counts["power_templates"]:
+            if (counts["switch_templates"] or counts["cable_templates"] or counts["power_templates"]
+                    or counts["connection_templates"]):
                 saved = src.get("variant" if templates else "part", {}).get("function_templates")
                 expected = [[list(pair) for pair in node.items()] for node in effective]
                 mismatch = material.get("macroRefKey") or saved != expected
                 if counts["switch_templates"] and mismatch:
                     counts["switch_mismatch"] += 1
-                if counts["power_templates"] and mismatch:
+                if (counts["power_templates"] or counts["connection_templates"]) and mismatch:
                     counts["power_mismatch"] += 1
                 if counts["cable_templates"] and (mismatch or counts["cable_templates"] != len(effective)
                                                   or len(other.get("features", [])) != len(effective)):
@@ -989,25 +1112,42 @@ if __name__ == "__main__":
                         help="Require and verify native 400/1/1 cable definitions and 4/1/4 cores")
     parser.add_argument("--require-power-points", action="store_true",
                         help="Verify 300/2/7, 300/2/1 and 300/3/7 power rows including N/- review flags")
+    parser.add_argument("--check-hirschmann", action="store_true",
+                        help="Check all templates and slots, allowing only verified dual AC/DC pairs as approximate")
+    parser.add_argument("--check-pictures", action="store_true",
+                        help="Require original bytes or a pixel- and profile-identical TIFF to PNG conversion (Pillow)")
     parser.add_argument("--require-quantities", action="store_true",
                         help="Require explicit component quantities in the input set and check the catalog")
     parser.add_argument("ads_dir", type=Path)
     parser.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
+    if args.check_hirschmann:
+        args.check_catalog = args.check_details = True
+        args.require_power_points = args.require_switch_ports = args.require_cables = True
     failed = False
     verified = Counter()
     for path in args.files:
         record = {"file": path.name}
         try:
             record["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-            record.update(compare(path, args.ads_dir / (path.stem + ".ads"), args.check_earth))
+            record.update(compare(path, args.ads_dir / (path.stem + ".ads"), args.check_earth, args.check_pictures))
             c = record["counts"]
+            if args.check_pictures and c["images"] != c["originals"] + c["lossless_png"]:
+                raise ValueError(f"Pictures: {c['originals']} originals, {c['lossless_png']} lossless of {c['images']}")
             if c["paired"] != c["expected"] or c["paired"] != c["materials"]:
                 raise ValueError("Missing, extra or ambiguous material/variant")
             if args.check_catalog or args.require_variants or args.require_quantities:
                 check_catalog(c)
             if args.check_earth and c["earth_verified"] != c["earth_pins"]:
                 raise ValueError(f"Earth evidence: {c['earth_verified']}/{c['earth_pins']} verified")
+            if args.check_hirschmann and (
+                    c["unmatched"] or c["slots"] != c["slots_native"]
+                    or c["power_multiline"] != c["power_templates"]
+                    or c["card_dual"] != c["card_dual_line"] or c["approx"] != c["card_dual"] + c["card_dual_line"]
+                    or c["connection_templates"] != c["connection_match"]):
+                raise ValueError(f"Hirschmann: {c['unmatched']} missing, {c['approx']} approximations, "
+                                 f"{c['connection_match']}/{c['connection_templates']} verified connections, "
+                                 f"{c['slots_native']}/{c['slots']} slots")
             if args.require_switch_ports and (c["switch_match"] != c["switch_templates"] or c["switch_mismatch"]):
                 raise ValueError(f"Switch ports: {c['switch_match']}/{c['switch_templates']} verified, "
                                  f"{c['switch_mismatch']} order, source or binding errors")
@@ -1047,6 +1187,9 @@ if __name__ == "__main__":
         failed = True
     if args.require_power_points and not verified["power_match"]:
         print("No verified 300/2/7, 300/2/1 or 300/3/7 power points in this set", file=sys.stderr)
+        failed = True
+    if args.check_hirschmann and not (verified["antenna"] and verified["variable_device"]):
+        print("Missing verified antenna or variable device points", file=sys.stderr)
         failed = True
     if args.require_cables and not (verified["cable_definition"] and verified["cable_core"]):
         print("No verified 400/1/1 cable definition and 4/1/4 cores in this set", file=sys.stderr)

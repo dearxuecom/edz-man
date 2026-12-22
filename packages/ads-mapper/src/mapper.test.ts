@@ -150,6 +150,17 @@ describe('AdsMapper 基础', () => {
     expect(attrs['额定电压']).toBeUndefined()
   })
 
+  it('占用面积按 mm 原文保留小数，非 mm 不覆盖规范化结果', () => {
+    const area = (length_unit: string) => {
+      const p = part({ attributes: [{ key: 'spaceRequirement', value: '12579.421', unit: 'mm²', category: 'physical' }],
+        eplan_source: { length_unit, part: { attributes: [['P_ARTICLE_MOUNTINGSPACE', '12579,42']], function_templates: [] } } })
+      const ads = new AdsMapper().mapToAds(pkg({ parts: [p] }))
+      return JSON.parse(ads.materials[0].otherAttributes!).attributes.spaceRequirement
+    }
+    expect(area('mm')).toBe(12579.42)
+    expect(area('inch')).toBe(12579.421)
+  })
+
   it('分类树同层同名合并、叶删空 children', () => {
     const ads = new AdsMapper().mapToAds(
       pkg({
@@ -457,6 +468,13 @@ describe('EDZ 变体规格、原图和附件', () => {
     }
     expect(image()).toContain(a.data)
     expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 1, declaredPictures: 1 })
+    const png = { ...a, mime_type: 'image/png', data: 'iVBORw0KGgo=', metadata: { ...a.metadata, sourceMime: 'image/tiff' } }
+    const converted = mapper.mapToAds(pkg({ parts: [p], assets: [png, thumb] }))
+    expect(converted.resources.pictures[0].variants[0].content).toContain('data:image/png;base64,' + png.data)
+    expect(mapper.getDiagnostics().some(d => d.code === 'PICTURE_TRANSCODED')).toBe(true)
+    expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 0, declaredPictures: 1 })
+    const invalid = mapper.mapToAds(pkg({ parts: [p], assets: [{ ...a, mime_type: 'image/tiff' }, thumb] }))
+    expect(invalid.resources.pictures[0].variants[0].content).toContain(thumb.data)
     p.picture_files.push(['b.jpg', 'foreign'])
     expect(image()).toContain(thumb.data)
     p.picture_files = [['B.jpg', 'foreign']]
@@ -1215,6 +1233,86 @@ describe('EPLAN 源模板与窗口宏', () => {
     }
   })
 
+  it('430/1/1 使用天线符号并保留部件编号，图形中的 1a 不覆盖部件中的 1', () => {
+    const p = linked([['430/1/1', '1', 'WLAN 1'], ['430/1/1', '2b', 'WLAN 2.2']])
+    multiline(p, 0, [['430/1/1', '1573', '1a;', '', 'WLAN 1.1;']])[0].special = false
+    expect(SYMBOL_NUMBER_ENTRIES.filter(s => s.symbolName === 'ANT' && s.symbolLibraryName === 'IEC_SYS_Symbol'))
+      .toEqual([expect.objectContaining({ featureId: 3760, featureName: '天线' })])
+    const { ads, rows, ext } = convert(p)
+    expect(rows).toEqual(['1', '2b'].map((pin, i) => ({ id: i + 1, isMainFunction: false,
+      linkPointIndex: pin, linkPointDesc: i ? 'WLAN 2.2' : 'WLAN 1', symbolLibraryName: 'IEC_SYS_Symbol', symbolName: 'ANT' })))
+    expect(ext.templateRows).toEqual([{ templateIndex: 0, rowId: 1 }, { templateIndex: 1, rowId: 2 }])
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(convert(p, false, false).rows).toEqual(rows)
+    p.features[0].properties.sourceDefinition = '300/4/5'
+    p.features[1].pins = ['2a']
+    expect(convert(p).rows).toEqual([])
+    expect(convert(linked([['430/1/1', '1\n2', 'WLAN 1'], ['430/1/1', '2', 'PE']])).rows).toEqual([])
+  })
+
+  it('1302/99/1 保留一个功能的两个或四个有序引脚，按主视图核对全部代号和信号', () => {
+    const p = linked([
+      ['1302/99/1', '+1\n+2'], ['1302/99/1', '1\n1.1', 'L\nL'],
+      ['1302/99/1', '3\n3.1\n3.2\n3.3', 'PE\nPE\nPE\nPE'],
+    ])
+    const obj = multiline(p, 0, [['1302/99/1', '512', '+1;+2', '', ';'],
+      ['1302/99/1', '427', '1;1.1', '', 'L;L'], ['1302/99/1', '529', '3;3.1;3.2;3.3', '', 'PE;PE;PE;PE']])
+    p.variants!.push({ ...p.variants![0], variant_id: 1 })
+    const { rows, ext, ads } = convert(p)
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatchObject({ symbolName: 'DCP2', symbolLibraryName: 'SPECIAL', linkPointIndex: '+1 +2',
+      featureDesc: '设备连接点，可变（2 个连接点）', isMainFunction: false })
+    expect(rows[1]).toMatchObject({ symbolName: 'DCP2', linkPointIndex: '1 1.1', linkPointDesc: 'L\nL' })
+    expect(rows[2]).toEqual({ id: 3, isMainFunction: false, featureDefinition: '设备连接点，常规',
+      featureDesc: '设备连接点，可变（4 个连接点）', linkPointIndex: '3 3.1 3.2 3.3', linkPointDesc: 'PE\nPE\nPE\nPE' })
+    expect(ext.describedRowIds).toEqual([1, 2, 3])
+    expect(ext.functionDetails[2]).toEqual({ kind: 'variableDevicePoint', templateIndex: 2, rowId: 3, code: '1302/99/1',
+      connectionCount: 4, designations: ['3', '3.1', '3.2', '3.3'], multiline: { variantId: 0, object: '17/2' } })
+    expect(ads.materials[0].macroRefKey).toBeUndefined()
+    expect(convert(p, false, false).rows).toEqual(rows)
+    obj.push({ ...obj[0], object: '17/4' })
+    obj[1].description = 'L;N'
+    obj[2].designation = '3;3.1;3.3;3.2'
+    expect(convert(p).rows).toEqual([])
+  })
+
+  it('700/99/1 与 801/99/1 核对设备归属，空槽分隔符不能变成引脚', () => {
+    for (const code of ['700/99/1', '801/99/1']) {
+      const p = linked([[code, '']])
+      p.source_number = 'P.1'
+      const [box] = multiline(p, 0, [[code, '0', ';;;', '', ';;;', 'P.1']])
+      const { rows, ext } = convert(p)
+      expect(rows).toEqual([{ id: 1, isMainFunction: true, linkPointIndex: null, symbolLibraryName: 'SPECIAL',
+        symbolName: 'DC', featureDesc: code === '700/99/1' ? '电压源,可变' : '设备盒（源定义 801/99/1）' }])
+      expect(ext.describedRowIds).toEqual([1])
+      box.part_reference = 'P.2'
+      expect(convert(p).rows).toEqual([])
+      box.part_reference = 'P.1'
+      box.designation = ';1;'
+      expect(convert(p).rows).toEqual([])
+    }
+  })
+
+  it('区分空插头、范围、PE 设备端子、PE 卡电源与正极，缺失证据不提升精度', () => {
+    const p = linked([
+      ['300/99/0', '', '', 'GPS'], ['300/99/0', '1-2', 'OPT_ENET 1', 'X100'],
+      ['1302/1/2', '5', 'PE', 'X3'], ['300/2/4', '3', 'PE', 'X1'], ['300/2/5', '1', '24V_P1', 'X1'],
+    ])
+    multiline(p, 0, [['300/99/0', '385', '', 'GPS'], ['300/99/0', '23', '1-2;', 'X100', 'OPT_ENET 1;'],
+      ['1302/1/2', '408', '5', 'X3', 'PE'], ['300/2/4', '34', '3', 'X1', 'PE']])
+    const { rows, ext } = convert(p)
+    expect(rows).toHaveLength(5)
+    expect(rows[0]).toMatchObject({ linkPointIndex: 'X100.1-2', featureDefinition: 'PLC 连接点，常规，可变' })
+    expect(rows[1]).toMatchObject({ linkPointIndex: 'X3.5', plugLocationAuto: 'X3', featureDefinition: 'PE 设备连接点' })
+    expect(rows[2]).toMatchObject({ linkPointIndex: 'X1.3', plugLocationAuto: 'X1', featureDefinition: 'PLC 连接点, PLC卡电源(PE)' })
+    expect(rows[3]).toMatchObject({ linkPointIndex: 'X1.1', linkPointDesc: '24V_P1', featureDefinition: 'PLC 连接点, PLC卡电源(+)' })
+    expect(rows[4]).toEqual({ id: 5, isMainFunction: false, featureDefinition: 'PLC 连接点，常规，可变',
+      linkPointIndex: null, plugLocationAuto: 'GPS' })
+    expect(ext.approximateRowIds).toBeUndefined()
+    p.variants = []
+    expect(convert(p).ext.approximateRowIds).toEqual([1, 2])
+  })
+
   it('300 电源按卡电源和电源分组，保留回路后缀、未接和继电器信号', () => {
     const p = linked([
       ['300/2/7', '2', '0V'], ['300/2/7', '2-', '0V_P1', 'X1'], ['300/2/7', '1b', '0 V', 'X1'],
@@ -1255,6 +1353,8 @@ describe('EPLAN 源模板与窗口宏', () => {
     ])
     const { rows, ext } = convert(p)
     expect(rows[1]).toMatchObject({ featureDefinition: 'PLC 连接点, PLC卡电源(N)', linkPointDesc: 'N' })
+    expect(rows[2]).toMatchObject({ linkPointIndex: 'X2.1', linkPointDesc: 'L/+', plugLocationAuto: 'X2',
+      featureDefinition: 'PLC 连接点, PLC卡电源(未定义)', featureDesc: '源信号 L/+，请核对相线或正极' })
     expect(rows[3]).toEqual({ id: 4, isMainFunction: false, plugLocationAuto: 'X2', linkPointIndex: 'X2.2',
       linkPointDesc: 'N/-', featureDefinition: 'PLC 连接点, PLC卡电源(未定义)', featureDesc: '源信号 N/-，请核对中性线或负极' })
     expect(ext.approximateRowIds).toEqual([3, 4])

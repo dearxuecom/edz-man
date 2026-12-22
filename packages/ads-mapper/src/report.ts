@@ -124,6 +124,8 @@ export type EdzFunctionMeaning = {
   | { kind: 'devicePoint'; role: 'PE' | 'N' | 'SH'; connectionCount: 2
       designations: [string] | [string, string | null] }
   | { kind: 'voltageSource'; connectionCount: 'variable'; designations: [] }
+  | { kind: 'deviceBox'; connectionCount: 'variable'; designations: [] }
+  | { kind: 'variableDevicePoint'; connectionCount: 2 | 4; designations: string[] }
   | { kind: 'plcPower'; declaredRole: 'PE'; signal: 'FE'; reviewRequired: true }
 )
 

@@ -15,6 +15,7 @@ mod standalone;
 mod ema;
 mod ema_anchors;
 mod ema_topology;
+mod picture;
 
 use intermediate::IntermediatePackage;
 use limits::ResourceLimits;

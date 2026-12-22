@@ -205,7 +205,8 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 
 [第七阶段](ads-90/phase7.md) 按当前变体的 13 种已知 XML 属性扩充 `specification`，保留原始单位、小数和换行。空值、字面量 0、未知字段保留在原始作用域中。同源部件下多个变体编号明确且不重复时，材料键追加 `::variant::{编号}`，资源名追加变体编号，PE 引用使用同一材料键，物料号和订货号不变。
 
-- WASM 档在图片角色、类型和文件签名一致时允许单个 PNG 或 JPEG 原图至 3 MiB，其他普通附件仍为 2 MiB，内联总量仍为 48 MiB。按字节去重后 `picture_files` 保留本部件文件名和生效资产 ID。清单未唯一命中时报告 `PICTURE_FALLBACK`。
+- `picture.rs` 对单页、正向、8 位 RGB TIFF 产品图执行有界无损 PNG 转码，保留分辨率和 ICC 配置。仅限边长至 8192、像素数至 16 × 1024²，输入及输出均受图片预算约束。`PICTURE_TRANSCODED` 单列该情况，不计入字节一致原图。`P_ARTICLE_MOUNTINGSPACE` 在毫米制下优先于宽高乘积。
+- WASM 档在图片角色、类型和文件签名一致时允许单个 PNG 或 JPEG 原图至 10 MiB，其他普通附件仍为 2 MiB，内联总量仍为 48 MiB。按字节去重后 `picture_files` 保留本部件文件名和生效资产 ID。清单未唯一命中时报告 `PICTURE_FALLBACK`。
 - `source_xml.rs` 分别读取部件及变体下的 `accessoryposition`，同一目标的不同位置保留独立行。只有唯一的包内目标且变体匹配时才写本地物料号，否则 `accessoryItems` 写来源完整部件号，不造私库 ID。默认的 `edzImport.accessoryRows` 通过 `clientId` 关联 `eplanSource` 下的作用域和位置下标。关闭扩展备注后保留目标号，丢失位置、必选标记、目标变体等限定信息。
 - 汇总的 `specificationValues` 包括备注、变体规格和嵌套属性标签，`variantValues` 仅计变体规格。图片计数反映清单选择，字节一致性另用独立核对脚本验证。
 
@@ -232,6 +233,7 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 - `1302/2/1` 在模板索引、唯一位置及三元组一致时，单个代号、同名双槽或空尾槽按 `SPECIAL/DCP2` 输出，两个已给代号各带插头前缀。不同代号的两端不自动合并。缺少索引证据时保留原近似路径。双端 PE、N、SH 与唯一 SPECIAL 22 的定义及槽位一致时用 `SPECIAL/DCP2` 加 `featureDesc`，保留源代号。证据不足时仍标注单端类型近似。
 - `300/1` 支持常规、数字与模拟输入输出、多功能。电源 L/M/N 同时核对说明，FE 不推断为 PE。有编号的 `300/4/1` 要求索引、插头及物理端子佐证，否则标近似。`300/99/0` 核对主多线视图的插头、代号和说明后使用可变 PLC 定义。`300/2/4` 和 `300/3/4` 对照各多线视图中唯一的 SPECIAL 13。原始定义是 PE 而说明是 FE 时，保留两者，并报告 `FEATURE_SIGNAL_CONFLICT`。
 - `201/1/6` 和 `202/1/6` 在原始索引及触点对一致时分别使用 SOV、OOV。`700/99/1` 仅在首个无号主功能与 SPECIAL 0 的原始部件号一致时写入 `SPECIAL/DC` 及电压源说明。
+- [第十六阶段](ads-90/phase16.md) 按 `IEC_SYS_Symbol/ANT` 写天线。可变设备点按主视图完整槽组核对，双槽用 `SPECIAL/DCP2`，四槽用常规设备点，两者均以 `featureDesc` 和 `functionDetails` 保留类型及数量。`--check-hirschmann` 仅允许经核验的双用途供电端子保留近似标志，`--check-functions` 仍拒绝所有近似行。`--check-pictures` 遇 TIFF 转 PNG 时需 Pillow。
 - [第十五阶段](ads-90/phase15.md) 用 `--require-power-points` 对照 `300/2/7`、`300/2/1` 和 `300/3/7` 的 XML 模板和已保存的 ADS 行。`linkPointDesc` 保留 `connectiondescription`。卡电源与电源分开匹配，`N/-` 用未定义卡电源、`featureDesc` 提示及 `approximateRowIds`。`power_match` 包含这些通过字段核验的近似行，`power_multiline` 单列多线图 `SPECIAL/34` 证据。
 - [第十四阶段](ads-90/phase14.md) 识别 `400/1/1` 电缆定义和 `4/1/4` 芯线组，核对芯线数量及源模板索引。`connectionDesignation` 写入 `cableColor`，`terminalNr` 与电缆截面积和规格一致时写入 `cabDiameter` 和 `cabUnit`。未声明尺寸时两列都省略。`SPECIAL/CABDL` 和 `SPECIAL/CDP` 以原生功能行输出，避免合成宏覆盖电缆列。
 - [第十三阶段](ads-90/phase13.md) 对 `300/4/5` 使用开关连接点唯一叶名，`300/4/1` 仍使用常规网络连接点。`terminalNr` 写入 `plugLocationAuto`，厂商给出连接点代号时才写入带插头前缀的 `linkPointIndex`。无编号端口按原始模板顺序插入，保留空值。`--require-switch-ports` 独立核对所有开关端口，另计多线和总览图的同名对象。
@@ -368,7 +370,7 @@ OpenECraft 已将 `user:ema:` 的 Y 轴转换为向下。面板等比拟合时�
 
 启用 EDZ 的「产出 2D 宏」后，已有电气视图优先。未采用绑定宏时，同一 EMA 中未映射的 ft1、ft2、ft4 视图可按表示类型与原始字母写入独立窗口宏。纯图形不推测端点，`content.extra.edzGraphic` 记录原始类型、编号、平移量、未解引用数和省略的动态字段数。空文字不计为图元损失。ft6 按变体逐个拟合，一个材料共用一个布局引用。`summary.coverage.layouts` 统计资源，`layoutVariants` 统计变体。
 
-已解码的 EDZ 图纸可独立读取 EMA 来源 XML。WASM 常规模式的读取上限为 4 MiB，较高的原生上限沿用。内嵌附件、仅元数据模式及累计预算不变。单线图的 SPECIAL/14/0 只有在 S142x5、O17、插入点及范围一致时恢复边框。插头条未提供 A185 时保留匿名点，有编号时核对原始记录、槽位及已解码代号。
+已解码的 EDZ 图纸可独立读取 EMA 来源 XML。WASM 常规模式的读取上限为 5 MiB，较高的原生上限沿用。内嵌附件、仅元数据模式及累计预算不变。单线图的 SPECIAL/14/0 只有在 S142x5、O17、插入点及范围一致时恢复边框。插头条未提供 A185 时保留匿名点，有编号时核对原始记录、槽位及已解码代号。
 
 `text-geometry.ts` 将逆时针角度换算为 SVG 顺时针角度。首行保持原锚点，后续行沿旋转后的行进方向排列。行距按字号的 1.25 倍估算，空行保留间距。窗口宏检查按成功渲染的源图元计数，拆出的额外文字行不会掩盖未支持的图元。
 

@@ -42,6 +42,11 @@ pub struct ResourceLimits {
     pub max_inline_mesh_bytes: usize,
 }
 
+// Large manufacturer photos (up to 9,235,004 bytes in the Hirschmann
+// catalog) still count against the aggregate inline budget. Only verified
+// product PNG/JPEG assets use this separate per-file ceiling.
+const PRODUCT_PICTURE_BYTES: usize = 10 * 1024 * 1024;
+
 impl ResourceLimits {
     /// 检查压缩比是否合理（防止压缩炸弹）
     pub fn check_compression_ratio(&self, compressed: usize, expanded: usize) -> Result<(), String> {
@@ -74,7 +79,7 @@ impl ResourceLimits {
             max_memory: 1024 * 1024 * 1024,
             max_inline_asset_bytes: 48 * 1024 * 1024,
             max_asset_bytes: 2 * 1024 * 1024,
-            max_picture_bytes: 3 * 1024 * 1024,
+            max_picture_bytes: PRODUCT_PICTURE_BYTES,
             max_mesh_bytes: 4 * 1024 * 1024,
             max_inline_mesh_bytes: 24 * 1024 * 1024,
         }
@@ -130,7 +135,7 @@ impl Default for ResourceLimits {
             max_memory: 2 * 1024 * 1024 * 1024,
             max_inline_asset_bytes: 256 * 1024 * 1024,
             max_asset_bytes: 8 * 1024 * 1024,
-            max_picture_bytes: 8 * 1024 * 1024,
+            max_picture_bytes: PRODUCT_PICTURE_BYTES,
             max_mesh_bytes: 24 * 1024 * 1024,
             max_inline_mesh_bytes: 128 * 1024 * 1024,
         }

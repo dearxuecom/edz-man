@@ -1,0 +1,49 @@
+file,position,code,plug,designation,signal,slots,view,drawing_master,drawing_object,row,definition_or_symbol,feature_description,phase15,current
+HIR.943662003.edz,5,1302/99/1,,+1 | +2,,2,multiline,512,17/1240730,4,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662003.edz,6,1302/99/1,,-1 | -2,,2,multiline,512,17/1240731,5,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662015.edz,6,1302/99/1,,-1 | -2,,2,multiline,512,17/1240187,5,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662080.edz,5,1302/99/1,,+1 | +2,,2,multiline,512,17/1241263,4,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662080.edz,6,1302/99/1,,-1 | -2,,2,multiline,512,17/1241264,5,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662121.edz,5,1302/99/1,,+1 | +2,,2,multiline,512,17/1239659,4,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943662121.edz,6,1302/99/1,,-1 | -2,,2,multiline,512,17/1239660,5,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943874001.edz,2,1302/99/1,,1 | 1.1 | 1.2 | 1.3,L | L | L | L,4,multiline,529,17/577457,1,设备连接点，常规,设备连接点，可变（4 个连接点）,unmatched,described
+HIR.943874001.edz,3,1302/99/1,,2 | 2.1 | 2.2 | 2.3,N | N | N | N,4,multiline,529,17/577458,2,设备连接点，常规,设备连接点，可变（4 个连接点）,unmatched,described
+HIR.943874001.edz,4,1302/99/1,,3 | 3.1 | 3.2 | 3.3,PE | PE | PE | PE,4,multiline,529,17/577459,3,设备连接点，常规,设备连接点，可变（4 个连接点）,unmatched,described
+HIR.943875001.edz,2,1302/99/1,,1 | 1.1,L | L,2,multiline,427,17/574909,1,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943875001.edz,3,1302/99/1,,2 | 2.1,N | N,2,multiline,427,17/574910,2,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.943875001.edz,4,1302/99/1,,3 | 3.1,PE | PE,2,multiline,427,17/574911,3,DCP2,设备连接点，可变（2 个连接点）,unmatched,described
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,14,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/252108,13,ANT,,unmatched,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,15,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/252112,14,ANT,,unmatched,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,16,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/252113,15,ANT,,unmatched,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,17,430/1/1,,2a,WLAN 2.1,1,multiline,1573,17/252114,16,ANT,,unmatched,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,18,430/1/1,,2b,WLAN 2.2,1,multiline,1573,17/252115,17,ANT,,unmatched,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,19,430/1/1,,2c,WLAN 2.3,1,multiline,1573,17/252116,18,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,15,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/253444,14,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,16,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/253448,15,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,17,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/253449,16,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,18,430/1/1,,2a,WLAN 2.1,1,multiline,1573,17/253450,17,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,19,430/1/1,,2b,WLAN 2.2,1,multiline,1573,17/253451,18,ANT,,unmatched,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,20,430/1/1,,2c,WLAN 2.3,1,multiline,1573,17/253452,19,ANT,,unmatched,candidate
+HIR.BAT-REUW99ACCF9AO7T1T99PZHXX.XX.XXXX.edz,15,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/259183,14,ANT,,unmatched,candidate
+HIR.BAT-REUW99ACCF9AO7T1T99PZHXX.XX.XXXX.edz,16,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/259187,15,ANT,,unmatched,candidate
+HIR.BAT-REUW99ACCF9AO7T1T99PZHXX.XX.XXXX.edz,17,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/259188,16,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,15,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/265221,14,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,16,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/265225,15,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,17,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/265226,16,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,18,430/1/1,,2a,WLAN 2.1,1,multiline,1573,17/265227,17,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,19,430/1/1,,2b,WLAN 2.2,1,multiline,1573,17/265228,18,ANT,,unmatched,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,20,430/1/1,,2c,WLAN 2.3,1,multiline,1573,17/265229,19,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,16,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/271742,15,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,17,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/271746,16,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,18,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/271747,17,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,19,430/1/1,,2a,WLAN 2.1,1,multiline,1573,17/271748,18,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,20,430/1/1,,2b,WLAN 2.2,1,multiline,1573,17/271749,19,ANT,,unmatched,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,21,430/1/1,,2c,WLAN 2.3,1,multiline,1573,17/271750,20,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,15,430/1/1,,1a,WLAN 1.1,1,multiline,1573,17/277973,14,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,16,430/1/1,,1b,WLAN 1.2,1,multiline,1573,17/277977,15,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,17,430/1/1,,1c,WLAN 1.3,1,multiline,1573,17/277978,16,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,18,430/1/1,,2a,WLAN 2.1,1,multiline,1573,17/277979,17,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,19,430/1/1,,2b,WLAN 2.2,1,multiline,1573,17/277980,18,ANT,,unmatched,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,20,430/1/1,,2c,WLAN 2.3,1,multiline,1573,17/277981,19,ANT,,unmatched,candidate
+HIR.BAT867-REUW99AU999AT199L9999HXX.XX.XXXX.edz,6,430/1/1,,1,WLAN 1,1,overview,1573,17/279890,5,ANT,,unmatched,candidate
+HIR.BAT867-REUW99AU999AT199L9999HXX.XX.XXXX.edz,7,430/1/1,,2,WLAN 2,1,overview,1573,17/279891,6,ANT,,unmatched,candidate

@@ -9,7 +9,8 @@ EDZ（ZIP/7z）或独立 EMA → IntermediatePackage JSON。解析引擎复用 `
 | `src/lib.rs` | WASM 入口（wasm-bindgen 导出，见下表） |
 | `src/extractor.rs` | 核心：EDZ → 中间模型 + `AssetStore`（内容去重/双预算/跳过原因）。**修 bug 首选这里** |
 | `src/standalone.rs` | 独立 .ema 按 WindowMacro 解析，生成内容编号与分组，复用原始资产和 O17 定位 |
-| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源、部件号、设备盒边框及端子逻辑。EDZ 已解码 2D 视图可独立读取最多 4 MiB 的源文件元数据（原上限更高时沿用），内嵌预算不变。仅在单线 S142x5 与源边界和原点一致时恢复 SPECIAL/14 边框 |
+| `src/picture.rs` | 产品图片按文件签名识别 TIFF，仅在受限的单页 RGB 条件下无损转 PNG。保留清单文件名和 ICC 配置，输出类型按 PNG 记录，受单文件与内联总预算约束 |
+| `src/ema.rs` | 按文件、视图和变体提取 EMA O17 来源、部件号、设备盒边框及端子逻辑。EDZ 已解码 2D 视图可独立读取最多 5 MiB 的源文件元数据（原上限更高时沿用），内嵌预算不变。仅在单线 S142x5 与源边界和原点一致时恢复 SPECIAL/14 边框 |
 | `src/ema_topology.rs` | 端点方向、槽位对应、候选连接段与阻断记录。转向规则使用 OpenECraft Junction::links |
 | `src/ema_topology/routes.rs` | 对完整的候选连接分量追踪端点路径，保留顺序和未成路径的原因 |
 | `src/ema_anchors.rs` | 用已核对的库偏移重解未识别引用，SPECIAL/38/2 隐藏插头的点号只保留匿名槽位，保留端点与电位桥索引对应，来源见开发指南 §5 |
@@ -63,7 +64,7 @@ pnpm sync:wasm    # pkg → apps/extension/public/wasm（改 WASM 后必跑）
 | max_expanded_size | 512MB | 2GB | 解包红线（压缩炸弹防护，压缩比 ≤100:1） |
 | max_inline_asset_bytes | 48MB | 256MB | 内联总资产预算 |
 | max_inline_mesh_bytes | 24MB | 128MB | 3D 子预算 |
-| max_picture_bytes | 3 MiB | 8 MiB | 角色、类型、签名相符的 PNG 或 JPEG 产品图片，计入内联总量。去重后按部件保留文件名和生效资产 ID |
+| max_picture_bytes | 10 MiB | 10 MiB | 角色、类型、签名相符的 PNG 或 JPEG 产品图片，计入内联总量。去重后按部件保留文件名和生效资产 ID |
 | max_asset_bytes / max_mesh_bytes | 2/4MB | 8/24MB | 单文件上限 |
 
 - `wasm_with_expanded_mb(mb)` 只放宽解包档（硬顶 3072MB，wasm32 线性内存 4GB、JSON 峰值翻倍）；**内联 48MB 不随档变**。

@@ -45,6 +45,9 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # 资产字节的 JSON 表示（避免 Vec<u8> → number[] 的 4x 膨胀）
 base64 = "0.22"
+# Some EDZ product pictures carry LZW TIFF data behind a .jpg filename.
+tiff = { version = "0.11.3", default-features = false, features = ["lzw"] }
+png = "0.18"
 
 # 错误处理
 anyhow = "1.0"

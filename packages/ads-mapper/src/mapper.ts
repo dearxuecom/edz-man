@@ -537,7 +537,10 @@ export class AdsMapper {
       const original = this.originalPicture(part)
       const asset = original ?? this.fallbackPicture(part)
       if (part.eplan_source?.manifest_items?.some(i => i.role.toLowerCase() === 'picturefile')) {
-        out.originalPicture = !!original
+        const transcoded = original?.metadata.sourceMime === 'image/tiff'
+        out.originalPicture = !!original && !transcoded
+        if (transcoded) this.push('info', 'PICTURE_TRANSCODED',
+          `部件 ${part.part_number} 的 TIFF 原图已无损转为 PNG，保留原始分辨率`)
         if (!original) this.push('warning', 'PICTURE_FALLBACK', `部件 ${part.part_number} 无法唯一匹配内联原图，请核对清单和资产预算`)
       }
       if (asset) {
@@ -777,7 +780,8 @@ export class AdsMapper {
     const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean) as string[]
     for (const id of ids) {
       const a = this.assetById.get(id)
-      if (a && assetBytes(a.data).length && String(a.mime_type ?? '').startsWith('image/')) return a
+      if (a && a.mime_type !== 'image/tiff' && assetBytes(a.data).length &&
+          String(a.mime_type ?? '').startsWith('image/')) return a
     }
     return null
   }
@@ -1389,6 +1393,17 @@ export class AdsMapper {
       if (!ATTR_KEYS.has(a.key)) continue
       this.applyAttr(attrs, a)
     }
+    // Prefer the manufacturer's declared area over the reader's f32
+    // width × height calculation. ADS 6104 uses square millimetres.
+    const source = part.eplan_source
+    if (source?.length_unit === 'mm') {
+      const key = 'P_ARTICLE_MOUNTINGSPACE'
+      const raw = (new Map(source.variant?.attributes).get(key) ?? new Map(source.part.attributes).get(key))?.trim()
+      if (raw && /^\d+(?:[.,]\d+)?$/.test(raw)) {
+        const area = Number(raw.replace(',', '.'))
+        if (Number.isFinite(area) && area > 0) attrs.spaceRequirement = area
+      }
+    }
     // 6104 需占面积：缺失时按宽×高补（与 DHe 一致）
     if (attrs.spaceRequirement == null) {
       const w = attrs.width
@@ -1509,7 +1524,7 @@ export class AdsMapper {
         }
       }
       const target = inferred.target
-      if (target && !point?.dualSymbol) {
+      if (target && !point?.symbolOnly) {
         this.featureTargets.set(target.featureDefinition, target)
         this.registerFeature(target)
         if (inferred.approximate) {
@@ -1532,9 +1547,9 @@ export class AdsMapper {
       }
       if (point?.plug) row.plugLocationAuto = point.plug
       if (point?.featureDesc) row.featureDesc = point.featureDesc
-      if (point?.dualSymbol) {
-        row.symbolLibraryName = 'SPECIAL'
-        row.symbolName = 'DCP2'
+      if (point?.symbolOnly) {
+        row.symbolLibraryName = point.symbolOnly === 'ANT' ? 'IEC_SYS_Symbol' : 'SPECIAL'
+        row.symbolName = point.symbolOnly
       } else if (target) {
         row.featureDefinition = target.featureDefinition
         // 只有「库名 + 符号名」同时存在才写（ZHe：只有其中一个会被跳过）

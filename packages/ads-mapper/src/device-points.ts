@@ -46,7 +46,11 @@ const supplyL = leaf(3952, supply, 'PLC 连接点, PLC电源(L)')
 const cardNeutral = leaf(3942, card, 'PLC 连接点, PLC卡电源(N)')
 const cardUnspecified = leaf(3492, card, 'PLC 连接点, PLC卡电源(未定义)')
 const cardMinus = leaf(3939, card, 'PLC 连接点, PLC卡电源(-)')
+const cardPlus = leaf(3938, card, 'PLC 连接点, PLC卡电源(+)')
 const supplyMinus = leaf(3951, supply, 'PLC 连接点, PLC电源(-)')
+// 天线 occurs at three levels in the ADS tree. Only the symbol pair is portable.
+const antenna = { ...leaf(3760, ['电缆/天线', '天线', '天线'], '天线'),
+  symbolLibraryName: 'IEC_SYS_Symbol', symbolName: 'ANT', symbolId: 1019 }
 const plcTargets = new Map([
   ['1/1', regular],
   ['1/2', leaf(3487, io, 'PLC 连接点, 数字输入')],
@@ -96,7 +100,7 @@ export function isConnectorDefinition(name: string | undefined): boolean {
 }
 
 export function isSourcePoint(name: string | undefined): boolean {
-  return [...plcTargets.values(), switchPort, doublePlc, variablePlc, cardPe, supplyPe, cardMinus, supplyMinus,
+  return [...plcTargets.values(), switchPort, doublePlc, variablePlc, cardPe, supplyPe, cardPlus, cardMinus, supplyMinus,
     specialNo, specialNc, delayedNo, delayedNc, mainNo].some(t => t.featureDefinition === name)
 }
 
@@ -106,7 +110,7 @@ interface TemplateMatch {
   connection: boolean
   definition: string
   description: string
-  dualSymbol?: boolean
+  symbolOnly?: 'DCP2' | 'ANT'
   featureDesc?: string
   detail?: EdzFunctionMeaning
   labels?: string[]
@@ -194,6 +198,8 @@ function validSwitchPort(t: ReturnType<typeof fields>) {
     !/^\.+$/.test(t.plug) && !/^\.+$/.test(t.raw.trim())
 }
 
+const dcPositive = /^(?:(?:L[12] )?24 ?V(?:_P\d+|\*)?|\+)$/
+
 // A /7 alone cannot select a polarity. Hirschmann uses it for 0V, N
 // and dual-rated N/-. Check the companion pin within the same variant.
 function powerPoint(t: ReturnType<typeof fields>, source: ReturnType<typeof sourceTemplates>) {
@@ -202,6 +208,13 @@ function powerPoint(t: ReturnType<typeof fields>, source: ReturnType<typeof sour
   if (!pin || /[;¶\s]/.test(plug + raw) || /^\.+$/.test(pin) || /^\.+$/.test(plug)) return
   const at = (designation: string) => source.filter(s => s.plug === plug && s.raw.trim() === designation)
   if (at(pin).length !== 1) return
+  if (id === '5') {
+    if (dcPositive.test(desc)) return cardPlus
+    const returns = at('2')
+    if (desc === 'L/+' && plug && pin === '1' && returns.length === 1 && returns[0].unique &&
+        returns[0].definition.join('/') === '300/2/7' && returns[0].desc === 'N/-') return cardUnspecified
+    return
+  }
   if (id === '1') {
     // idx1 can say "n.c." even on R1_in. Preserve connectiondescription.
     if (/^(?:n\.c\.|R\d+_(?:in|out))$/.test(desc)) return cardUnspecified
@@ -221,13 +234,14 @@ function powerPoint(t: ReturnType<typeof fields>, source: ReturnType<typeof sour
 }
 
 // Check the owner's multiline O17 objects independently of drawing export.
-// Variable PLC points use the primary view. A power pin can occur only in
+// Variable device and PLC points use the primary view. A power pin can occur only in
 // another representation. Reject ambiguous objects before comparing codes.
 function evidence(part: Part, t: ReturnType<typeof fields>, master: string) {
   const slots = t.raw.split(/\r?\n|¶/).map(s => s.trim())
   const [category, group] = t.definition
+  const primaryOnly = group === '99' && (category === '300' || category === '1302')
   const objects = (part.variants ?? [])
-    .filter(v => v.function_type === 1 && (category !== '300' || group !== '99' || v.variant_id === 0))
+    .filter(v => v.function_type === 1 && (!primaryOnly || v.variant_id === 0))
     .flatMap(v => (v.ema_functions ?? [])
       .filter(o => o.special && o.master === master && o.plug === t.plug &&
         o.designation.split(';', 1)[0].trim() === slots[0])
@@ -237,15 +251,21 @@ function evidence(part: Part, t: ReturnType<typeof fields>, master: string) {
   if (!o.object || o.definition.join('/') !== t.definition.join('/')) return
   const match = { variantId, object: o.object }
   if (master === '0') {
-    if (!o.designation && part.source_number && o.part_reference === part.source_number) return match
+    // The empty slots of an enclosing box may be serialized as ";;;;".
+    if (/^;*$/.test(o.designation) && /^;*$/.test(o.description) &&
+        part.source_number && o.part_reference === part.source_number) return match
     return
   }
   const labels = o.designation.split(';').map(s => s.trim())
-  if (master === '22') {
+  if (master === '23') {
+    if (o.designation === t.raw + ';' && o.description === t.desc + ';') return match
+  } else if (master === '22') {
     // An omitted designation can refer to a shared label. Keep the original
     // multiplicity even when the drawing labels both physical ends.
     if (labels.length === 2 && labels[1] === (slots[1] ?? slots[0])) return match
-  } else if (slots.join(';') === labels.join(';') && t.desc.replace(/\r?\n|¶/g, ';') === o.description) {
+  } else if (slots.join(';') === labels.join(';') &&
+      (t.desc.replace(/\r?\n|¶/g, ';') === o.description ||
+        (!t.desc && group === '99' && o.description === ';'.repeat(slots.length - 1)))) {
     return match
   }
 }
@@ -278,20 +298,23 @@ export function unnumberedTemplates(part: Part, points: ReturnType<typeof templa
       row.plugLocationAuto = t.plug
       const target = definition === '300/4/5' && validSwitchPort(t) ? switchPort :
         definition === '300/4/1' ? network :
+        definition === '300/99/0' && !t.raw && evidence(part, t, '385') ? variablePlc :
         definition === '1302/1/1' ? devices.get('1') : undefined
       if (target) row.featureDefinition = target.featureDefinition
       else if (definition === '1302/2/1') Object.assign(row, { symbolLibraryName: 'SPECIAL', symbolName: 'DCP2' })
       else continue
       pending.push({ index, row, target, parsed: dot })
-    } else if (definition === '700/99/1') {
+    } else if (definition === '700/99/1' || definition === '801/99/1') {
       if (index !== 0 || t.forbidMain || part.eplan_source?.device_boxes?.length ||
           source.some((s, i) => i > 0 && s.definition.join('/') === definition)) continue
       const multiline = evidence(part, t, '0')
       if (!multiline) continue
+      const voltage = definition === '700/99/1'
       pending.push({ index, parsed: false,
-        detail: { code: definition, multiline, kind: 'voltageSource', connectionCount: 'variable', designations: [] },
+        detail: { code: definition, multiline, kind: voltage ? 'voltageSource' : 'deviceBox',
+          connectionCount: 'variable', designations: [] },
         row: { ...row, isMainFunction: true,
-          symbolLibraryName: 'SPECIAL', symbolName: 'DC', featureDesc: '电压源,可变' } })
+          symbolLibraryName: 'SPECIAL', symbolName: 'DC', featureDesc: voltage ? '电压源,可变' : '设备盒（源定义 801/99/1）' } })
     } else {
       const symbol = definition === '1303/1/1' ? 'DC' : definition === '301/1/1' ? 'PLCC' :
         definition === '1302/2/1' ? 'DCP2' : undefined
@@ -323,23 +346,45 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
     if (!f || f.index !== index - 1 || f.feature_type !== 'function-template' || !f.pins?.length) continue
     const pin = terminal ? terminal + '.' + designation : designation
     const key = group + '/' + id
-    const powerTemplate = category === '300' && (key === '2/7' || key === '2/1' || key === '3/7')
+    const positive = category === '300' && key === '2/5' && (dcPositive.test(desc) || desc === 'L/+')
+    const powerTemplate = positive || (category === '300' && (key === '2/7' || key === '2/1' || key === '3/7'))
+    const wlan = category === '430' && key === '1/1'
+    const variableDevice = category === '1302' && key === '99/1'
     const samePin = pin.split(/\s+/).join(' ') === f.pins.join(' ')
-    if (!samePin && !powerTemplate) continue
+    if (!samePin && !powerTemplate && !wlan && !variableDevice) continue
     const description = desc.includes('@') ? f.name : desc
-    const connection = category === '1302' || category === '300'
+    const connection = category === '1302' || category === '300' || wlan
     const match = (target: FeatureTarget | null, approximate = false,
-      extra?: Pick<TemplateMatch, 'dualSymbol' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'detail'>) =>
+      extra?: Pick<TemplateMatch, 'symbolOnly' | 'labels' | 'plug' | 'placeholder' | 'featureDesc' | 'detail'>) =>
       matches.set(f, { target, approximate, connection, description, definition: category + '/' + key, ...extra })
     const linked = samePin && verifiedTemplate(f, sourceIndex, t)
     if (linked) indices?.set(f, sourceIndex)
     const slots = raw.split(/\r?\n|¶/).map(s => s.trim())
     const labels = slots.filter(Boolean).map(s => terminal ? terminal + '.' + s : s)
-    if (powerTemplate) {
+    if (wlan) {
+      // BAT867 uses different labels in the multiline view and overview.
+      // Use the material's single literal designation on the native row.
+      if (linked && !terminal && /^[0-9]+[a-z]?$/i.test(raw) && /^WLAN \d+(?:\.\d+)?$/.test(desc))
+        match(antenna, false, { symbolOnly: 'ANT', labels })
+      else match(null)
+    } else if (variableDevice) {
+      // Require the complete, ordered pin list on one SPECIAL object.
+      // DCP2 fits only two slots. For four keep one general material row.
+      const count = slots.length
+      if (!linked || terminal || (count !== 2 && count !== 4) || new Set(slots).size !== count ||
+          slots.some(s => !s || /[\s;]/.test(s) || /^\.+$/.test(s)) ||
+          (desc && desc.split(/\r?\n|¶/).length !== count)) { match(null); continue }
+      const multiline = count === 4 ? evidence(part, t, '529') : evidence(part, t, '512') || evidence(part, t, '427')
+      if (!multiline) { match(null); continue }
+      match(devices.get('1')!, false, { labels, symbolOnly: count === 2 ? 'DCP2' : undefined,
+        featureDesc: '设备连接点，可变（' + count + ' 个连接点）',
+        detail: { code: '1302/99/1', multiline, kind: 'variableDevicePoint', connectionCount: count, designations: slots } })
+    } else if (powerTemplate) {
       const target = linked && powerPoint(t, records)
       if (!target) match(null)
-      else match(target, desc === 'N/-', { labels, plug: terminal,
-        featureDesc: desc === 'N/-' ? '源信号 N/-，请核对中性线或负极' : undefined })
+      else match(target, desc === 'N/-' || desc === 'L/+', { labels, plug: terminal,
+        featureDesc: desc === 'N/-' ? '源信号 N/-，请核对中性线或负极' :
+          desc === 'L/+' ? '源信号 L/+，请核对相线或正极' : undefined })
     } else if (category === '300' && key === '4/5') {
       // Keep the part template authoritative even if a drawing uses a
       // different port label. Never substitute the general 4/1 symbol.
@@ -350,6 +395,9 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       match(null, false, { placeholder: linked && designation === '.' && !!terminal &&
         !/[\r\n¶]/.test(terminal) && !/^\.+$/.test(terminal) &&
         ['1302/1/1', '1302/2/1', '300/4/1'].includes(t.definition.join('/')) })
+    } else if (category === '1302' && key === '1/2' && linked && terminal && /^\d+$/.test(raw) &&
+        !/[;\s¶]/.test(terminal) && desc === 'PE' && evidence(part, t, '408')) {
+      match(devices.get('2')!, false, { labels, plug: terminal })
     } else if (category === '1302' && f.properties.kind === 'Generic') {
       const target = devices.get(id)
       const first = slots[0]
@@ -375,7 +423,8 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
           designations: slots.length === 1 ? [first] : [first, slots[1] || null],
         } : undefined
         const dualSymbol = id === '1' || !!detail
-        match(target, !dualSymbol, { dualSymbol, detail, featureDesc: detail && dualDescription(id), labels, plug: terminal })
+        match(target, !dualSymbol, { symbolOnly: dualSymbol ? 'DCP2' : undefined, detail,
+          featureDesc: detail && dualDescription(id), labels, plug: terminal })
       } else if (group === '2' && !terminal && id !== '4' && (
         (slots.length === 2 && (!slots[1] || slots[1] === first)) ||
         (slots.length === 1 && physical.has(first))
@@ -395,7 +444,9 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
       const concordant = id === '3' ? /^N$/i.test(description) :
         id === '6' ? /^\d*M$/i.test(description) : /^(?:\d*L\+?|L[123])$/i.test(description)
       const earth = power && id === '4' && /^(PE|FE)$/.test(description)
-      const multiline = linked && (earth || key === '99/0') && evidence(part, t, '13')
+      const multiline = linked && (earth || key === '99/0') && (evidence(part, t, '13') ||
+        (key === '2/4' && description === 'PE' && evidence(part, t, '34')) ||
+        (key === '99/0' && terminal && evidence(part, t, '23')))
       if (multiline && key === '99/0') {
         match(variablePlc, false, { plug: terminal })
       } else if (multiline && earth) {

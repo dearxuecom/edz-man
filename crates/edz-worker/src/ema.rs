@@ -5,6 +5,10 @@ use openecraft_parts::xml::{self, Element};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+// The largest RSPE drawings are 4.75 MiB. This is a read limit, not
+// permission to inline their raw bytes in the intermediate package.
+const DRAWING_XML_BYTES: usize = 5 * 1024 * 1024;
+
 fn functions(variant: &Element) -> Vec<Value> {
     let mut libraries = Vec::new();
     variant.descendants("ESymLib", &mut libraries);
@@ -253,7 +257,7 @@ pub fn attach(
                 && v["macro_source"]["attr"].is_string()
         });
         let limit = if drawing && inline_limit > 1 {
-            inline_limit.max(4 * 1024 * 1024)
+            inline_limit.max(DRAWING_XML_BYTES)
         } else {
             inline_limit
         };
@@ -317,7 +321,14 @@ mod tests {
         let mut ambiguous = [view.clone()];
         attach(&[&file, &file], &mut ambiguous, 64, &mut 1024).unwrap();
         assert_eq!(ambiguous[0], view);
-        file.data.resize(4 * 1024 * 1024 + 1, b' ');
+        file.data.resize(DRAWING_XML_BYTES, b' ');
+        let mut large = [view.clone()];
+        attach(&[&file], &mut large, 64, &mut 1024).unwrap();
+        assert_eq!(large[0]["ema_view"]["reference_point"], "1/2");
+        let mut metadata = [view.clone()];
+        attach(&[&file], &mut metadata, 1, &mut 1024).unwrap();
+        assert_eq!(metadata[0], view);
+        file.data.push(b' ');
         let mut oversized = [view.clone()];
         attach(&[&file], &mut oversized, 64, &mut 1024).unwrap();
         assert_eq!(oversized[0], view);

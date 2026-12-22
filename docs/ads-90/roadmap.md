@@ -13,6 +13,12 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## Phase 16 and catalog completion
+
+[Reopened ADS checks](phase16.md) cover the final 63 gaps and 299 previously approximate templates. The [file table](completion-files.csv) lists results for the 474-file Hirschmann split and 23 original exports. No template in either set lacks a representation. The converter still marks 12 Hirschmann pins for review and preserves 18 source meanings through descriptions. The separate [ADS proposals](ads-evolution.md) describe how a future importer can preserve the distinctions.
+
+Keep the checked inputs as regression cases. A new manufacturer sample with actual component quantities, a new ADS catalog, or a re-export from Eleace would provide evidence beyond these file-level checks. The existing assembly control is synthetic. No additional conversion phase is required to run this version.
+
 ## Phase 15 findings
 
 [Phase 15](phase15.md) recovered all [297 power rows](phase15-rows.csv) in [133 files](phase15-files.csv). Keep the six `N/-` ratings marked for review until ADS can express both possible roles. Unflagged function candidates reached 4,156 of 4,518 (92.0%) for this catalog.
@@ -61,7 +67,7 @@ Next, validate sibling variants and assembly quantities on independent manufactu
 
 The [Phase 5 comparison](phase5.md) accounts for all 217 schematic and two panel variants missing in [Phase 4](phase4.md). Review the 75 drawings without symbols, especially the 31 overviews with a measured frame and no decoded terminals. Test the [separate ADS proposals](ads-evolution.md) for view links and geometric anchors. Check scale, captions and orientation on import.
 
-## Remaining source data
+## Earlier source data requirements
 
 Next, test real multi-variant exports and assemblies with quantities. Compare variant selection, shared order numbers and repeated relationships. Audit 16 nested user-property records, localized values and the 20 cases where the order number replaces the source part number. Repeat the six-group checks per file before claiming 90% coverage.
 

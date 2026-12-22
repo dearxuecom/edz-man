@@ -871,14 +871,23 @@ fn collect_asset(
     md.insert("role".into(), serde_json::json!(role));
     md.insert("attachmentKind".into(), serde_json::json!(format!("{:?}", f.kind)));
 
-    let mime = openecraft_parts::portal::content_type(&f.name).to_string();
+    let mut mime = openecraft_parts::portal::content_type(&f.name).to_string();
+    let mut png = None;
+    if role == "picture" && crate::picture::is_tiff(&f.data) {
+        // Preserve the manifest filename for binding, but trust the byte
+        // signature for decoding. Never put TIFF bytes in a JPEG data URI.
+        png = crate::picture::as_png(&f.data, store.limits.max_picture_bytes);
+        mime = if png.is_some() { "image/png" } else { "image/tiff" }.into();
+        md.insert("sourceMime".into(), serde_json::json!("image/tiff"));
+    }
+    let bytes = png.as_deref().unwrap_or(&f.data);
     let (effective, skip) = store.register(
         pkg,
         id,
         asset_type.clone(),
         f.name.clone(),
         Some(mime),
-        &f.data,
+        bytes,
         &src.number,
         md,
     );
@@ -886,7 +895,7 @@ fn collect_asset(
         part.diagnostics.push(Diagnostic::new(
             DiagnosticSeverity::Warning,
             "ASSET_SKIPPED",
-            store.explain(&f.name, f.data.len(), s),
+            store.explain(&f.name, bytes.len(), s),
         ));
     }
 

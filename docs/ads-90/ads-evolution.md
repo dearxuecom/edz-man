@@ -1,12 +1,22 @@
 # ADS evolution for manufacturer parts libraries
 
-[Phase 15 evidence](phase15.md) · [Phase 14 evidence](phase14.md) · [Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
+[Phase 16 evidence](phase16.md) · [Phase 15 evidence](phase15.md) · [Phase 14 evidence](phase14.md) · [Phase 13 evidence](phase13.md) · [Phase 12 evidence](phase12.md) · [Phase 11 evidence](phase11.md) · [Phase 10 evidence](phase10.md) · [Phase 9 evidence](phase9.md) · [Phase 8 evidence](phase8.md) · [Phase 7 evidence](phase7.md) · [Phase 6 evidence](phase6.md) · [Phase 5 evidence](phase5.md) · [Conversion roadmap](roadmap.md) · [Current ADS 1.0 schema](../spec/ea-part-structure.types.ts)
 
 **Recommendation for the next ADS revision**
 
 Let a material reference a window macro while keeping its supplied function rows authoritative. Give each drawing an explicit purpose. This would allow one part to offer a usable electrical view, an overview drawing and multiple panel options without letting an illustration change its terminals.
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
+
+## Phase 16 · Preserve complete terminal groups and alternative ratings
+
+The [48 reviewed rows](phase16-rows.csv) include a four-slot group on HIR.943874001 with `3`, `3.1`, `3.2` and `3.3`. All four signals read `PE`. The current converter stores one general device point, its complete ordered labels and its count. A general definition cannot express variable arity by itself. Give a device point an ordered list of designation and signal pairs, an explicit slot count and a stable type identifier. Keep the list when importing a part with a drawing. Test that the four-slot group stays together and the two-slot `+1` and `+2` on HIR.943662003 stay distinct.
+
+The catalog repeats the antenna name `天线` at three levels. ADS already supports the unique `IEC_SYS_Symbol/ANT` pair. A stable identifier for a leaf would let importers keep the manufacturer’s function identity independently of a drawing symbol. Verify that HIR.BAT867 keeps `1` and `2` even when its multiline drawing uses `1a` and `1b`.
+
+Both sides of the six dual AC/DC pairs now have a review note. The [row audit](completion-rows.csv) records six `L/+` and six `N/-` signals on four parts. Support the alternatives on both ends and retain the relationship between the two pins on a plug. A user should be able to see both ratings before selecting any operating mode.
+
+For product photos, distinguish byte preservation from an equivalent display rendition. The BAT867 file named `.jpg` contains a TIFF. Its ADS PNG preserves the RGB samples and ICC profile. Recording the source format and digest alongside a rendition would let a consumer verify provenance and avoid promising recovery of the TIFF container.
 
 ## Phase 15 · Dual AC/DC ratings and unspecified contacts
 

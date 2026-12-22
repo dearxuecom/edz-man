@@ -1,0 +1,315 @@
+file,position,code,plug,designation,signal,slots,view,drawing_master,drawing_object,row,definition_or_symbol,feature_description,phase15,current
+HIR.942003001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/498643,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/498645,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942003002.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/527212,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003002.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/527214,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942003101.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/508479,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003101.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/508481,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942003101.edz,5,300/2/5,X2,1,24V,1,multiline,34,17/508492,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003101.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/508491,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942003102.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/517847,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003102.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/517849,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942003102.edz,5,300/2/5,X2,1,24V,1,multiline,34,17/517860,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942003102.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/517859,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942008001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1076839,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942008001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1076841,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942014002.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/864753,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942014002.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/864757,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942014034.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/867973,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942014034.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/867977,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942025001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/653808,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942025001.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/653810,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942030001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/489544,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942030001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/489546,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942030002.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/481002,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942030002.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/481004,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942034001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/284834,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942034001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/284836,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942034002.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/287412,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942034002.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/287414,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942034003.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/282256,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942034003.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/282258,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942059001.edz,1,300/2/5,X1,1,24V,1,multiline,34,17/1078262,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942059001.edz,3,300/2/4,X1,3,PE,1,multiline,34,17/1078264,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942059001.edz,4,300/2/5,X1,4,24V,1,multiline,34,17/1078344,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942059001.edz,6,300/2/4,X1,6,PE,1,multiline,34,17/1078346,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942104001.edz,2,300/2/5,,1,24V,1,multiline,34,17/311247,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942104001.edz,4,300/2/4,,3,PE,1,multiline,34,17/311249,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942104002.edz,2,300/2/5,,1,24V,1,multiline,34,17/315387,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942104002.edz,4,300/2/4,,3,PE,1,multiline,34,17/315389,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1044634,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1044636,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132002.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1056757,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132002.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1056759,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132003.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1058580,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132003.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1058582,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132004.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1071113,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132004.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1071115,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132005.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1031282,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132005.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1031284,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132006.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1033014,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132006.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1033016,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132007.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1036309,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132007.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1036311,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132008.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1039717,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132008.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1039719,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132009.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1043125,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132009.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1043127,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132010.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1048253,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132010.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1048255,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132011.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1052683,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132011.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1052685,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132012.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1050512,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132012.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1050514,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132013.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1054942,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132013.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1054944,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132014.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1062781,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132014.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1062783,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942132015.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1069268,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942132015.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1069270,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942133270.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/705816,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942133270.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/705818,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942133271.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/695324,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942133271.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/695326,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942133272.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/713261,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942133272.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/713263,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942133273.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/723537,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942133273.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/723539,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942133999.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/701076,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942133999.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/701078,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942141016.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/984108,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141016.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/984110,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.942141017.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1012181,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141017.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1012185,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141020.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1029303,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141020.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1029307,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141022.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/964376,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141022.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/964380,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141023.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/966252,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141023.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/966256,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141024.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/970487,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141024.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/970491,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141025.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/974841,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141025.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/974845,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141026.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/979195,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141026.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/979199,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141027.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/996348,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141027.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/996352,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141028.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1019463,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141028.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1019467,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141029.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1026771,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141029.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1026775,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141030.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1002994,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141030.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1002998,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141031.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1009632,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942141031.edz,7,300/2/5,X1,6,24V,1,multiline,34,17/1009636,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942145001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/649707,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942145001.edz,6,300/99/0,MAIN,,,1,multiline,385,17/649709,6,PLC 连接点，常规，可变,,unmatched,candidate
+HIR.942145001.edz,7,300/99/0,DIV,,,1,multiline,385,17/649710,7,PLC 连接点，常规，可变,,unmatched,candidate
+HIR.942146001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/648183,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942146001.edz,14,300/99/0,ANT,,,1,multiline,385,17/648193,14,PLC 连接点，常规，可变,,unmatched,candidate
+HIR.942146001.edz,15,300/99/0,GPS,,,1,multiline,385,17/648195,15,PLC 连接点，常规，可变,,unmatched,candidate
+HIR.942146001.edz,16,300/99/0,DIV,,,1,multiline,385,17/648194,16,PLC 连接点，常规，可变,,unmatched,candidate
+HIR.942148011.edz,3,300/2/5,X1,1,L1 24V,1,multiline,34,17/644079,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.942148011.edz,7,300/2/5,X1,5,L2 24V,1,multiline,34,17/644082,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943221001.edz,2,300/2/5,,1,24V,1,multiline,34,17/1079718,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943221001.edz,4,300/2/4,,3,PE,1,multiline,34,17/1079720,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943376001.edz,2,300/2/5,,1,24V,1,multiline,34,17/957795,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943376001.edz,4,300/2/4,,3,PE,1,multiline,34,17/957797,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943434002.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/727974,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434002.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/727978,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434003.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/734468,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434003.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/734472,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434004.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/739239,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434004.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/739243,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434007.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/730767,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434007.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/730771,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434013.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/787781,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434013.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/787785,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434014.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/725690,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434014.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/725694,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434021.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/742837,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434021.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/742841,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434023.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/759007,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434023.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/759011,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434029.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/831825,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434029.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/831829,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434030.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/803835,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434030.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/803839,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434032.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/792451,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434032.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/792455,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434040.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/826937,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434040.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/826941,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434045.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/784135,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434045.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/784139,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434047.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/763847,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434047.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/763851,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434048.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/748789,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943434048.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/748793,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943662003.edz,1,700/99/1,,,,0,multiline,0,17/1240728,7,DC,"电压源,可变",unmatched,described
+HIR.943662015.edz,1,700/99/1,,,,0,multiline,0,17/1240186,6,DC,"电压源,可变",unmatched,described
+HIR.943662080.edz,1,700/99/1,,,,0,multiline,0,17/1241262,6,DC,"电压源,可变",unmatched,described
+HIR.943662121.edz,1,700/99/1,,,,0,multiline,0,17/1239656,8,DC,"电压源,可变",unmatched,described
+HIR.943686003.edz,2,300/2/5,,5,24V*,1,multiline,34,17/790554,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943686003.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/790552,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943824002.edz,2,300/2/5,,1,24V,1,multiline,34,17/954341,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943824002.edz,4,300/2/4,,3,PE,1,multiline,34,17/954343,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943874001.edz,1,801/99/1,,,,0,multiline,0,17/577460,4,DC,设备盒（源定义 801/99/1）,unmatched,described
+HIR.943892001.edz,2,300/2/5,,1,24V,1,multiline,34,17/685971,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943892001.edz,4,300/2/4,,3,PE,1,multiline,34,17/685973,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943912001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/659640,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943912001.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/659642,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943912001.edz,11,1302/1/2,X3,5,PE,1,multiline,408,17/659632,10,PE 设备连接点,,unmatched,candidate
+HIR.943912011.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/666092,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943912011.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/666094,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943912011.edz,11,1302/1/2,X3,5,PE,1,multiline,408,17/666084,10,PE 设备连接点,,unmatched,candidate
+HIR.943923001.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/674435,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943923001.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/674437,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943923001.edz,11,1302/1/2,X3,5,PE,1,multiline,408,17/674427,10,PE 设备连接点,,unmatched,candidate
+HIR.943923011.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/682759,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943923011.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/682761,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943923011.edz,11,1302/1/2,X3,5,PE,1,multiline,408,17/682751,10,PE 设备连接点,,unmatched,candidate
+HIR.943931011.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/689726,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943931011.edz,6,300/2/4,X1,5,PE,1,multiline,34,17/689728,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943931011.edz,11,1302/1/2,X3,5,PE,1,multiline,408,17/689718,10,PE 设备连接点,,unmatched,candidate
+HIR.943957001.edz,2,300/2/5,,1,24V,1,multiline,34,17/959901,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943957001.edz,4,300/2/4,,3,PE,1,multiline,34,17/959903,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943958111.edz,2,300/2/5,,1,24V,1,multiline,34,17/72885,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943958111.edz,4,300/2/4,,3,PE,1,multiline,34,17/72887,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943958211.edz,2,300/2/5,,1,24V,1,multiline,34,17/102191,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.943958211.edz,4,300/2/4,,3,PE,1,multiline,34,17/102193,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969001.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/473191,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969101.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/466424,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969101.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/466434,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969201.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/453292,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969301.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/459773,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969301.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/459783,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969401.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/435671,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969501.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/445506,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.943969501.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/445516,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/252103,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-FAUWW9ACCI9AO599SC9D9HXX.XX.XXXX.edz,7,300/2/5,X11,1,24V,1,multiline,34,17/252117,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/253439,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-FEUWW9ACCF9AO5T6TC9P9HXX.XX.XXXX.edz,7,300/2/5,X11,1,24V,1,multiline,34,17/253453,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUW99ACCF9AO7T1T99PZHXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/259177,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUW99ACCF9AO7T1T99PZHXX.XX.XXXX.edz,7,300/2/5,X11,1,24V,1,multiline,34,17/259189,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/265215,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUWW9ACC99AO7T1T99PZHXX.XX.XXXX.edz,7,300/2/5,X11,1,24V,1,multiline,34,17/265230,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,5,300/2/4,X1,3,PE,1,multiline,34,17/271755,4,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.BAT-REUWW9AKCI9BO799SA999HXX.XX.XXXX.edz,8,300/2/5,X11,1,24V,1,multiline,34,17/271751,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/277967,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT-REUWW9CCC99AO7T1TB9DZHXX.XX.XXXX.edz,7,300/2/5,X11,1,24V,1,multiline,34,17/277982,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.BAT867-REUW99AU999AT199L9999HXX.XX.XXXX.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/279834,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EAGLE20-0400999TT999ECCZ9HSE3FXX.X.edz,3,300/2/5,X1,1+,24V,1,multiline,34,17/291640,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EAGLE20-0400999TT999ECCZ9HSE3FXX.X.edz,5,300/2/5,X11,1+,24V,1,multiline,34,17/291644,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EAGLE30-04022O6TT999SCCZ9HSE3FXX.X.edz,3,300/2/5,X1,1+,24V,1,multiline,34,17/296148,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EAGLE30-04022O6TT999SCCZ9HSE3FXX.X.edz,5,300/2/5,X11,1+,24V,1,multiline,34,17/296152,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200M2M2SDDZ90000HHEXX.X.edz,3,300/2/5,X1,1a,24V,1,multiline,34,17/307959,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200M2M2SDDZ90000HHEXX.X.edz,8,300/2/5,X1,3b,24V,1,multiline,34,17/307963,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200T1M2SDDZ90000HHEXX.X.edz,3,300/2/5,X1,1a,24V,1,multiline,34,17/300163,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200T1M2SDDZ90000HHEXX.X.edz,8,300/2/5,X1,3b,24V,1,multiline,34,17/300167,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200T1T1SDDZ90000HHEXX.X.edz,3,300/2/5,X1,1a,24V,1,multiline,34,17/304061,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.EagleOne-0200T1T1SDDZ90000HHEXX.X.edz,8,300/2/5,X1,3b,24V,1,multiline,34,17/304065,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,2,300/2/5,X1,1,L/+,1,multiline,34,17/344470,1,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,3,300/2/7,X1,2,N/-,1,multiline,34,17/344468,2,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/344469,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,2,300/2/5,X1,1,+,1,multiline,34,17/358062,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,4,300/2/5,X2,1,L/+,1,multiline,34,17/358066,3,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,5,300/2/7,X2,2,N/-,1,multiline,34,17/358064,4,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,6,300/2/4,X2,3,PE,1,multiline,34,17/358065,5,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,2,300/2/5,X1,1,L/+,1,multiline,34,17/334001,1,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,3,300/2/7,X1,2,N/-,1,multiline,34,17/333999,2,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/334000,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,5,300/2/5,X2,1,L/+,1,multiline,34,17/333991,4,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,6,300/2/7,X2,2,N/-,1,multiline,34,17/333989,5,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/333990,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,2,300/2/5,X1,1,L/+,1,multiline,34,17/364556,1,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,3,300/2/7,X1,2,N/-,1,multiline,34,17/364554,2,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/364555,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,5,300/2/5,X2,1,L/+,1,multiline,34,17/364546,4,"PLC 连接点, PLC卡电源(未定义)",源信号 L/+，请核对相线或正极,approx,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,6,300/2/7,X2,2,N/-,1,multiline,34,17/364544,5,"PLC 连接点, PLC卡电源(未定义)",源信号 N/-，请核对中性线或负极,approx,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,7,300/2/4,X2,3,PE,1,multiline,34,17/364545,6,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHPHH.edz,2,300/2/5,X1,1,24 V,1,multiline,34,17/380347,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHPHH.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/380349,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHPHH.edz,7,300/2/5,X2,1,24 V,1,multiline,34,17/380356,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHPHH.edz,9,300/2/4,X2,3,PE,1,multiline,34,17/380355,8,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHRHH.edz,2,300/2/5,X1,1,24 V,1,multiline,34,17/394927,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHRHH.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/394929,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHRHH.edz,7,300/2/5,X2,1,24 V,1,multiline,34,17/394936,6,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MAR1040-4C4C4C4C9999SMMHRHH.edz,9,300/2/4,X2,3,PE,1,multiline,34,17/394935,8,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.MIPP_AD_1L9N.edz,2,300/99/0,X100,1-2,OPT_ENET 1,1,multiline,23,17/367095,1,PLC 连接点，常规，可变,,approx,candidate
+HIR.MIPP_AD_1L9N.edz,3,300/99/0,X102,1-2,OPT_ENET 2,1,multiline,23,17/367096,2,PLC 连接点，常规，可变,,approx,candidate
+HIR.MIPP_AD_1L9N.edz,4,300/99/0,X103,1-2,OPT_ENET 3,1,multiline,23,17/367097,3,PLC 连接点，常规，可变,,approx,candidate
+HIR.MIPP_AD_1L9N.edz,5,300/99/0,X104,1-2,OPT_ENET 4,1,multiline,23,17/367098,4,PLC 连接点，常规，可变,,approx,candidate
+HIR.MIPP_AD_1L9N.edz,6,300/99/0,X105,1-2,OPT_ENET 5,1,multiline,23,17/367099,5,PLC 连接点，常规，可变,,approx,candidate
+HIR.MIPP_AD_1L9N.edz,7,300/99/0,X106,1-2,OPT_ENET 6,1,multiline,23,17/367100,6,PLC 连接点，常规，可变,,approx,candidate
+HIR.MS20-0800SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/617900,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS20-0800SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/617906,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS20-1600SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/620572,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS20-1600SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/620578,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS20-2400SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/623845,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS20-2400SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/623851,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-0802SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/626844,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-0802SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/626850,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-1602SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/630185,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-1602SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/630191,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-2402SAAEHHXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/634143,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MS30-2402SAAEHHXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/634149,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-16040ECZ9MRHHE3AXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/643773,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-16040ECZ9MRHHE3AXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/643779,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX.edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/33277,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX.edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/33283,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ999HHE2AXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/639398,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ999HHE2AXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/639404,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ9MRHHE3AXX.X..edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/646729,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ9MRHHE3AXX.X..edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/646735,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX.edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/71516,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX.edz,6,300/2/5,X2,1,24V_P2,1,multiline,34,17/71522,5,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-0900MMM2SDAEHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/744592,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-0900MMM2SDAEHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/744596,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-1600M2M2TDAPPH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/753615,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-1600M2M2TDAPPH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/753619,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M2M2SDAUHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/770012,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M2M2SDAUHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/770016,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M2M2TDAPPH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/776726,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M2M2TDAPPH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/776730,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M4M4TDAEHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/55252,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS20-2400M4M4TDAEHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/55256,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802O6O6SDAUHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/795903,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802O6O6SDAUHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/795907,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802O6O6SDHPHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/800337,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802O6O6SDHPHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/800341,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802OOZZSDAPHHXX.X.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/802303,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-0802OOZZSDAPHHXX.X.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/802307,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAEHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/809266,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAEHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/809270,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAPHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/815376,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAPHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/815380,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAUHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/820797,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602O6O6SDAUHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/820801,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602OOZZSDAPHHXX.X.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/823730,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS30-1602OOZZSDAPHHXX.X.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/823734,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,3,300/2/5,X1,1,24V,1,multiline,34,17/835826,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-0802T1T1SPAEHFXX.X..edz,8,300/2/5,X1,6,24V,1,multiline,34,17/835830,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-1602T1T1SPAPHFXX.X..edz,3,300/2/5,X1,1,24V,1,multiline,34,17/841108,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-1602T1T1SPAPHFXX.X..edz,8,300/2/5,X1,6,24V,1,multiline,34,17/841112,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-2402T1T1TPAPHFXX.X..edz,3,300/2/5,X1,1,24V,1,multiline,34,17/846815,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS32-2402T1T1TPAPHFXX.X..edz,8,300/2/5,X1,6,24V,1,multiline,34,17/846819,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS40-0009CCCCSDAEHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/855066,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS40-0009CCCCSDAEHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/855070,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS40-0009CCCCSDAPHH.edz,3,300/2/5,X1,1,24V,1,multiline,34,17/861016,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RS40-0009CCCCSDAPHH.edz,8,300/2/5,X1,6,24V,1,multiline,34,17/861020,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP25-11003Z6TTSCCV9HPE2AXX.X..edz,3,300/2/5,X1,1,24V,1,multiline,34,17/876647,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP25-11003Z6TTSCCV9HPE2AXX.X..edz,5,300/2/5,X2,1,24V,1,multiline,34,17/876651,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP25-11003Z6TTSCCZ9HDE2SXX.X..edz,3,300/2/5,X1,1,24V,1,multiline,34,17/872263,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP25-11003Z6TTSCCZ9HDE2SXX.X..edz,5,300/2/5,X2,1,24V,1,multiline,34,17/872267,4,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP30-08033O6TTTCCZ9HSE2S.edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/880351,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSP30-08033O6TTTCCZ9HSE2S.edz,4,300/2/5,X2,1,24V_P2,1,multiline,34,17/880354,3,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSPE30-24044O7T99SCCZ999HHSE2S.edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/912240,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSPE30-24044O7T99SCCZ999HHSE2S.edz,4,300/2/5,X2,1,24V_P2,1,multiline,34,17/912243,3,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSPE30-24044O7T99TCCZ999HHSE2S.edz,2,300/2/5,X1,1,24V_P1,1,multiline,34,17/944412,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.RSPE30-24044O7T99TCCZ999HHSE2S.edz,4,300/2/5,X2,1,24V_P2,1,multiline,34,17/944415,3,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.SPIDER-SL-20-05T1999999SZ9HHHH.edz,2,300/2/5,X1,1,24V,1,multiline,34,17/1046160,1,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.SPIDER-SL-20-05T1999999SZ9HHHH.edz,4,300/2/4,X1,3,PE,1,multiline,34,17/1046162,3,"PLC 连接点, PLC卡电源(PE)",,approx,candidate
+HIR.TofinoXe-0200T1T1SDDZ90001.edz,3,300/2/5,X1,1a,24V,1,multiline,34,17/1083954,2,"PLC 连接点, PLC卡电源(+)",,approx,candidate
+HIR.TofinoXe-0200T1T1SDDZ90001.edz,8,300/2/5,X1,3b,24V,1,multiline,34,17/1083958,7,"PLC 连接点, PLC卡电源(+)",,approx,candidate
