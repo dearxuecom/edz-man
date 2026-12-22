@@ -74,7 +74,7 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                     parts.extend((p, root.attrib) for p in root.findall("part"))
             elif suffix == ".ema":
                 variants, objects, libraries, points, overview = [], [], {}, [], []
-                placements, by_view = [], {}
+                placements, by_view, owners = [], {}, []
                 try:
                     for _, node in ET.iterparse(BytesIO(data)):
                         if node.tag == "MacroVariant":
@@ -82,7 +82,9 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                             variants.append((ft, view))
                             if drawings is not None and ft in (1, 2, 4):
                                 by_view[ft, view] = edz_native.inventory(node, libraries, placements)
-                            placements = []
+                            if ft == 6:
+                                by_view[ft, view] = owners
+                            placements, owners = [], []
                             if ft == 1:
                                 points.extend(dict(o, variant=view) for lib, o in objects if libraries.get(lib) == "SPECIAL")
                             if ft in (1, 4):
@@ -102,6 +104,8 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                                 continue  # Needed when the owning placement closes.
                             if node.tag in ("O17", "O42", "O59", "O130") and drawings is not None:
                                 placements.append(edz_native.source_object(node))
+                                if node.tag == "O17" and [node.get(f"A{i}") for i in (1381, 1382, 1383)] == ["8", "1", "1"]:
+                                    owners.append(node.find("P11").get("P20100_1") if node.find("P11") is not None else None)
                             if node.tag == "ESymLib":
                                 libraries[node.get("ID")] = node.get("Name")
                             elif node.tag == "O17" and node.get("A1262") in (
@@ -422,6 +426,12 @@ def resources(article, material, other, index, photos, views, detail):
             counts["lossless_png"] += lossless
             detail["picture"]["lossless_png"] = lossless
     macros = {material.get("macroRefKey"), ext.get("windowMacroRefKey")} - {None}
+    layout = index["layouts"].get(material.get("layoutRefKey"), {})
+    variants = layout.get("variants", [])
+    references = [v for v in variants if v.get("description", "").startswith("EDZ reference · ")]
+    if references and (variants[0]["type"] != "A" or variants[-len(references):] != references or
+                       len(set(v["type"] for v in variants)) != len(variants)):
+        raise ValueError("Missing primary panel or duplicate layout letter")
     graphs = []
     present = defaultdict(list)
     for ref in sorted(macros):
@@ -440,6 +450,13 @@ def resources(article, material, other, index, photos, views, detail):
                     if len(choices) != 1:
                         raise ValueError("Cannot identify native drawing source")
                     result.update(edz_native.verify(content, drawing, choices[0], index["symbols"], saved))
+                    if references and result["pinless_group"]:
+                        prefix = f"EDZ reference · {v['representationType']} {v['type']} · "
+                        ref, = [r for r in references if r["description"].startswith(prefix)]
+                        edz_native.verify_reference(ref, items, result["pinless_group"])
+                        references.remove(ref)
+                        result.update(reference=ref["type"], title=ref["description"][len(prefix):])
+                        counts["reference_layouts"] += 1
                     counts["converted_views"] += bool(result["symbols"])
                     counts["converted_symbols"] += result["symbols"]
                     counts["pinless_views"] += result["artwork"]
@@ -471,8 +488,11 @@ def resources(article, material, other, index, photos, views, detail):
             if items:
                 present[v["representationType"], v["type"]].append(result)
                 graphs.extend(items)
-    layout = index["layouts"].get(material.get("layoutRefKey"), {})
+    if references:
+        raise ValueError("Orphan reference layout")
     for v in layout.get("variants", []):
+        if v.get("description", "").startswith("EDZ reference · "):
+            continue  # Never use the diagram to fill a missing ft6.
         if json.loads(v["content"]).get("symbol") or json.loads(v.get("shapes", "{}")).get("shapes"):
             present[str(v["representationType"]), v["type"]].append(dict(kind="layout"))
     locators = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
@@ -713,8 +733,9 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
             masters.add("23")
         elif code == "300/2/4" and desc == "PE":
             masters.add("34")
-    elif code == "700/99/1" and leaf:
-        if leaf != "电压源" or symbol != (None, None) or row.get("featureDesc") != DESCRIBED[code]:
+    elif box and leaf:
+        if (leaf != ("电压源" if code == "700/99/1" else "箱柜系统") or symbol != (None, None)
+                or row.get("featureDesc") != DESCRIBED[code]):
             return
         masters = {"0"}
     elif code in DEVICE_ROLES and leaf:
@@ -868,6 +889,55 @@ def frame_geometry(index, ext, proof):
     return dict(graphId=frame["id"])
 
 
+def verify_housing(index, article, detail, rows, ext, proof):
+    check_feature_path(index, ["机械", "箱柜系统"])
+    model = article["P_ARTICLE_TYPENR"].lower()
+    names = article["P_ARTICLE_DESCR1"].lower().split(";")
+    views = {m["source"] for m in detail["matched_views"] if m["kind"] == "layout"}
+    paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
+    source, = [s for locator in paths if (s := resolve(index["drawings"], locator)) and (6, 0) in s]
+    if (not model or "en_us@housing " + model not in names or "de_de@gehäuse " + model not in names or
+            "en_us@" + model + " chassis for " not in article["P_ARTICLE_NOTE"].lower() or
+            not {"6/0", "6/1"} <= views or any(source[6, i] != [detail["part"]] for i in (0, 1))):
+        raise ValueError("Missing chassis or panel ownership evidence")
+    geometry = frame_geometry(index, ext, proof)
+    window = index["macros"][ext["windowMacroRefKey"]]
+    variant, = [v for v in window["variants"] if v["representationType"] == "Multi-line"
+                and v["type"] == chr(65 + proof["variant"])]
+    members = [g for g in json.loads(variant["content"])["graphs"] if g.get("boxGraph") == geometry["graphId"]
+               and g.get("symbolInfo", {}).get("symbolName") == "DCP"]
+    groups = [d for d in ext["functionDetails"] if d["kind"] == "variableDevicePoint" and
+              d["multiline"]["variantId"] == proof["variant"] and len(d["geometry"]["pins"]) == 4]
+    if (len(members) != 12 or sorted(rows[g["rowId"]]["linkPointDesc"] for g in groups)
+            != ["\n".join([s]*4) for s in ("L", "N", "PE")]):
+        raise ValueError("Missing electrical members of the chassis")
+    return geometry
+
+
+def power_graph(index, ext, row, proof):
+    macro = index["macros"][ext["windowMacroRefKey"]]
+    variant, = [v for v in macro["variants"] if v["representationType"] == "Multi-line"
+                and v["type"] == chr(65 + proof["variant"])]
+    content = json.loads(variant["content"])
+    plug = row.get("plugLocationAuto")
+    matches = []
+    for g in content["graphs"]:
+        a = g.get("attributeRecord", {})
+        if (g.get("symbolInfo", {}).get("symbolName") == "PLCCP" and a.get("3004") == row["linkPointDesc"]
+                and a.get("3316") == a.get("3301") == plug and g["param"]["plugLocationAuto"] == plug
+                and (plug + "." if plug else "") + a["3003"] == row["linkPointIndex"]):
+            matches.append(g)
+    if not matches or "3007" not in matches[0]["attributeRecord"]:
+        return  # Legacy packages have no review text on the placement.
+    g, = matches
+    bindings = content.get("extra", {}).get("edzGraphic", {}).get("bindings")
+    if (g["attributeRecord"]["3007"] != row["featureDesc"] or g["fields"]["featureDefinition"] != row["featureDefinition"]
+            or g["symbolInfo"]["symbolLibraryName"] != "SPECIAL" or bindings is not None and
+            [b["graphId"] for b in bindings if b["object"] == proof["object"] and b["role"] == "contact"] != [g["id"]]):
+        raise ValueError("Power placement disagrees with feature or source")
+    return variant["type"] + "/" + g["id"]
+
+
 def signal_pin(index, ext, row):
     # Standalone symbols can have sparse letters. Require a single qualified
     # label and signal across the material's variants, including both editors.
@@ -1015,6 +1085,8 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
                     and o["definition"] == definition and o["plug"] == plug and o["designation"] == raw
                     and o["description"] == desc]
             proof = dict(multiline=hits[0]["object"] if len(hits) == 1 else None, idx1=props.get("idx1"))
+            if len(hits) == 1:
+                proof.update(variant=hits[0]["variant"], object=hits[0]["object"])
             counts["power_multiline"] += int(bool(proof["multiline"]))
             if (i in references and props.get("pos") and positions[props["pos"]] == 1
                     and len(props) == len(template.attrib) and len(by_pin[pin]) == 1):
@@ -1103,6 +1175,10 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
                     geometry = frame_geometry(index, ext, proof)
                     kind, status = "voltage_source", "candidate"
                     counts["voltage_sources"] += 1
+                elif definition == "801/99/1" and leaf:
+                    geometry = verify_housing(index, article, detail, by_id, ext, proof)
+                    kind, status = "device_box", "candidate"
+                    counts["housing_roles"] += 1
                 elif definition in DESCRIBED:
                     if definition == "801/99/1" and row["id"] in geometry_rows:
                         geometry = frame_geometry(index, ext, proof)
@@ -1131,9 +1207,12 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
             if status == "signal_conflict" and row.get("featureDesc") not in (
                     "源定义 PE，信号 FE，请核对接地用途", f"源定义 PE，信号 FE，请核对接地用途 · {pin}（{definition}）"):
                 counts["missing_review_warning"] += 1
-        signal = None
+        signal = placement = None
         if index and ext.get("windowMacroRefKey") and (status == "signal_conflict" or kind in ("card_dual", "card_dual_line")):
             signal = signal_pin(index, ext, row)
+            if proof and "variant" in proof:
+                placement = power_graph(index, ext, row, proof)
+                counts["power_placements"] += bool(placement)
             counts["review_signals"] += bool(signal)
         counts["slots_native"] += slots
         counts[status] += 1
@@ -1141,7 +1220,7 @@ def functions(templates, other, boxes, detail, objects, article=None, index=None
         matches.append(dict(index=i, position=props.get("pos"), definition=definition, status=status,
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
                             target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
-                            evidence=proof, geometry=geometry, copies=copies, signal_pin=signal,
+                            evidence=proof, geometry=geometry, copies=copies, signal_pin=signal, placement=placement,
                             slots=len(labels), matched=slots))
     if "supplyPairs" in ext or any("（AC " in (r.get("featureDesc") or "") for r in by_id.values()):
         counts["supply_pairs"] += check_supply_pairs(ext, matches, by_id, objects)

@@ -25,7 +25,7 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 edz info                          # 版本/能力/protocol/mapper sha
 edz probe <file.edz>              # 元数据档：容器/部件数/预算判定（不内联资产）
 edz extract <file.edz> [-o out.json]  # 完整中间模型（native 档 2GB）
-edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
+edz convert <file.edz> [-o out.ads] [--macros] [--name-wins] [--remark|--no-remark] [--supply-modes modes.json] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
 edz validate <file.ads>           # ADS 结构校验（内嵌 zod 同源 schema）
 edz skills list|get <name> [--full] [--raw]   # 内嵌 agent 指令（core/commands/workflows）
 edz skills install [--dir D] [--force]        # 装分发薄壳到宿主 skills 目录（只写一个文件，不删东西）

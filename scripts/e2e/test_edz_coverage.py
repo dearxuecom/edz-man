@@ -13,6 +13,29 @@ scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
 
 
 class NativeDrawingTest(unittest.TestCase):
+    def test_placed_power_text_needs_the_right_contact_and_signal(self):
+        row = dict(plugLocationAuto="X2", linkPointIndex="X2.1", linkPointDesc="L/+",
+                   featureDefinition="supply", featureDesc="AC / DC")
+        graph = dict(id="p", symbolInfo=dict(symbolLibraryName="SPECIAL", symbolName="PLCCP"),
+                     fields=dict(featureDefinition="supply"), param=dict(plugLocationAuto="X2"),
+                     attributeRecord={3003: "1", 3004: "L/+", 3007: "AC / DC", 3301: "X2", 3316: "X2"})
+        binding = dict(graphId="p", object="17/1", role="contact")
+
+        def verify():
+            content = dict(graphs=[graph], extra=dict(edzGraphic=dict(bindings=[binding])))
+            view = dict(representationType="Multi-line", type="B", content=json.dumps(content))
+            return audit["power_graph"](dict(macros=dict(m=dict(variants=[view]))), dict(windowMacroRefKey="m"),
+                                        row, dict(variant=1, object="17/1"))
+
+        self.assertEqual(verify(), "B/p")
+        binding["object"] = "17/2"
+        with self.assertRaisesRegex(ValueError, "Power placement"):
+            verify()
+        binding["object"] = "17/1"
+        graph["attributeRecord"][3007] = "AC"
+        with self.assertRaisesRegex(ValueError, "Power placement"):
+            verify()
+
     def test_pinless_absolute_shift_detects_uniform_displacement(self):
         shape = dict(type="line", svg='<line x1="124" y1="80" x2="144" y2="82"/>')
         graph = dict(type="line", svg='<line x1="0" y1="1.7" x2="20" y2="3.7"/>')
@@ -119,6 +142,16 @@ class NativeDrawingTest(unittest.TestCase):
         group = dict(id="g", type="group", children=["a", "b"], wires=[], transform=identity)
         graphs = [line, dict(line, id="b"), group]
         self.assertEqual(edz_native.group_members(graphs, "g"), graphs[:2])
+        shifted = [dict(g, startPoint=[1020, 740], endPoint=[1080, 745]) for g in graphs[:2]]
+        ref = dict(name="B", type="B", representationType="10", shapes=json.dumps(dict(shapes=shifted)),
+                   content=json.dumps(dict(symbol="<g/>", pins=[], offset=[-6, -.5])))
+        edz_native.verify_reference(ref, graphs, "g")
+        ref["content"] = json.dumps(dict(symbol="<g/>", pins=[], offset=[-6, -1]))
+        with self.assertRaisesRegex(ValueError, "artwork geometry"):
+            edz_native.verify_reference(ref, graphs, "g")
+        ref["content"] = json.dumps(dict(symbol="<g/>", pins=[{"id": 1}], offset=[-6, -.5]))
+        with self.assertRaisesRegex(ValueError, "reference layout"):
+            edz_native.verify_reference(ref, graphs, "g")
         svg = dict(type="line", svg='<line x1="0" y1="0" x2="12" y2="1" stroke="blue" fill="none" '
                    'stroke-linecap="round" stroke-width="0.25" stroke-dasharray="1,1"/>')
         edz_native.verify_artwork([svg], [line])

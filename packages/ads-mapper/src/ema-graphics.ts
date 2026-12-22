@@ -1,6 +1,6 @@
 import type { AdsMacroGraphJson, AdsMacroVariant } from './types/ads.js'
 import { EA_MM_TO_PX } from './types/ads.js'
-import type { EplanVariant, Part, Prim, XY } from './types/intermediate.js'
+import type { EplanVariant, Model2d, Part, Prim, XY } from './types/intermediate.js'
 import { fitSymbol, symbolToEaShapes, type SymbolGeometry } from './geometry.js'
 import { IDENTITY_TRANSFORM_PX, prim2dToProductShapes } from './product-shapes.js'
 import { macroRepFromEplanFuncType, macroVariantLetter, isSchematicRep } from './representation.js'
@@ -32,7 +32,20 @@ function groupArtwork(v: EplanVariant, prims: Prim[], geo: SymbolGeometry, prefi
     group.fields = { featureCategoryName: 'PLC盒子', featureDefinition: 'PLC盒子' }
     if (mark && /^[A-Z]{1,8}$/.test(mark)) group.fields.markLetter = mark
   }
-  return { id: group.id, graphs: [...children, group] }
+  return { id: group.id, graphs: [...children, group],
+    model: { prims: model.prims, width: geo.width, height: geo.height } }
+}
+
+// Some EMA descriptions are a table for the whole macro. Never borrow the
+// text of a different variant (even if it is the last line of the table).
+function referenceTitle(description: string, letter: string, outline: boolean) {
+  const lines = description.split(/\r?\n/).map(s => s.trim())
+  const table = lines.filter(s => /^[A-Z]\s*-\s+/.test(s))
+  const entries = table.filter(s => s[0] === letter)
+  const diagram = /\b(?:rack\s*(?:layout|view)|backplane|module? socket)\b/i
+  if (!table.length) return lines.find(line => diagram.test(line))
+  if (entries.length === 1 && diagram.test(entries[0])) return entries[0].replace(/^[A-Z]\s*-\s+/, '')
+  if (!entries.length && outline && table.some(line => diagram.test(line))) return 'PLC outline'
 }
 
 // A drawing can coexist with verified electrical variants. It stays in the
@@ -68,6 +81,7 @@ function tagLabels(v: EplanVariant, fields: Tag[], prims: Prim[], prefix: string
 
 export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = groupedPorts(part), artwork?: Artwork) {
   const variants: AdsMacroVariant[] = []
+  const references: { model: Model2d; description: string; path: string }[] = []
   const sources = (part.variants ?? []).filter(v => {
     const rep = macroRepFromEplanFuncType(v.function_type)
     return rep && isSchematicRep(rep)
@@ -76,7 +90,7 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
   const views: { functionType: number; variantId: number; omittedFields: number; unresolved: number
     symbols: number; resolved: string[]; pinless: boolean; grouped: boolean; renderedTags: number }[] = []
   if (!path?.toLowerCase().endsWith('.ema') || sources.some(v => v.macro_source?.path !== path)) {
-    return { variants, views }
+    return { variants, views, references }
   }
   const keys = new Map<string, EplanVariant | null>()
   for (const v of sources) {
@@ -137,10 +151,15 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
     const window = { name, type: name, representationType, content,
       ...(group && v.description && { description: v.description }) }
     view.pinless = pinless && !!artwork?.(v, prims, window)
+    if (group && designPointPosition && !omittedFields && !unresolved && v.description) {
+      const title = referenceTitle(v.description, name, !!group.graphs.at(-1)?.fields)
+      if (title) references.push({ model: group.model, path,
+        description: `EDZ reference · ${representationType} ${name} · ${title} · Diagram only` })
+    }
     variants.push(window)
     views.push(view)
   }
-  return { variants, views }
+  return { variants, views, references }
 }
 
 function drawing(v: EplanVariant, prims: Prim[], prefix: string) {

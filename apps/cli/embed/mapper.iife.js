@@ -1199,7 +1199,32 @@ var EdzMapper = (() => {
     return target;
   }
   var voltageSource = { ...leaf(3298, ["\u7535\u538B\u6E90\u548C\u53D1\u7535\u673A"], "\u7535\u538B\u6E90"), leaf: false };
-  function typedVariable(detail, row2, windows, library) {
+  var enclosure = { ...leaf(3621, [], "\u7BB1\u67DC\u7CFB\u7EDF"), featurePath: ["\u673A\u68B0", "\u7BB1\u67DC\u7CFB\u7EDF"] };
+  function housingRole(context, variant, frame, content) {
+    const { part, panels, details, rows } = context;
+    const attrs = new Map(part.eplan_source?.part.attributes);
+    const type = attrs.get("P_ARTICLE_TYPENR")?.toLowerCase();
+    const names2 = attrs.get("P_ARTICLE_DESCR1")?.toLowerCase().split(";");
+    if (!type || part.type_number?.toLowerCase() !== type || !part.source_number || attrs.get("P_ARTICLE_PARTNR") !== part.source_number || !names2?.includes("de_de@geh\xE4use " + type) || !names2.includes("en_us@housing " + type) || !attrs.get("P_ARTICLE_NOTE")?.toLowerCase().includes("en_us@" + type + " chassis for "))
+      return;
+    const sources = part.variants ?? [];
+    const path = sources.find((v) => v.function_type === 1 && v.variant_id === variant)?.macro_source?.path;
+    if (!path || ![0, 1].every((id) => {
+      const matches = sources.filter((v) => v.function_type === 6 && v.variant_id === id);
+      const owners = matches[0]?.ema_view?.layout_objects;
+      return matches.length === 1 && matches[0].macro_source?.path === path && owners?.length === 1 && owners[0].definition.join("/") === "8/1/1" && owners[0].part_reference === part.source_number && panels.some((p) => p.type === macroVariantLetter(id));
+    }))
+      return;
+    const groups = details.filter((d) => d.kind === "variableDevicePoint" && d.multiline.variantId === variant);
+    const members = content.graphs.filter((g) => g.boxGraph === frame && g.symbolInfo?.symbolName === "DCP");
+    if (groups.length !== 3 || members.length !== 12 || !["L", "N", "PE"].every((signal) => groups.some((d) => {
+      const group = content.graphs.find((g) => g.id === d.geometry?.graphId);
+      return d.geometry?.pins?.length === 4 && group?.children?.length === 4 && group.children.every((id) => members.some((m) => m.id === id)) && rows[d.rowId - 1]?.linkPointDesc === Array(4).fill(signal).join("\n");
+    })))
+      return;
+    return enclosure;
+  }
+  function typedVariable(detail, row2, windows, library, context) {
     if (detail.kind !== "variableDevicePoint" && detail.kind !== "voltageSource" && detail.kind !== "deviceBox" || row2?.id !== detail.rowId)
       return;
     const { variantId: variantId2, object } = detail.multiline;
@@ -1222,12 +1247,16 @@ var EdzMapper = (() => {
         return;
       if (detail.kind === "deviceBox" && detail.code === "801/99/1") {
         detail.geometry = { graphId: frame.id };
-        return;
+        const role = frame.fields.markLetter === "A" && context && housingRole(context, variantId2, frame.id, content);
+        if (!role)
+          return;
+        target = role;
+      } else {
+        if (detail.code !== "700/99/1" || frame.fields.markLetter !== "G" || row2.featureDesc !== "\u7535\u538B\u6E90,\u53EF\u53D8")
+          return;
+        target = voltageSource;
+        detail.geometry = { graphId: frame.id };
       }
-      if (detail.code !== "700/99/1" || frame.fields.markLetter !== "G" || row2.featureDesc !== "\u7535\u538B\u6E90,\u53EF\u53D8")
-        return;
-      target = voltageSource;
-      detail.geometry = { graphId: frame.id };
     } else {
       target = devices.get("1");
       const slots = detail.designations;
@@ -1284,6 +1313,45 @@ var EdzMapper = (() => {
       pairs.push({ plug, variantId: a.proof.variantId, points: [a.point, b.point] });
     }
     return pairs;
+  }
+  function selectSupply(pair, mode, rows, approximate) {
+    if (pair.points.length !== 2 || pair.points.some((p) => rows[p.rowId - 1]?.id !== p.rowId || !approximate.includes(p.rowId)) || pair.points[0].rowId === pair.points[1].rowId)
+      throw new Error("Ambiguous supply rows");
+    const targets2 = mode === "AC" ? [cardL, cardNeutral] : [cardPlus, cardMinus];
+    pair.selectedMode = mode;
+    pair.points.forEach(({ rowId, ac, dc }, i) => {
+      const row2 = rows[rowId - 1];
+      row2.featureDefinition = targets2[i].featureDefinition;
+      row2.featureDesc = `\u6E90\u4FE1\u53F7 ${ac}/${dc} \xB7 ${pair.plug} \u9009\u7528 ${mode} ${mode === "AC" ? ac : dc}`;
+      approximate.splice(approximate.indexOf(rowId), 1);
+    });
+    return targets2;
+  }
+  function markPowerContact(windows, row2, variantId2, object) {
+    const plug = row2.plugLocationAuto;
+    if (!row2.featureDesc || !row2.featureDefinition || !row2.linkPointIndex || !row2.linkPointDesc)
+      return;
+    const variants = windows.filter((v) => v.representationType === "Multi-line" && v.type === macroVariantLetter(variantId2));
+    if (variants.length !== 1 || !variants[0].content)
+      return;
+    const content = JSON.parse(variants[0].content);
+    const hits = content.graphs.filter((g2) => {
+      const a = g2.attributeRecord;
+      return g2.type === "symbol" && g2.symbolInfo?.symbolLibraryName === "SPECIAL" && g2.symbolInfo.symbolName === "PLCCP" && a?.[3004] === row2.linkPointDesc && a?.[3301] === plug && a?.[3316] === plug && g2.param?.plugLocationAuto === plug && (plug ? plug + "." : "") + a?.[3003] === row2.linkPointIndex;
+    });
+    const g = hits[0];
+    if (hits.length !== 1 || !g.attributeRecord || g.attributeRecord[3007] != null || g.fields?.featureDefinition && g.fields.featureDefinition !== row2.featureDefinition)
+      return;
+    const graphic = content.extra?.edzGraphic;
+    if (graphic) {
+      const bindings2 = graphic.bindings.filter((b) => b.object === object || b.graphId === g.id);
+      if (bindings2.length !== 1 || bindings2[0].graphId !== g.id || bindings2[0].object !== object || bindings2[0].role !== "contact")
+        return;
+    }
+    g.fields = { ...g.fields, featureDefinition: row2.featureDefinition };
+    g.attributeRecord[3007] = row2.featureDesc;
+    variants[0].content = JSON.stringify(content);
+    return g.id;
   }
   function unnumberedTemplates(part, points) {
     const pending = [];
@@ -2240,12 +2308,12 @@ var EdzMapper = (() => {
   function shiftAttrOn(svg, name, d) {
     return svg.replace(new RegExp(`(\\s)${name}="([-\\d.e+]+)"`, "g"), (_m, sp, v) => `${sp}${name}="${round(Number(v) + d)}"`);
   }
-  function layoutVariantFromModel(model, name, idPrefix) {
+  function layoutVariantFromModel(model, name, idPrefix, referenceDescription) {
     if (!model?.prims?.length || !(model.width > 0) || !(model.height > 0))
       return null;
     const canvas = PAGE_CANVAS_MM;
     const center = [canvas[0] / 2, canvas[1] / 2];
-    const b = prim2dBounds(model.prims);
+    const b = referenceDescription ? null : prim2dBounds(model.prims);
     const bw = b ? b.maxX - b.minX : model.width;
     const bh = b ? b.maxY - b.minY : model.height;
     if (!(bw > 0) || !(bh > 0))
@@ -2253,7 +2321,7 @@ var EdzMapper = (() => {
     const dx = center[0] - bw / 2 - (b ? b.minX : 0);
     const dy = center[1] - bh / 2 - (b ? b.minY : 0);
     const shifted = shiftPrim2d(model.prims, dx, dy);
-    const shapes = prim2dToProductShapes(shifted, { prefix: `${idPrefix}g` });
+    const shapes = prim2dToProductShapes(shifted, { prefix: `${idPrefix}g`, dashLengthMm: referenceDescription ? 1 : void 0 });
     if (!shapes.length)
       return null;
     const content = {
@@ -2268,6 +2336,7 @@ var EdzMapper = (() => {
         name,
         type: name,
         representationType: "10",
+        ...referenceDescription && { description: referenceDescription },
         content: contentPayload(content),
         shapes: JSON.stringify({ shapes })
       },
@@ -27616,7 +27685,23 @@ var EdzMapper = (() => {
       if (mark && /^[A-Z]{1,8}$/.test(mark))
         group.fields.markLetter = mark;
     }
-    return { id: group.id, graphs: [...children, group] };
+    return {
+      id: group.id,
+      graphs: [...children, group],
+      model: { prims: model.prims, width: geo.width, height: geo.height }
+    };
+  }
+  function referenceTitle(description, letter, outline) {
+    const lines = description.split(/\r?\n/).map((s) => s.trim());
+    const table = lines.filter((s) => /^[A-Z]\s*-\s+/.test(s));
+    const entries = table.filter((s) => s[0] === letter);
+    const diagram = /\b(?:rack\s*(?:layout|view)|backplane|module? socket)\b/i;
+    if (!table.length)
+      return lines.find((line) => diagram.test(line));
+    if (entries.length === 1 && diagram.test(entries[0]))
+      return entries[0].replace(/^[A-Z]\s*-\s+/, "");
+    if (!entries.length && outline && table.some((line) => diagram.test(line)))
+      return "PLC outline";
   }
   function tagLabels(v, fields2, prims, prefix) {
     const same3 = (a, b) => Math.abs(a.x - b.x) <= 1e-3 && Math.abs(a.y - b.y) <= 1e-3;
@@ -27638,6 +27723,7 @@ var EdzMapper = (() => {
   }
   function edzGraphicViews(part, native, groups = groupedPorts(part), artwork) {
     const variants = [];
+    const references = [];
     const sources = (part.variants ?? []).filter((v) => {
       const rep = macroRepFromEplanFuncType(v.function_type);
       return rep && isSchematicRep(rep);
@@ -27645,7 +27731,7 @@ var EdzMapper = (() => {
     const path = sources[0]?.macro_source?.path;
     const views = [];
     if (!path?.toLowerCase().endsWith(".ema") || sources.some((v) => v.macro_source?.path !== path)) {
-      return { variants, views };
+      return { variants, views, references };
     }
     const keys = /* @__PURE__ */ new Map();
     for (const v of sources) {
@@ -27726,10 +27812,19 @@ var EdzMapper = (() => {
         ...group && v.description && { description: v.description }
       };
       view.pinless = pinless && !!artwork?.(v, prims, window);
+      if (group && designPointPosition && !omittedFields && !unresolved && v.description) {
+        const title = referenceTitle(v.description, name, !!group.graphs.at(-1)?.fields);
+        if (title)
+          references.push({
+            model: group.model,
+            path,
+            description: `EDZ reference \xB7 ${representationType} ${name} \xB7 ${title} \xB7 Diagram only`
+          });
+      }
       variants.push(window);
       views.push(view);
     }
-    return { variants, views };
+    return { variants, views, references };
   }
   function drawing(v, prims, prefix) {
     for (const item of v.connections?.interruptions ?? []) {
@@ -27986,6 +28081,7 @@ var EdzMapper = (() => {
       source3DViews: 0,
       layouts: 0,
       layoutVariants: 0,
+      referenceLayouts: 0,
       pictures: 0,
       plcBoxes: 0,
       plcNativeBoxes: 0,
@@ -28057,6 +28153,7 @@ var EdzMapper = (() => {
       counts.source3DViews += f.source3DViewCount ?? 0;
       counts.layouts += f.layoutCount;
       counts.layoutVariants += f.layoutVariantCount ?? f.layoutCount;
+      counts.referenceLayouts += f.referenceLayoutCount ?? 0;
       counts.pictures += f.pictureCount;
     }
     return counts;
@@ -28079,7 +28176,7 @@ var EdzMapper = (() => {
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u65E0\u7CFB\u7EDF\u7B26\u53F7 ${c.graphicOnlyViews} \u4E2A`,
       `\u8865\u5145\u653E\u7F6E\u7CFB\u7EDF\u7B26\u53F7 ${c.placedSymbols} \u4E2A\uFF5C\u65E0\u7AEF\u5B50\u89C6\u56FE\u5173\u8054\u72EC\u7ACB\u7B26\u53F7 ${c.pinlessSymbols} \u4E2A`,
       `\u65E0\u7AEF\u5B50\u89C6\u56FE\u539F\u751F\u7F16\u7EC4 ${c.pinlessGroups} \u4E2A\uFF5C\u4E3B\u56FE\u8D44\u6E90\u5185\u7684\u9644\u56FE\u53D8\u4F53 ${c.documentPictureVariants} \u4E2A`,
-      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
+      `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF08\u542B\u975E\u5B89\u88C5\u53C2\u8003\u56FE ${c.referenceLayouts}\uFF09\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
       ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
       ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
     ];
@@ -28720,6 +28817,7 @@ var EdzMapper = (() => {
       __publicField(this, "report", null);
       this.macroOption = options.emitMacros;
       this.opts = {
+        dualSupplyModes: options.dualSupplyModes ?? [],
         plcAddresses: options.plcAddresses ?? [],
         keepPlcSymbols: options.keepPlcSymbols ?? false,
         rootFolder: options.rootFolder ?? DEFAULT_ROOT,
@@ -28783,6 +28881,11 @@ var EdzMapper = (() => {
       const artwork = [];
       const deviceRoles = /* @__PURE__ */ new Set();
       const materials = [];
+      for (const choice of this.opts.dualSupplyModes) {
+        if (!choice.materialNo || !choice.plug || !["AC", "DC"].includes(choice.mode) || pkg.parts.filter((p) => p.part_number === choice.materialNo).length !== 1 || this.opts.dualSupplyModes.filter((c) => c.materialNo === choice.materialNo && c.plug === choice.plug).length !== 1) {
+          throw new Error(`Invalid or ambiguous dual supply selection: ${choice.materialNo} / ${choice.plug}`);
+        }
+      }
       for (const part of pkg.parts) {
         const built = this.buildPartResources(part, symbols, layouts, pictures, macros, artwork);
         for (const role of built.deviceRoles ?? [])
@@ -29117,6 +29220,12 @@ var EdzMapper = (() => {
             graphicCount: fallback ? fallback.views.filter((v) => !v.symbols).length : graphics.length,
             ...fallback?.views.length && { graphics: fallback.views }
           };
+          if (out.layoutRefKey && fallback?.references.length) {
+            const layout = layouts.find((l) => l.refKey === out.layoutRefKey);
+            this.appendReferenceLayouts(part, layout, baseName, fallback.references);
+            out.referenceLayoutCount = layout.variants.length - out.layoutVariantCount;
+            out.layoutVariantCount = layout.variants.length;
+          }
         } else if (plan.eligible) {
           const name = `${baseName}_\u5B8F`;
           const seq = this.seq.alloc("macro", folder, name);
@@ -29179,18 +29288,39 @@ var EdzMapper = (() => {
         if (pairs.length)
           out.supplyPairs = pairs;
       }
-      const windows = out.windowMacro && out.functionDetails?.length && macros.find((m) => m.refKey === out.windowMacro.refKey)?.variants;
-      for (const detail of out.functionDetails ?? []) {
+      const windows = out.windowMacro && macros.find((m) => m.refKey === out.windowMacro.refKey)?.variants;
+      for (const choice of this.opts.dualSupplyModes.filter((c) => c.materialNo === part.part_number)) {
+        const pair = out.supplyPairs?.find((p) => p.plug === choice.plug);
+        if (!pair)
+          throw new Error(`No verified dual supply pair: ${choice.materialNo} / ${choice.plug}`);
+        const roles = selectSupply(pair, choice.mode, rows, out.approximateRowIds);
+        (out.deviceRoles ?? (out.deviceRoles = [])).push(...roles);
+      }
+      for (const pair of out.supplyPairs ?? []) {
+        if (!windows)
+          continue;
+        for (const point of pair.points) {
+          const placed = markPowerContact(windows, rows[point.rowId - 1], pair.variantId, point.object);
+          if (!placed && pair.selectedMode)
+            throw new Error(`Unverified dual supply placement: ${part.part_number} / ${pair.plug}`);
+        }
+      }
+      const details = out.functionDetails ?? [];
+      const panels = details.some((d) => d.kind === "deviceBox") ? layouts.find((l) => l.refKey === out.layoutRefKey)?.variants ?? [] : [];
+      for (const detail of [...details].sort((a, b) => Number(a.kind === "deviceBox") - Number(b.kind === "deviceBox"))) {
         const row2 = rows[detail.rowId - 1];
-        const role = windows && (detail.kind === "devicePoint" ? typedDevicePoint(detail, row2, windows, dual, dual && symbolByView.get(dual.view)) : typedVariable(detail, row2, windows, symbolByView));
+        const role = windows && (detail.kind === "devicePoint" ? typedDevicePoint(detail, row2, windows, dual, dual && symbolByView.get(dual.view)) : typedVariable(detail, row2, windows, symbolByView, { part, rows, details, panels }));
         if (role) {
           ;
           (out.deviceRoles ?? (out.deviceRoles = [])).push(role);
           continue;
         }
-        if (detail.kind === "plcPower")
+        if (detail.kind === "plcPower") {
+          ;
           (out.signalConflictRowIds ?? (out.signalConflictRowIds = [])).push(detail.rowId);
-        else
+          if (windows)
+            markPowerContact(windows, row2, detail.multiline.variantId, detail.multiline.object);
+        } else
           (out.describedRowIds ?? (out.describedRowIds = [])).push(detail.rowId);
       }
       const src = part.eplan_source;
@@ -29272,6 +29402,22 @@ var EdzMapper = (() => {
           variants.push(variant);
       }
       return variants;
+    }
+    // Keep the user's mounting default and reserve every source letter, even
+    // for empty panels. Diagram dimensions must never feed back into the part.
+    appendReferenceLayouts(part, layout, baseName, drawings) {
+      const panels = (part.variants ?? []).filter((v) => v.function_type === 6);
+      if (layout.variants[0]?.type !== "A" || !panels.some((p) => p.variant_id === 0 && p.symbol?.prims?.length) || panels.some((p) => !macroVariantLetter(p.variant_id) || p.macro_source?.path !== drawings[0].path))
+        return;
+      let next = Math.max(...panels.map((p) => p.variant_id)) + 1;
+      for (const { model, description } of drawings) {
+        const name = macroVariantLetter(next++);
+        if (!name)
+          break;
+        const ref = layoutVariantFromModel(model, name, `l_${baseName}_ref_${name}_`, description);
+        if (ref)
+          layout.variants.push(ref.variant);
+      }
     }
     fitPanel(part, ft6, baseName, name) {
       const srcPath = ft6.macro_source?.path;
@@ -29784,6 +29930,7 @@ var EdzMapper = (() => {
           symbolCount: refs.symbolCount ?? 0,
           layoutCount: refs.layoutRefKey ? 1 : 0,
           layoutVariantCount: refs.layoutVariantCount ?? 0,
+          referenceLayoutCount: refs.referenceLayoutCount ?? 0,
           pictureCount: refs.pictureRefKey ? 1 : 0,
           documentPictureVariantCount: refs.pictureRefKey ? refs.documentPictures?.length ?? 0 : 0,
           featureRowCount: featureRows.length,
@@ -29948,7 +30095,9 @@ var EdzMapper = (() => {
           if (inferred.approximate) {
             ;
             (refs.approximateRowIds ?? (refs.approximateRowIds = [])).push(rows.length + 1);
-            this.push("warning", "FEATURE_APPROX", `\u90E8\u4EF6 ${part.part_number} \u529F\u80FD\u300C${f.name}\u300D\u8FD1\u4F3C\u6620\u5C04\u5230\u300C${target.featureDefinition}\u300D\uFF0C\u5BFC\u5165\u524D\u8BF7\u786E\u8BA4`, { partNumber: part.part_number, via: inferred.via, target: target.featureDefinition });
+            const selected = (point?.description === "L/+" || point?.description === "N/-") && this.opts.dualSupplyModes.some((c) => c.materialNo === part.part_number && c.plug === point.plug);
+            if (!selected)
+              this.push("warning", "FEATURE_APPROX", `\u90E8\u4EF6 ${part.part_number} \u529F\u80FD\u300C${f.name}\u300D\u8FD1\u4F3C\u6620\u5C04\u5230\u300C${target.featureDefinition}\u300D\uFF0C\u5BFC\u5165\u524D\u8BF7\u786E\u8BA4`, { partNumber: part.part_number, via: inferred.via, target: target.featureDefinition });
           }
         }
         const row2 = {

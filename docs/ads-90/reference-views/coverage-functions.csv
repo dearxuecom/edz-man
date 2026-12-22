@@ -1,0 +1,28 @@
+file,part,variant,source,position,row,object,target,pin,signal,action,status,note,library_pin,groups,transfer_targets,graph,previous
+HIR.943874001.edz,HIR.943874001,1,801/99/1,1,4,17/577460,箱柜系统,,,frame g1As13 mark A,candidate,设备盒（源定义 801/99/1）,,0,0,g1As13,described
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,300/2/5,2,1,17/344470,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）,A/11,0,0,A/g1As11,approx
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,300/2/7,3,2,17/344468,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）,A/9,0,0,A/g1As9,approx
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,300/2/5,4,3,17/358066,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）,A/5,0,0,A/g1As5,approx
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,300/2/7,5,4,17/358064,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）,A/3,0,0,A/g1As3,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/5,2,1,17/334001,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）,A/11,0,0,A/g1As13,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/7,3,2,17/333999,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）,A/9,0,0,A/g1As11,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/5,5,4,17/333991,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）,A/3,0,0,A/g1As3,approx
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/7,6,5,17/333989,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）,A/1,0,0,A/g1As1,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/5,2,1,17/364556,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）,A/11,0,0,A/g1As13,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/7,3,2,17/364554,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）,A/9,0,0,A/g1As11,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/5,5,4,17/364546,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）,A/3,0,0,A/g1As3,approx
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/7,6,5,17/364544,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）,A/1,0,0,A/g1As1,approx
+F06.edz,SIE.6ES7217-1AG40-0XB0,1,300/2/4,6,3,17/22846,"PLC 连接点, PLC卡电源(PE)",3,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X10.3（300/2/4）,K/3,0,0,M/Mp2,signal_conflict
+F10.edz,SIE.6ES7212-1AG50-0XB0,1,300/3/4,23,20,17/91498,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/Ip4,signal_conflict
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,300/3/4,23,20,17/39774,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F10.edz,SIE.6ES7212-1HG50-0XB0,1,300/3/4,23,20,17/92157,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/Ip4,signal_conflict
+F10.edz,SIE.6ES7214-1AH50-0XB0,1,300/3/4,33,30,17/3898,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/Ip4,signal_conflict
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,300/3/4,33,30,17/4596,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F10.edz,SIE.6ES7214-1HH50-0XB0,1,300/3/4,33,30,17/5299,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/Ip4,signal_conflict
+F10.edz,SIE.6ES7216-1ML50-0XB0,1,300/3/4,6,3,17/2708,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,C/3,0,0,C/Cp2,signal_conflict
+F10.edz,SIE.6ES7217-1MM50-0XB0,1,300/3/4,6,3,17/2708,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,C/3,0,0,C/Cp2,signal_conflict
+F11.edz,SIE.6ES7212-1AF50-0XB0,1,300/3/4,23,20,17/36761,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F11.edz,SIE.6ES7212-1HF50-0XB0,1,300/3/4,23,20,17/41017,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F11.edz,SIE.6ES7214-1AF50-0XB0,1,300/3/4,33,30,17/50317,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F11.edz,SIE.6ES7214-1HF50-0XB0,1,300/3/4,33,30,17/57275,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）,I/5,0,0,I/g1Is5,signal_conflict
+F15.edz,SIE.6GK7277-1AA50-0AA0,1,300/2/4,7,2,17/166094,"PLC 连接点, PLC卡电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/2/4）,D/2,0,0,D/Dp1,signal_conflict

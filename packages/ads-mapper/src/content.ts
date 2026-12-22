@@ -291,6 +291,7 @@ export function layoutVariantFromModel(
   model: Model2d,
   name: string,
   idPrefix: string,
+  referenceDescription?: string,
 ): SymbolVariantResult | null {
   if (!model?.prims?.length || !(model.width > 0) || !(model.height > 0)) return null
   const canvas = PAGE_CANVAS_MM
@@ -298,7 +299,8 @@ export function layoutVariantFromModel(
 
   // 实际包围盒可能与 model.width/height 不同（保长宽比缩放 + 6 位取整），
   // 居中平移量按实际包围盒算，否则图形中心偏离画布中心。
-  const b = prim2dBounds(model.prims)
+  // Reference drawings already include the outlying text in their bounds.
+  const b = referenceDescription ? null : prim2dBounds(model.prims)
   const bw = b ? b.maxX - b.minX : model.width
   const bh = b ? b.maxY - b.minY : model.height
   if (!(bw > 0) || !(bh > 0)) return null
@@ -310,7 +312,7 @@ export function layoutVariantFromModel(
   // 厂商 2mm 字号与 Center 锚点必丢；产品形态被 `iX` 原样透传，两者都保真。
   // 平移必须在 **mm 阶段**做（`Prim2d` 是 mm），转 px 后不能再按 mm 平移。
   const shifted = shiftPrim2d(model.prims, dx, dy)
-  const shapes = prim2dToProductShapes(shifted, { prefix: `${idPrefix}g` })
+  const shapes = prim2dToProductShapes(shifted, { prefix: `${idPrefix}g`, dashLengthMm: referenceDescription ? 1 : undefined })
   if (!shapes.length) return null
   const content: AdsSymbolVariantContent = {
     // content 仍写 mm：`aX` 对 content 的 ×5 与 shapes 形态无关。
@@ -324,6 +326,7 @@ export function layoutVariantFromModel(
       name,
       type: name,
       representationType: '10',
+      ...(referenceDescription && { description: referenceDescription }),
       content: contentPayload(content),
       shapes: JSON.stringify({ shapes }),
     },

@@ -80,7 +80,8 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { connectorTemplates, sourceTemplates, supplyPairs, switchPort, templateTargets, typedDevicePoint, typedVariable, unnumberedTemplates } from './device-points.js'
+import { connectorTemplates, markPowerContact, selectSupply, sourceTemplates, supplyPairs, type SupplySelection,
+  switchPort, templateTargets, typedDevicePoint, typedVariable, unnumberedTemplates } from './device-points.js'
 import { emaPinData } from './ema-pin-data.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
@@ -128,6 +129,8 @@ export interface MapDiagnostic {
 }
 
 export interface MapOptions {
+  /** Explicit installation choices for verified L/+ and N/- pairs. Defaults to dual-rated. */
+  dualSupplyModes?: SupplySelection[]
   /**
    * 资源根文件夹名。EDZ 无文件夹概念，统一挂在按源文件命名的根下，
    * 避免与用户既有资源同目录同名冲突（导入按 folderPath+name 去重）。
@@ -193,6 +196,7 @@ interface BuiltRefs {
   componentRows?: EdzImportExtension['componentRows']
   layoutRefKey?: string
   layoutVariantCount?: number
+  referenceLayoutCount?: number
   macroRefKey?: string
   windowMacro?: { refKey: string; count: number; graphicCount: number; graphics?: ReturnType<typeof edzGraphicViews>['views'] }
   deviceBox?: { primary: boolean; views: number }
@@ -435,6 +439,7 @@ export class AdsMapper {
   constructor(options: MapOptions = {}) {
     this.macroOption = options.emitMacros
     this.opts = {
+      dualSupplyModes: options.dualSupplyModes ?? [],
       plcAddresses: options.plcAddresses ?? [],
       keepPlcSymbols: options.keepPlcSymbols ?? false,
       rootFolder: options.rootFolder ?? DEFAULT_ROOT,
@@ -507,6 +512,13 @@ export class AdsMapper {
     const artwork: (() => void)[] = []
     const deviceRoles = new Set<FeatureTarget>()
     const materials: AdsMaterial[] = []
+    for (const choice of this.opts.dualSupplyModes) {
+      if (!choice.materialNo || !choice.plug || !['AC', 'DC'].includes(choice.mode) ||
+          pkg.parts.filter(p => p.part_number === choice.materialNo).length !== 1 ||
+          this.opts.dualSupplyModes.filter(c => c.materialNo === choice.materialNo && c.plug === choice.plug).length !== 1) {
+        throw new Error(`Invalid or ambiguous dual supply selection: ${choice.materialNo} / ${choice.plug}`)
+      }
+    }
     for (const part of pkg.parts) {
       const built = this.buildPartResources(part, symbols, layouts, pictures, macros, artwork)
       for (const role of built.deviceRoles ?? []) deviceRoles.add(role)
@@ -867,6 +879,12 @@ export class AdsMapper {
         out.windowMacro = { refKey, count: windows.length, graphicCount: fallback
           ? fallback.views.filter(v => !v.symbols).length : graphics.length,
           ...(fallback?.views.length && { graphics: fallback.views }) }
+        if (out.layoutRefKey && fallback?.references.length) {
+          const layout = layouts.find(l => l.refKey === out.layoutRefKey)!
+          this.appendReferenceLayouts(part, layout, baseName, fallback.references)
+          out.referenceLayoutCount = layout.variants.length - out.layoutVariantCount!
+          out.layoutVariantCount = layout.variants.length
+        }
       } else if (plan.eligible) {
         const name = `${baseName}_宏`
         const seq = this.seq.alloc('macro', folder, name)
@@ -940,19 +958,38 @@ export class AdsMapper {
       const pairs = supplyPairs(part, rows, out.templateRows, out.approximateRowIds)
       if (pairs.length) out.supplyPairs = pairs
     }
-    const windows = out.windowMacro && out.functionDetails?.length &&
+    const windows = out.windowMacro &&
       macros.find(m => m.refKey === out.windowMacro!.refKey)?.variants
-    for (const detail of out.functionDetails ?? []) {
+    for (const choice of this.opts.dualSupplyModes.filter(c => c.materialNo === part.part_number)) {
+      const pair = out.supplyPairs?.find(p => p.plug === choice.plug)
+      if (!pair) throw new Error(`No verified dual supply pair: ${choice.materialNo} / ${choice.plug}`)
+      const roles = selectSupply(pair, choice.mode, rows, out.approximateRowIds!)
+      ;(out.deviceRoles ??= []).push(...roles)
+    }
+    for (const pair of out.supplyPairs ?? []) {
+      if (!windows) continue
+      for (const point of pair.points) {
+        const placed = markPowerContact(windows, rows[point.rowId - 1], pair.variantId, point.object)
+        if (!placed && pair.selectedMode) throw new Error(`Unverified dual supply placement: ${part.part_number} / ${pair.plug}`)
+      }
+    }
+    // Resolve contacts before their enclosing frame regardless of XML order.
+    const details = out.functionDetails ?? []
+    const panels = details.some(d => d.kind === 'deviceBox') ?
+      layouts.find(l => l.refKey === out.layoutRefKey)?.variants ?? [] : []
+    for (const detail of [...details].sort((a, b) => Number(a.kind === 'deviceBox') - Number(b.kind === 'deviceBox'))) {
       const row = rows[detail.rowId - 1]
       const role = windows && (detail.kind === 'devicePoint'
         ? typedDevicePoint(detail, row, windows, dual, dual && symbolByView.get(dual.view))
-        : typedVariable(detail, row, windows, symbolByView))
+        : typedVariable(detail, row, windows, symbolByView, { part, rows, details, panels }))
       if (role) {
         ;(out.deviceRoles ??= []).push(role)
         continue
       }
-      if (detail.kind === 'plcPower') (out.signalConflictRowIds ??= []).push(detail.rowId)
-      else (out.describedRowIds ??= []).push(detail.rowId)
+      if (detail.kind === 'plcPower') {
+        ;(out.signalConflictRowIds ??= []).push(detail.rowId)
+        if (windows) markPowerContact(windows, row, detail.multiline.variantId, detail.multiline.object)
+      } else (out.describedRowIds ??= []).push(detail.rowId)
     }
     // Keep the actual signal in linkPointDesc. A bus code is neither a
     // terminal number nor an ADS dictionary ID. Never displace review notes.
@@ -1038,6 +1075,22 @@ export class AdsMapper {
       if (variant) variants.push(variant)
     }
     return variants
+  }
+
+  // Keep the user's mounting default and reserve every source letter, even
+  // for empty panels. Diagram dimensions must never feed back into the part.
+  private appendReferenceLayouts(part: Part, layout: AdsLayout, baseName: string,
+    drawings: ReturnType<typeof edzGraphicViews>['references']) {
+    const panels = (part.variants ?? []).filter(v => v.function_type === 6)
+    if (layout.variants[0]?.type !== 'A' || !panels.some(p => p.variant_id === 0 && p.symbol?.prims?.length) ||
+        panels.some(p => !macroVariantLetter(p.variant_id) || p.macro_source?.path !== drawings[0].path)) return
+    let next = Math.max(...panels.map(p => p.variant_id)) + 1
+    for (const { model, description } of drawings) {
+      const name = macroVariantLetter(next++)
+      if (!name) break
+      const ref = layoutVariantFromModel(model, name, `l_${baseName}_ref_${name}_`, description)
+      if (ref) layout.variants.push(ref.variant)
+    }
   }
 
   private fitPanel(part: Part, ft6: EplanVariant, baseName: string, name: string) {
@@ -1596,6 +1649,7 @@ export class AdsMapper {
         symbolCount: refs.symbolCount ?? 0,
         layoutCount: refs.layoutRefKey ? 1 : 0,
         layoutVariantCount: refs.layoutVariantCount ?? 0,
+        referenceLayoutCount: refs.referenceLayoutCount ?? 0,
         pictureCount: refs.pictureRefKey ? 1 : 0,
         documentPictureVariantCount: refs.pictureRefKey ? refs.documentPictures?.length ?? 0 : 0,
         featureRowCount: featureRows.length,
@@ -1784,7 +1838,11 @@ export class AdsMapper {
         this.registerFeature(target)
         if (inferred.approximate) {
           ;(refs.approximateRowIds ??= []).push(rows.length + 1)
-          this.push(
+          // An explicit selection must pass the two-row check later or the
+          // export fails. A successful selection is no longer approximate.
+          const selected = (point?.description === 'L/+' || point?.description === 'N/-') &&
+            this.opts.dualSupplyModes.some(c => c.materialNo === part.part_number && c.plug === point.plug)
+          if (!selected) this.push(
             'warning',
             'FEATURE_APPROX',
             `部件 ${part.part_number} 功能「${f.name}」近似映射到「${target.featureDefinition}」，导入前请确认`,

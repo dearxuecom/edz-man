@@ -1,0 +1,78 @@
+file,part,variant,source,group,outlines,shapes,design_x_px,design_y_px,tags,offset_x_mm,offset_y_mm,selection,strict_views_below_90,layout,title
+HIR.943733102.edz,HIR.943733102,1,1/0,g1A_group,0,11,-60.625,-82.644958,0,12.125,16.52899169921875,24/280/264/152,True,C,"2 Slot Expansion backplane, MICE Media · Diagram only"
+HIR.943733102.edz,HIR.943733102,1,4/0,g4A_group,0,11,-60.625,-82.644958,0,12.125,16.52899169921875,24/280/264/152,True,D,"Overview 2 Slot Expansion backplane, MICE Media · Diagram only"
+HIR.943878301.edz,HIR.943878301,1,1/2,g1C_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/392/184,True,C,Modul socket for 2 Fast Boards · Diagram only
+HIR.943878301.edz,HIR.943878301,1,4/2,g4C_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,D,Overview modul socket for 2 Fast Boards · Diagram only
+HIR.943911301.edz,HIR.943911301,1,1/2,g1C_group,1,5,0,8.5,0,0,-1.7000000476837158,24/264/392/184,True,C,Modul socket for 2 Fast Boards · Diagram only
+HIR.943911301.edz,HIR.943911301,1,4/2,g4C_group,1,5,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,D,Overview modul socket for 2 Fast Boards · Diagram only
+HIR.943915301.edz,HIR.943915301,1,1/1,g1B_group,1,5,0,8.5,0,0,-1.7000000476837158,24/264/392/184,True,C,"Modul Unit, 8-16Port Modul socket for 2 Fast Boards · Diagram only"
+HIR.943915301.edz,HIR.943915301,1,4/2,g4C_group,1,5,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,D,PLC outline · Diagram only
+HIR.943969001.edz,HIR.943969001,1,1/1,g1B_group,1,5,0,8.5,0,0,-1.7000000476837158,24/264/392/184,True,C,Modul socket for 2 Fast Boards · Diagram only
+HIR.943969001.edz,HIR.943969001,1,4/1,g4B_group,1,5,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,D,Overview modul socket for 2 Fast Boards · Diagram only
+HIR.943969101.edz,HIR.943969101,1,1/1,g1B_group,1,5,0,8.5,0,0,-1.7000000476837158,24/264/392/184,True,C,Modul socket for 2 Fast Boards · Diagram only
+HIR.943969101.edz,HIR.943969101,1,4/1,g4B_group,1,5,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,D,Overview modul socket for 2 Fast Boards · Diagram only
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,1/1,g1B_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/392/156,True,D,Modul socket for 2 media module · Diagram only
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,4/1,g4B_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,E,Overview Modul socket for 2 media module · Diagram only
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,1/1,g1B_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/392/156,True,D,Modul socket for 2 media module · Diagram only
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,4/1,g4B_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,E,Overview Modul socket for 2 media module · Diagram only
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,1/1,g1B_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/392/156,True,D,Modul socket for 2 media module · Diagram only
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,4/1,g4B_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/384/156,True,E,Overview Modul socket for 2 media module · Diagram only
+HIR.MS20-2400SAAEHHXX.X..edz,HIR.MS20-2400SAAEHHXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MS20-2400SAAEHHXX.X..edz,HIR.MS20-2400SAAEHHXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MS30-1602SAAEHHXX.X..edz,HIR.MS30-1602SAAEHHXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MS30-1602SAAEHHXX.X..edz,HIR.MS30-1602SAAEHHXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MS30-2402SAAEHHXX.X..edz,HIR.MS30-2402SAAEHHXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MS30-2402SAAEHHXX.X..edz,HIR.MS30-2402SAAEHHXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MSP30-16040ECZ9MRHHE3AXX.X..edz,HIR.MSP30-16040ECZ9MRHHE3AXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MSP30-16040ECZ9MRHHE3AXX.X..edz,HIR.MSP30-16040ECZ9MRHHE3AXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX.edz,HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX,1,1/1,g1B_group,0,10,-20.625,-82.599945,0,4.125,16.519989013671875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX.edz,HIR.MSP30-16040ECZ9MRHHE3AXX.X.XX,1,4/1,g4B_group,0,10,-20.625,-82.599945,0,4.125,16.519989013671875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MSP30-24040SCZ999HHE2AXX.X..edz,HIR.MSP30-24040SCZ999HHE2AXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MSP30-24040SCZ999HHE2AXX.X..edz,HIR.MSP30-24040SCZ999HHE2AXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MSP30-24040SCZ9MRHHE3AXX.X..edz,HIR.MSP30-24040SCZ9MRHHE3AXX.X.,1,1/1,g1B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MSP30-24040SCZ9MRHHE3AXX.X..edz,HIR.MSP30-24040SCZ9MRHHE3AXX.X.,1,4/1,g4B_group,0,10,-20.625,-82.644958,0,4.125,16.52899169921875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX.edz,HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX,1,1/1,g1B_group,0,10,-20.625,-82.599945,0,4.125,16.519989013671875,8/280/412/156,True,C,Backplane · Diagram only
+HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX.edz,HIR.MSP30-24040SCZ9MRHHE3AXX.X.XX,1,4/1,g4B_group,0,10,-20.625,-82.599945,0,4.125,16.519989013671875,8/280/412/160,True,D,Overview Backplane · Diagram only
+HIR.RSPE30-24044O7T99SCCZ999HHSE2S.edz,HIR.RSPE30-24044O7T99SCCZ999HHSE2S,1,1/1,g1B_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/380/156,True,C,Modul socket for 2 media module · Diagram only
+HIR.RSPE30-24044O7T99SCCZ999HHSE2S.edz,HIR.RSPE30-24044O7T99SCCZ999HHSE2S,1,4/1,g4B_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/392/156,True,D,Overview Modul socket for 2 media module · Diagram only
+HIR.RSPE30-24044O7T99TCCZ999HHSE2S.edz,HIR.RSPE30-24044O7T99TCCZ999HHSE2S,1,1/1,g1B_group,1,7,0,8.5,0,0,-1.7000000476837158,24/264/408/156,True,C,Modul socket for 2 media module · Diagram only
+HIR.RSPE30-24044O7T99TCCZ999HHSE2S.edz,HIR.RSPE30-24044O7T99TCCZ999HHSE2S,1,4/1,g4B_group,1,7,0,8.5,0,0,-1.7000000476837158,12/264/392/156,True,D,Overview Modul socket for 2 media module · Diagram only
+F06.edz,SIE.6ES7217-1AG40-0XB0,1,4/4,g4E_group,1,104,0,0,0,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,1/1,g1B_group,1,174,0,0,1,0,0,72/224/96/144,True,B,Rack layout · Diagram only
+F09.edz,SIE.6ES7241-1CA50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,C,Rack layout · Diagram only
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,1/2,g1C_group,1,671,0,0.05864,1,0,-0.011727944016456604,28/256/68/104,True,B,Rack layout · Diagram only
+F09.edz,SIE.6ES7241-1EA50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,C,Rack layout · Diagram only
+F10.edz,SIE.6ES7212-1AG50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7212-1HG50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7214-1AH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7214-1HH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7216-1ML50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F10.edz,SIE.6ES7217-1MM50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,False,B,Rack layout · Diagram only
+F11.edz,SIE.6ES7212-1AF50-0XB0,1,4/4,g4E_group,1,104,0,0,0,0,0,20/264/68/156,False,B,Rackview · Diagram only
+F11.edz,SIE.6ES7212-1HF50-0XB0,1,4/4,g4E_group,1,104,0,0,0,0,0,20/264/68/156,False,B,Rackview · Diagram only
+F11.edz,SIE.6ES7214-1AF50-0XB0,1,4/4,g4E_group,1,104,0,0,0,0,0,20/264/68/156,False,B,Rackview · Diagram only
+F11.edz,SIE.6ES7214-1HF50-0XB0,1,4/4,g4E_group,1,104,0,0,0,0,0,20/264/68/156,False,B,Rackview · Diagram only
+F12.edz,SIE.6ES7221-3BF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7222-5BF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7223-7AF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7223-7BF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7231-4HD50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7231-5PB50-0XB0,1,1/2,g1C_group,1,174,0,0,1,0,0,72/224/96/144,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7231-5PB50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,C,Rack layout · Diagram only
+F12.edz,SIE.6ES7231-5QD50-0XB0,1,1/1,g1B_group,1,176,0,0,1,0,0,72/224/96/144,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7231-5QD50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,C,Rack layout · Diagram only
+F12.edz,SIE.6ES7232-4HD50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F12.edz,SIE.6ES7233-4HD50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7221-1BH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7222-5BH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7222-5HH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7223-5BH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7223-5PH50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7231-4HF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7231-5PD50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7231-5QF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7232-4HF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F13.edz,SIE.6ES7233-4HF50-0XB0,1,4/4,g4E_group,1,105,0,0,1,0,0,20/264/68/156,True,B,Rack layout · Diagram only
+F15.edz,SIE.6GK7277-1AA50-0AA0,1,4/4,g4E_group,1,105,0,0,1,0,0,28/264/76/156,False,B,Rackview · Diagram only

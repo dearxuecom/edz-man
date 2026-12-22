@@ -1,6 +1,8 @@
 # EDZ → ADS conversion report
 
-**[Current strict results](pinless-review/README.md)** · [28-file comparison](pinless-review/coverage-threshold.csv) · [77 drawings](pinless-review/coverage-drawings.csv) · [48 templates](pinless-review/coverage-functions.csv) · [497 files](pinless-review/coverage-files.csv) · [Excel review](pinless-review/EDZ-ADS-28-review.xlsx?raw=true). Five more files passed, bringing the strict result to **474/497 (95.37%)**. Twenty-three files and 27 function templates remain under review.
+**[Current strict results](reference-views/README.md)** · [23 files](reference-views/coverage-threshold.csv) · [77 diagrams](reference-views/coverage-drawings.csv) · [27 templates](reference-views/coverage-functions.csv) · [AC and DC tests](reference-views/coverage-modes.csv) · [Excel review](reference-views/EDZ-ADS-23-review.xlsx?raw=true). **475/497 (95.57%)** pass. The remaining 22 files have contactless drawings. Two also have dual-rated inputs.
+
+**[Previous 28-file review](pinless-review/README.md)** · [28-file comparison](pinless-review/coverage-threshold.csv) · [77 drawings](pinless-review/coverage-drawings.csv) · [48 templates](pinless-review/coverage-functions.csv) · [497 files](pinless-review/coverage-files.csv) · [Excel review](pinless-review/EDZ-ADS-28-review.xlsx?raw=true). Five more files passed, bringing the strict result to **474/497 (95.37%)**. Twenty-three files and 27 function templates remain under review.
 
 **[Previous 34-file review](strict-gaps/README.md)** · [53 device labels](strict-gaps/coverage-tags.csv) · [63 templates](strict-gaps/coverage-functions.csv). Six additional exports passed at that stage. The saved source labels are editable and do not automatically renumber.
 

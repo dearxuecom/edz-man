@@ -15,11 +15,11 @@
 
 ## Strict native coverage
 
-The [latest file checks](pinless-review/README.md) reached 474/497 (95.37%). The [28-file comparison](pinless-review/coverage-threshold.csv) shows five new passes. Twenty files miss views alone, one misses functions alone and two miss both thresholds.
+The [23-file comparison](reference-views/coverage-threshold.csv) brings the strict result to 475/497 (95.57%). The remaining 22 files contain 63 contactless drawings. Two also have unresolved installation choices.
 
-1. Test whether Eleace preserves the voltage source category on HIR.943662003 and the three distinct transfer groups on HIR.943874001. Check the 801 housing against a documented catalog definition.
-2. Check that placing the two copies of HIR.943733102 at the same reference point aligns their geometry. Check the 1.7 mm text margin in HIR.943878301. Keep the 77 drawings out of the electrical count.
-3. Test [ADS support for dual ratings and unresolved grounding roles](ads-evolution.md) against the [remaining 27 flags](pinless-review/coverage-functions.csv). Require explicit evidence before changing a protective role or selecting an operating mode.
+1. In Eleace, verify that [the labeled layouts](reference-views/coverage-drawings.csv) remain selectable after import, A is still the mounting default and no placement adds a contact. Request explicit contactless drawing support as described in [ADS evolution](ads-evolution.md).
+2. Reopen HIR.943874001 and check that the enclosure systems candidate coexists with three distinct four-contact transfer groups. Confirm the mechanical role with the catalog maintainers.
+3. Compare [the AC and DC fixtures](reference-views/coverage-modes.csv) to the default dual-rated selection. Grounding decisions still need manufacturer evidence for the [14 PE/FE conflicts](reference-views/coverage-functions.csv).
 
 ## Native 2D baseline
 

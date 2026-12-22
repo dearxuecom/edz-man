@@ -320,9 +320,46 @@ export function typedDevicePoint(detail: EdzFunctionDetail, row: AdsMaterialFeat
 // qHe resolves the unique category as well as leaves. The fixed two-pin
 // voltage source is a different definition. Keep the variable DC frame.
 const voltageSource = { ...leaf(3298, ['电压源和发电机'], '电压源'), leaf: false }
+const enclosure = { ...leaf(3621, [], '箱柜系统'), featurePath: ['机械', '箱柜系统'] }
+
+// 801/99/1 by itself says nothing about the kind of enclosure. Require an
+// explicit housing description, two owned panel views and separate electrical
+// groups with verified transfers before mapping just the chassis role.
+type HousingEvidence = { part: Part; panels: AdsPictureVariant[]; details: EdzFunctionDetail[]
+  rows: AdsMaterialFeatureItem[] }
+
+function housingRole(context: HousingEvidence, variant: number, frame: string, content: AdsMacroVariantContent) {
+  const { part, panels, details, rows } = context
+  const attrs = new Map(part.eplan_source?.part.attributes)
+  const type = attrs.get('P_ARTICLE_TYPENR')?.toLowerCase()
+  const names = attrs.get('P_ARTICLE_DESCR1')?.toLowerCase().split(';')
+  if (!type || part.type_number?.toLowerCase() !== type || !part.source_number ||
+      attrs.get('P_ARTICLE_PARTNR') !== part.source_number ||
+      !names?.includes('de_de@gehäuse ' + type) || !names.includes('en_us@housing ' + type) ||
+      !attrs.get('P_ARTICLE_NOTE')?.toLowerCase().includes('en_us@' + type + ' chassis for ')) return
+  const sources = part.variants ?? []
+  const path = sources.find(v => v.function_type === 1 && v.variant_id === variant)?.macro_source?.path
+  if (!path || ![0, 1].every(id => {
+    const matches = sources.filter(v => v.function_type === 6 && v.variant_id === id)
+    const owners = matches[0]?.ema_view?.layout_objects
+    return matches.length === 1 && matches[0].macro_source?.path === path &&
+      owners?.length === 1 && owners[0].definition.join('/') === '8/1/1' &&
+      owners[0].part_reference === part.source_number && panels.some(p => p.type === macroVariantLetter(id))
+  })) return
+  const groups = details.filter(d => d.kind === 'variableDevicePoint' && d.multiline.variantId === variant)
+  const members = content.graphs.filter(g => g.boxGraph === frame && g.symbolInfo?.symbolName === 'DCP')
+  if (groups.length !== 3 || members.length !== 12 || !['L', 'N', 'PE'].every(signal =>
+    groups.some(d => {
+      const group = content.graphs.find(g => g.id === d.geometry?.graphId)
+      return d.geometry?.pins?.length === 4 && group?.children?.length === 4 &&
+        group.children.every(id => members.some(m => m.id === id)) &&
+        rows[d.rowId - 1]?.linkPointDesc === Array(4).fill(signal).join('\n')
+    }))) return
+  return enclosure
+}
 
 export function typedVariable(detail: EdzFunctionDetail, row: AdsMaterialFeatureItem, windows: AdsMacroVariant[],
-  library: ReadonlyMap<EplanVariant, { refKey: string; resource: AdsPictureVariant }>) {
+  library: ReadonlyMap<EplanVariant, { refKey: string; resource: AdsPictureVariant }>, context?: HousingEvidence) {
   if ((detail.kind !== 'variableDevicePoint' && detail.kind !== 'voltageSource' && detail.kind !== 'deviceBox') ||
       row?.id !== detail.rowId) return
   const { variantId, object } = detail.multiline
@@ -344,13 +381,15 @@ export function typedVariable(detail: EdzFunctionDetail, row: AdsMaterialFeature
     const frame = placed(hits[0].graphId, 'DC')
     if (!frame?.fields?.mainFunction || !graphs.some(g => g.boxGraph === frame.id && placed(g.id, 'DCP'))) return
     if (detail.kind === 'deviceBox' && detail.code === '801/99/1') {
-      // Verified enclosure geometry, no unique catalog definition for 801.
       detail.geometry = { graphId: frame.id }
-      return
+      const role = frame.fields.markLetter === 'A' && context && housingRole(context, variantId, frame.id, content)
+      if (!role) return
+      target = role
+    } else {
+      if (detail.code !== '700/99/1' || frame.fields.markLetter !== 'G' || row.featureDesc !== '电压源,可变') return
+      target = voltageSource
+      detail.geometry = { graphId: frame.id }
     }
-    if (detail.code !== '700/99/1' || frame.fields.markLetter !== 'G' || row.featureDesc !== '电压源,可变') return
-    target = voltageSource
-    detail.geometry = { graphId: frame.id }
   } else {
     target = devices.get('1')!
     const slots = detail.designations
@@ -410,6 +449,56 @@ export function supplyPairs(part: Part, rows: AdsMaterialFeatureItem[],
     pairs.push({ plug, variantId: a.proof.variantId, points: [a.point, b.point] })
   }
   return pairs
+}
+
+export type SupplySelection = { materialNo: string; plug: string; mode: 'AC' | 'DC' }
+
+// A choice is installation data. Only apply it to an entire proven pair.
+// Preserve the manufacturer's literal rating in both copies of the signal.
+export function selectSupply(pair: NonNullable<EdzImportExtension['supplyPairs']>[number],
+  mode: SupplySelection['mode'], rows: AdsMaterialFeatureItem[], approximate: number[]) {
+  if (pair.points.length !== 2 || pair.points.some(p => rows[p.rowId - 1]?.id !== p.rowId || !approximate.includes(p.rowId)) ||
+      pair.points[0].rowId === pair.points[1].rowId) throw new Error('Ambiguous supply rows')
+  const targets = mode === 'AC' ? [cardL, cardNeutral] : [cardPlus, cardMinus]
+  pair.selectedMode = mode
+  pair.points.forEach(({ rowId, ac, dc }, i) => {
+    const row = rows[rowId - 1]
+    row.featureDefinition = targets[i].featureDefinition
+    row.featureDesc = `源信号 ${ac}/${dc} · ${pair.plug} 选用 ${mode} ${mode === 'AC' ? ac : dc}`
+    approximate.splice(approximate.indexOf(rowId), 1)
+  })
+  return targets
+}
+
+// Native 3007 is function text. Require the exact PLCCP in the identified
+// multi-line view and refuse to overwrite any existing manufacturer text.
+export function markPowerContact(windows: AdsMacroVariant[], row: AdsMaterialFeatureItem,
+  variantId: number, object: string) {
+  const plug = row.plugLocationAuto
+  if (!row.featureDesc || !row.featureDefinition || !row.linkPointIndex || !row.linkPointDesc) return
+  const variants = windows.filter(v => v.representationType === 'Multi-line' && v.type === macroVariantLetter(variantId))
+  if (variants.length !== 1 || !variants[0].content) return
+  const content: AdsMacroVariantContent = JSON.parse(variants[0].content)
+  const hits = content.graphs.filter(g => {
+    const a = g.attributeRecord
+    return g.type === 'symbol' && g.symbolInfo?.symbolLibraryName === 'SPECIAL' &&
+      g.symbolInfo.symbolName === 'PLCCP' && a?.[3004] === row.linkPointDesc &&
+      a?.[3301] === plug && a?.[3316] === plug && g.param?.plugLocationAuto === plug &&
+      (plug ? plug + '.' : '') + a?.[3003] === row.linkPointIndex
+  })
+  const g = hits[0]
+  if (hits.length !== 1 || !g.attributeRecord || g.attributeRecord[3007] != null ||
+      g.fields?.featureDefinition && g.fields.featureDefinition !== row.featureDefinition) return
+  const graphic = content.extra?.edzGraphic as { bindings: { object: string; graphId: string; role: string }[] } | undefined
+  if (graphic) {
+    const bindings = graphic.bindings.filter(b => b.object === object || b.graphId === g.id)
+    if (bindings.length !== 1 || bindings[0].graphId !== g.id ||
+        bindings[0].object !== object || bindings[0].role !== 'contact') return
+  }
+  g.fields = { ...g.fields, featureDefinition: row.featureDefinition }
+  g.attributeRecord[3007] = row.featureDesc
+  variants[0].content = JSON.stringify(content)
+  return g.id
 }
 
 type Unnumbered = {

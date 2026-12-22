@@ -72,9 +72,10 @@ edz <command> [args]
   info                          版本/能力/protocol
   probe <file.edz|file.ema>              容器/部件数/预算判定（元数据档，不内联资产）
   extract <file.edz|file.ema> [-o out.json]  完整提取中间模型（native 档 2GB；缺省 stdout）
-  convert <file.edz|file.ema> [-o out.ads] [--macros] [--name-wins] [--remark] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
+  convert <file.edz|file.ema> [-o out.ads] [--macros] [--name-wins] [--remark] [--supply-modes modes.json] [--wire-models pins.json] [--plc-map addresses.json] [--plc-attributes attributes.json] [--keep-plc-symbols]
                                 --plc-attributes 从目标属性字典解析 PLC 地址码，自动开启宏
                                 --keep-plc-symbols 保留原端点符号，缺少基准点时使用盒子轮廓
+                                --supply-modes 按 materialNo、plug 明确选择双额定电源的 mode（AC 或 DC），自动开启宏
                                 --plc-map 按物料号和完整端子代号导入项目 PLC 地址，自动开启宏
                                 --wire-models 使用本地 ADS 引脚模型生成实验性导线，自动开启宏
                                 完整转换 EDZ/EMA→ADS，EMA 自动生成窗口宏（内嵌 mapper；缺省 <输入名>.ads）
@@ -438,12 +439,34 @@ fn cmd_audit(args: &[String]) -> ExitCode {
     }))
 }
 
+fn supply_mode_row(row: &serde_json::Value) -> bool {
+    row.as_object().is_some_and(|o| o.len() == 3)
+        && ["materialNo", "plug"]
+            .iter()
+            .all(|key| row[*key].as_str().is_some_and(|s| !s.trim().is_empty()))
+        && matches!(row["mode"].as_str(), Some("AC" | "DC"))
+}
+
+#[test]
+fn supply_mode_requires_explicit_scoped_choice() {
+    let mut row = json!({"materialNo":"R", "plug":"X2", "mode":"AC"});
+    assert!(supply_mode_row(&row));
+    row["mode"] = json!("DC");
+    assert!(supply_mode_row(&row));
+    row["mode"] = json!("auto");
+    assert!(!supply_mode_row(&row));
+    assert!(!supply_mode_row(&json!({"materialNo":"R","mode":"DC"})));
+    assert!(!supply_mode_row(&json!({"materialNo":"R","plug":" ","mode":"AC"})));
+    assert!(!supply_mode_row(&json!({"materialNo":"R","plug":"X1","mode":"AC","variant":1})));
+}
+
 fn cmd_convert(args: &[String]) -> ExitCode {
     let mut input: Option<&str> = None;
     let mut output: Option<String> = None;
     let mut macros = false;
     let mut wire_models = Vec::new();
     let mut plc_addresses = Vec::new();
+    let mut supply_modes = Vec::new();
     let mut plc_attributes = None;
     let mut keep_plc_symbols = false;
     let mut name_wins = false;
@@ -460,9 +483,10 @@ fn cmd_convert(args: &[String]) -> ExitCode {
             }
             "--macros" => macros = true,
             "--keep-plc-symbols" => keep_plc_symbols = true,
-            "--wire-models" | "--plc-map" | "--plc-attributes" => {
+            "--wire-models" | "--plc-map" | "--plc-attributes" | "--supply-modes" => {
                 let flag = args[i].as_str();
                 let (title, error) = match flag {
+                    "--supply-modes" => ("双额定电源模式表", "input.supplyModes"),
                     "--plc-map" => ("PLC 地址表", "input.plcMap"),
                     "--plc-attributes" => ("目标属性字典", "input.plcAttributes"),
                     _ => ("引脚模型", "input.wireModels"),
@@ -491,7 +515,12 @@ fn cmd_convert(args: &[String]) -> ExitCode {
                     if rows.is_empty() {
                         return fail(1, error, &format!("{title}须为非空 JSON 数组"));
                     }
-                    if flag == "--plc-map" {
+                    if flag == "--supply-modes" {
+                        if !supply_modes.is_empty() || !rows.iter().all(supply_mode_row) {
+                            return fail(1, error, "仅接受一份电源模式表，每行须含 materialNo、plug、mode（AC 或 DC）");
+                        }
+                        supply_modes = rows;
+                    } else if flag == "--plc-map" {
                         plc_addresses = rows;
                     } else {
                         wire_models = rows;
@@ -548,6 +577,7 @@ fn cmd_convert(args: &[String]) -> ExitCode {
         "emitMacros": macros || filename.to_ascii_lowercase().ends_with(".ema"),
         "wireModels": wire_models,
         "plcAddresses": plc_addresses,
+        "dualSupplyModes": supply_modes,
         "plcAttributes": plc_attributes,
         "keepPlcSymbols": keep_plc_symbols,
         "nameOverride": if name_wins { "name-wins" } else { "off" },

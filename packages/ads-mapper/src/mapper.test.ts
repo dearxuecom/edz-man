@@ -18,7 +18,7 @@ import { assetBytes, symbolVariant, toDataUrl } from './content.js'
 import { pinSemantics, declaredContacts, auxPinGroups } from './pin-codes.js'
 import { fitSymbol, prim2dBounds, symbolToEaShapes } from './geometry.js'
 import { inferFeature, FN_KIND_TARGETS, KEYWORD_RULES } from './feature-map.js'
-import { typedDevicePoint, typedVariable } from './device-points.js'
+import { markPowerContact, typedDevicePoint, typedVariable } from './device-points.js'
 import type { EdzFunctionDetail } from './report.js'
 import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { EmaFunction, IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
@@ -1402,6 +1402,48 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(read()[1].transfer).toBeUndefined()
   })
 
+  it('maps only an explicitly identified chassis with both panel owners and all electrical groups', () => {
+    const p = fromTemplates([['801/99/1','']])
+    p.type_number = 'R1'
+    p.source_number = 'TEST.R1'
+    p.eplan_source!.part.attributes = [['P_ARTICLE_TYPENR','R1'],['P_ARTICLE_PARTNR','TEST.R1'],
+      ['P_ARTICLE_DESCR1','en_US@Housing R1;de_DE@Gehäuse R1;'],['P_ARTICLE_NOTE','en_US@R1 chassis for inserts']]
+    multiline(p,0,[['801/99/1','0','']])
+    const v = p.variants![0]
+    v.macro_source = {path:'r1.ema'}
+    const owner: EmaFunction = {...v.ema_functions![0],definition:['8','1','1'],part_reference:p.source_number}
+    for (const id of [0,1]) p.variants!.push({...v,function_type:6,variant_id:id,
+      ema_view:{layout_objects:[{...owner}]}})
+    const frame = {id:'f',type:'symbol',fields:{mainFunction:true,markLetter:'A'},
+      symbolInfo:{symbolName:'DC',symbolLibraryName:'SPECIAL'}}
+    const pins = Array.from({length:12},(_,i) => ({id:'p'+i,type:'symbol',boxGraph:'f',
+      symbolInfo:{symbolName:'DCP',symbolLibraryName:'SPECIAL'}}))
+    const groups = ['L','N','PE'].map((id,i) => ({id,type:'group',children:pins.slice(i*4,i*4+4).map(g=>g.id)}))
+    const rows: AdsMaterialFeatureItem[] = groups.map(({id},i) => ({id:i+1,isMainFunction:false,
+      linkPointIndex:null,linkPointDesc:Array(4).fill(id).join('\n')}))
+    const details: EdzFunctionDetail[] = groups.map(({id},i) => ({kind:'variableDevicePoint',code:'1302/99/1',
+      rowId:i+1,templateIndex:i+1,connectionCount:4,designations:[],multiline:{variantId:0,object:'17/'+(i+1)},
+      geometry:{graphId:id,pins:[1,2,3,4].map(n=>n+i*4)}}))
+    const resolve = () => typedVariable({kind:'deviceBox',code:'801/99/1',rowId:4,templateIndex:0,
+      connectionCount:'variable',designations:[],multiline:{variantId:0,object:'17/0'}},
+      {id:4,isMainFunction:true,symbolName:'DC',symbolLibraryName:'SPECIAL',linkPointIndex:null},
+      [{name:'A',type:'A',representationType:'Multi-line',content:JSON.stringify({
+        graphs:[frame,...groups,...pins],extra:{edzGraphic:{bindings:[{object:'17/0',graphId:'f',role:'frame'}]}}
+      })}],new Map(),{part:p,rows,details,panels:['A','B'].map(type=>({name:type,type}))})
+    const target = resolve()!
+    expect([...catalog.withSymbol,...catalog.nameOnly].filter(f => f.name === target.featureDefinition))
+      .toEqual([expect.objectContaining({featureId:3621,leaf:true,path:target.featurePath})])
+    pins[0].boxGraph = 'other'
+    expect(resolve()).toBeUndefined()
+    pins[0].boxGraph = 'f'
+    const b = p.variants![2].ema_view!.layout_objects![0]
+    b.part_reference = 'TEST.R2'
+    expect(resolve()).toBeUndefined()
+    b.part_reference = p.source_number
+    p.eplan_source!.part.attributes.pop()
+    expect(resolve()).toBeUndefined()
+  })
+
   it('requires the owner frame, mark and a real DC member before selecting the voltage source category', () => {
     const row = { id:1, isMainFunction:true, symbolName:'DC', symbolLibraryName:'SPECIAL',
       featureDesc:'电压源,可变', linkPointIndex:null }
@@ -1536,6 +1578,52 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(ext.approximateRowIds).toBeUndefined()
     expect(ads.materials[0].macroRefKey).toBeUndefined()
     expect(convert(p, false, false).rows).toEqual(rows)
+  })
+
+  it('limits an explicit mode to its verified pair and keeps the source ratings', () => {
+    const p = linked([['300/2/7','2','N/-','X2'], ['300/2/5','1','L/+','X2'],
+      ['300/2/5','1','L/+','X1'], ['300/2/7','2','N/-','X1']])
+    multiline(p, 3, [['300/2/5','34','1','X2','L/+'], ['300/2/7','34','2','X2','N/-'],
+      ['300/2/5','34','1','X1','L/+'], ['300/2/7','34','2','X1','N/-']])
+    const ac = { materialNo:p.part_number, plug:'X2', mode:'AC' as const }
+    const run = (...dualSupplyModes: {materialNo:string; plug:string; mode:'AC'|'DC'}[]) => {
+      const mapper = new AdsMapper({dualSupplyModes, emitMacros:false})
+      const ads = unpackAds(packAds(mapper.mapToAds(pkg({parts:[p]}))))
+      expect(validateAds(ads).errors).toEqual([])
+      const other = JSON.parse(ads.materials[0].otherAttributes!)
+      const warnings = mapper.getDiagnostics().filter(d => d.code === 'FEATURE_APPROX')
+      expect(warnings).toHaveLength(other.edzImport.approximateRowIds?.length ?? 0)
+      return other
+    }
+    const one = run(ac)
+    expect(one.edzImport.approximateRowIds).toEqual([3,4])
+    expect(one.edzImport.supplyPairs.find((r:{plug:string}) => r.plug === 'X2').selectedMode).toBe('AC')
+    const both = run(ac, {...ac, plug:'X1', mode:'DC'})
+    expect(both.edzImport.approximateRowIds).toBeUndefined()
+    expect(both.features.map((r:AdsMaterialFeatureItem) => r.linkPointDesc)).toEqual(['N/-','L/+','L/+','N/-'])
+    expect(both.features.map((r:AdsMaterialFeatureItem) => r.featureDefinition))
+      .toEqual(['N','L','+','-'].map(s => `PLC 连接点, PLC卡电源(${s})`))
+    expect(() => run(ac, {...ac,mode:'DC'})).toThrow(/ambiguous/)
+    expect(() => run({...ac,materialNo:'other'})).toThrow(/ambiguous/)
+    expect(() => run({...ac,plug:'X3'})).toThrow(/No verified/)
+    p.variants![0].ema_functions!.shift()
+    expect(() => run(ac)).toThrow(/No verified/)
+  })
+
+  it('rejects ambiguous, mismatched or already annotated power placements', () => {
+    const graph = {id:'p', type:'symbol', symbolInfo:{symbolName:'PLCCP', symbolLibraryName:'SPECIAL'},
+      param:{plugLocationAuto:'X2'}, attributeRecord:{3003:'1',3004:'FE',3301:'X2',3316:'X2'}}
+    const row = {id:1,isMainFunction:false, linkPointIndex:'X2.1',linkPointDesc:'FE',plugLocationAuto:'X2',
+      featureDefinition:'PLC 连接点, PLC卡电源(PE)',featureDesc:'PE / FE'}
+    const view = {name:'C',type:'C',representationType:'Multi-line' as const,content:''}
+    const check = () => markPowerContact([view], row, 2, '17/1')
+    view.content = JSON.stringify({graphs:[graph,{...graph,id:'q'}]})
+    expect(check()).toBeUndefined()
+    view.content = JSON.stringify({graphs:[graph]})
+    expect(markPowerContact([view], {...row,linkPointIndex:'X2.2'}, 2, '17/1')).toBeUndefined()
+    expect(check()).toBe('p')
+    expect(JSON.parse(view.content).graphs[0]).toMatchObject({attributeRecord:{3007:'PE / FE',3004:'FE'}})
+    expect(check()).toBeUndefined()
   })
 
   it('pairs dual-rated supplies by plug and variant even in reverse source order', () => {
@@ -2128,6 +2216,27 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(c.graphs[1]).toMatchObject({ startPoint:[0,0], endPoint:[0,100] })
     ads.resources.symbols = []
     expect(validateAds(ads).valid).toBe(false)
+  })
+
+  it('appends reference drawings after reserved panel letters without changing the mounting default', () => {
+    const p = antenna(), [view] = p.variants!
+    view.description = 'Unit\nA - Backplane\nB - Basic unit'
+    view.ema_view = {reference_point:'0/0/0'}
+    view.ema_functions = []
+    view.unresolved = []
+    const panel = {...view, function_type:6, variant_id:0}
+    p.attributes = part().attributes
+    p.variants!.push(panel, {...panel, variant_id:2, symbol:{...panel.symbol,prims:[]}})
+    const read = () => convert(p,true,false).ads.resources.layouts[0].variants
+    const variants = read()
+    expect(variants.map(v => v.type)).toEqual(['A','D'])
+    expect(variants[1].description).toBe('EDZ reference · Multi-line A · Backplane · Diagram only')
+    expect(JSON.parse(variants[1].content!)).toMatchObject({offset:[-5,-10], pins:[]})
+    view.description = 'Unit\nA - Power supply\nB - Backplane'
+    expect(read()).toEqual([variants[0]])
+    view.description = 'Rack layout'
+    panel.macro_source = {path:'different.ema'}
+    expect(read()).toEqual([variants[0]])
   })
 
   it('places reference points outside the artwork and includes outlying text in both origins', () => {

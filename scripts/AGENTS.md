@@ -33,6 +33,7 @@
 | `acs510-verify.mjs` | `node scripts/e2e/acs510-verify.mjs <ACS510.edz>` | 原始样本及最新 WASM、mapper 构建产物，核对归档、清单、原图、品牌系列、材料规格、原生设备盒、端点、材料行、76 处重复 PE 的跨视图行号、面板、虚线和文字。另测关闭备注 |
 | `edz-coverage.mjs` | `node scripts/e2e/edz-coverage.mjs .scratch/ads a.edz b.edz` | 逐文件运行 WASM 和 mapper，开启宏和备注，解包校验，拒绝覆盖旧文件，输出 JSON Lines |
 | `edz-panel-verify.mjs` | `node scripts/e2e/edz-panel-verify.mjs .scratch/ads F17.edz F18.edz` | 对照两个双面板样本的 A、B 变体，独立核对等比拟合、端点、顶点和文字 |
+| [23 份复核](../docs/ads-90/reference-views/README.md) | `edz-score.py --reference-views` 核对 77 幅参考图和 27 行功能。`edz-supply-verify.mjs` 单独验证两种供电模式。 |
 | [28 份复核](../docs/ads-90/pinless-review/README.md) | `python3 scripts/e2e/edz-score.py --pinless-review .scratch/pinless-report .scratch/converted.jsonl .scratch/hir.jsonl .scratch/orig.jsonl` | 核对 77 个源参考点和 48 行功能模板，检查分组、电位传递和引脚说明。 |
 | [34 份复核](../docs/ads-90/strict-gaps/README.md) | `python3 scripts/e2e/edz-score.py --strict-gaps .scratch/gaps-report .scratch/converted.jsonl .scratch/hir.jsonl .scratch/orig.jsonl` | 严格核验并按源记录追踪 53 个设备标识、63 行功能及 77 个无端子视图。 |
 | [严格原生核验](../docs/ads-90/strict-native/README.md) | `python3 scripts/e2e/edz-score.py --strict-native .scratch/strict-report .scratch/converted.jsonl .scratch/hir.jsonl .scratch/orig.jsonl` | 对照 77 个编组和 36 个附图关联，逐文件判断严格覆盖。`edz-coverage.mjs --check-without-remarks` 另核对关闭备注的结果。 |

@@ -8,6 +8,17 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## Findings from the 23-file review
+
+The [saved ADS tests](reference-views/README.md) separate three outstanding design questions from the EDZ parser.
+
+| Current behavior | ADS change to consider | Import and re-export test |
+|---|---|---|
+| 77 reference drawings share a layout resource with 461 mounting panels. Their purpose is in the description. | Add a native purpose field and direct material reference for illustrations. Give PLC outlines a contactless form. Exclude illustration dimensions from panel sizing. | Keep A as the mounting default. Place both HIR.943733102 references and preserve the original insertion point with zero terminals. |
+| The M4-Power chassis uses the broad enclosure systems category. | Add a distinct powered chassis definition with an electrical frame and owned groups. | Reopen HIR.943874001 and retain the three four-contact groups, 36 internal transfer targets and source role. |
+| Six dual-rated pairs require an explicit installation choice. Fourteen earth contacts have conflicting source fields. | Store allowed operating modes separately from the selected one. Keep the declared earth role, signal label and review state separately queryable. | Round-trip a mixed X1 AC and X2 DC selection while preserving both allowed ratings. Preserve PE and FE independently and never clear the warning on import. |
+
+
 ## Findings from the 28-file review
 
 The [saved ADS results](pinless-review/README.md) isolate three importer and catalog changes worth testing. The converter continues to emit ADS 1.0.

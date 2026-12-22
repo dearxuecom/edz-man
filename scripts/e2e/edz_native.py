@@ -239,6 +239,18 @@ def verify_artwork(shapes, graphs, shift=None):
             check(abs(px - x - shift[0]) <= .001 and abs(py - y - shift[1]) <= .001, "artwork geometry")
 
 
+def verify_reference(variant, graphs, group):
+    """Check the separate diagram against the window, including rotation and centering."""
+    data = json.loads(variant["content"])
+    shapes = json.loads(variant["shapes"])["shapes"]
+    dx, dy = data["offset"]
+    check(variant["representationType"] == "10" and variant["type"] == variant["name"] and
+          re.fullmatch("[B-Z]", variant["type"]) and data["symbol"] and data["pins"] == [] and
+          dx < 0 and dy < 0 and all("pinId" not in g and "symbolInfo" not in g for g in shapes),
+          "reference layout")
+    verify_artwork(shapes, group_members(graphs, group), (-210 - dx, -148.5 - dy))
+
+
 def verify_tags(drawing, graphs, by_id, origin):
     """Require a one-to-one join from XML owner and field to actual editable ink."""
     tags = drawing.get("tagFields", [])

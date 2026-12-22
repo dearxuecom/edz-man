@@ -211,9 +211,11 @@ def write_csv(path, rows, keys):
             table.writerow({k: " | ".join(v.splitlines()) if isinstance(v, str) else v for k, v in r.items()})
 
 
-def strict_gaps(output, rows, inspected, pinless_review=False):
+def strict_gaps(output, rows, inspected, pinless_review=False, reference_views=False):
     """Reconcile earlier exceptions by material, variant, view or template position."""
     baseline = Path("docs/ads-90") / ("strict-gaps" if pinless_review else "strict-native")
+    if reference_views:
+        baseline = baseline.parent / "pinless-review"
     with (baseline / "coverage-files.csv").open(encoding="utf-8") as f:
         previous = keyed(csv.DictReader(f))
     with Path("docs/ads-90/native-2d/coverage-review.csv").open(encoding="utf-8") as f:
@@ -229,6 +231,13 @@ def strict_gaps(output, rows, inspected, pinless_review=False):
             audit = Counter(inspected[name]["counts"])
             for field in ("variable_groups", "transfer_targets", "voltage_sources", "review_signals"):
                 row[field] = audit[field]
+            if reference_views:
+                for field in ("reference_layouts", "power_placements", "housing_roles"):
+                    row[field] = audit[field]
+                require(audit["reference_layouts"] == row["pinless_views"] and
+                        audit["power_placements"] == audit["review_signals"], f"{name}: incomplete placements")
+                require(all(row[g + "_total"] == int(old[g + "_total"]) and row[g + "_ok"] >= int(old[g + "_ok"])
+                            for g in GROUPS), f"{name}: changed denominator or coverage loss")
         for key in ("functions_ok", "views_with_symbols_or_layout", "native_images_ok"):
             require(row[key] >= int(old[key]), f"{name}: {key} regressed")
         row["previous_strict"] = old["stricter_result"]
@@ -237,6 +246,8 @@ def strict_gaps(output, rows, inspected, pinless_review=False):
                                old_functions=old["functions_ok"], functions=row["functions_ok"], total=row["functions_total"],
                                old_views=old["views_with_symbols_or_layout"], views=row["views_with_symbols_or_layout"],
                                views_total=row["views_total"], pinless=row["pinless_views"], tags=row["tag_defaults"]))
+            if reference_views:
+                misses[-1]["reference_layouts"] = row["reference_layouts"]
         for d in inspected[name]["details"]:
             item = dict(file=name, part=d["part"], variant=str(d["variant"]))
             views = {v["source"]: v for v in d["matched_views"]}
@@ -253,6 +264,8 @@ def strict_gaps(output, rows, inspected, pinless_review=False):
                         dx, dy = v["symbol_offset"]
                         drawings[-1].update(offset_x_mm=dx, offset_y_mm=dy, selection=v["selection"],
                                             strict_views_below_90="views" in row["stricter_below_90"])
+                        if reference_views:
+                            drawings[-1].update(layout=v["reference"], title=v["title"])
             for t in d["function_matches"]:
                 if not t.get("geometry") and t["status"] in ("candidate", "box"):
                     continue
@@ -290,6 +303,8 @@ def strict_gaps(output, rows, inspected, pinless_review=False):
                     functions[-1].update(library_pin=t.get("signal_pin") or "", groups=t["copies"],
                                          transfer_targets=t["copies"] * t["slots"] * (t["slots"] - 1),
                                          graph=(geom or {}).get("graphId", ""))
+                    if reference_views and t.get("placement"):
+                        functions[-1]["graph"] = t["placement"]
 
     def key(r):
         return r["file"], r["part"], r["variant"], r["source"]
@@ -315,8 +330,13 @@ def strict_gaps(output, rows, inspected, pinless_review=False):
             require(t["object"] == old["object"] and (t["graph"] if old["status"] == "described"
                     else t["library_pin"] and t["status"] == old["status"]), f"{t['file']}: missing evidence")
             t["previous"] = old["status"]
-        require(sum(t["transfer_targets"] for t in functions) == 68 and sum(t["groups"] for t in functions) == 19,
+        require(sum(r["transfer_targets"] for r in rows) == 68 and sum(r["variable_groups"] for r in rows) == 19,
                 "Incomplete variable transfer groups")
+        if reference_views:
+            with (baseline / "coverage-drawings.csv").open(encoding="utf-8") as f:
+                require(Counter(map(key, drawings)) == Counter(map(key, csv.DictReader(f))), "Changed pinless views")
+            require(all(t["graph"] for t in functions) and sum(r["housing_roles"] for r in rows) == 1 and
+                    sum(r["power_placements"] for r in rows) == 26, "Incomplete template placements")
     for name, data in [("tags", tags), ("functions", functions), ("threshold", misses), ("drawings", drawings)]:
         write_csv(output / ("coverage-" + name + ".csv"), data, data[0].keys())
         print(name, len(data))
@@ -333,11 +353,15 @@ def main():
                      help="Run strict checks and reconcile the 34 previous misses, 53 tags and 63 functions")
     cli.add_argument("--pinless-review", action="store_true",
                      help="Also check 28 strict misses, 77 insertion points and 48 flagged templates")
+    cli.add_argument("--reference-views", action="store_true",
+                     help="Verify 23 prior misses, material reference layouts and power placements")
     cli.add_argument("--manifest", type=Path, default=Path("docs/ads-90/completion-files.csv"))
     cli.add_argument("output", type=Path)
     cli.add_argument("conversion", type=Path)
     cli.add_argument("inventories", nargs="+", type=Path)
     args = cli.parse_args()
+    if args.reference_views:
+        args.pinless_review = True
     if args.pinless_review:
         args.strict_gaps = True
     if args.strict_gaps:
@@ -412,7 +436,7 @@ def main():
               [dict(field=k, **{col: v[col] for col in columns}) for k, v in sorted(fields.items())],
               ["field", *columns])
     if args.strict_gaps:
-        strict_gaps(args.output, rows, inspected, args.pinless_review)
+        strict_gaps(args.output, rows, inspected, args.pinless_review, args.reference_views)
     write_csv(args.output / "coverage-files.csv", rows, rows[0].keys())
     write_csv(args.output / "coverage-groups.csv", totals, totals[0].keys())
     write_csv(args.output / "coverage-review.csv", review,
