@@ -44,7 +44,17 @@ const targets = mac
   ? (universal ? ['aarch64', 'x86_64'] : [process.arch === 'arm64' ? 'aarch64' : 'x86_64'])
       .map((cpu) => cpu + '-apple-darwin')
   : ['x86_64-pc-windows-' + (gnu ? 'gnu' : 'msvc')]
-const builds = targets.map(build)
+// The release workflow compiles in named steps before signing and packaging.
+// For local one-shot builds, keep using Cargo's reported executable path.
+function prebuilt(target) {
+  const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || 'target')
+  const exe = resolve(targetDir, target, 'desktop', mac ? 'edz-desktop' : 'edz-desktop.exe')
+  const toml = readFileSync(resolve(desktop, 'Cargo.toml'), 'utf8')
+  const version = toml.match(/^version\s*=\s*"(\d+\.\d+\.\d+)"/m)?.[1]
+  if (!version) throw Error('Missing desktop version')
+  return { exe, version }
+}
+const builds = targets.map(process.argv.includes('--prebuilt') ? prebuilt : build)
 const { version, exe } = builds[0]
 const platform = mac ? 'macos-' + (universal ? 'universal' : process.arch) : 'windows-x64'
 // The tag workflow uploads edz-*.zip. Put the version last so the CLI
@@ -81,7 +91,8 @@ function macBundle(stage) {
     '</dict></plist>',
   ].join('\n'))
   execFileSync('plutil', ['-lint', plist])
-  if (universal) execFileSync('lipo', ['-verify_arch', 'arm64', 'x86_64', bin])
+  // Apple lipo treats every argument after -verify_arch as a CPU name.
+  if (universal) execFileSync('lipo', [bin, '-verify_arch', 'arm64', 'x86_64'])
   const identity = process.env.APPLE_SIGNING_IDENTITY
   const options = identity ? ['--options', 'runtime', '--timestamp'] : []
   execFileSync('codesign', ['--force', ...options, '--sign', identity || '-', app])

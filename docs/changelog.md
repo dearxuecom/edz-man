@@ -8,7 +8,12 @@
 
 ## [Unreleased]
 
-## [EDZ Studio 0.3.0](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.0)
+## [EDZ Studio 0.3.1](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.1)
+
+- GitHub Actions 单独构建、打包和上传 Windows x64 与 macOS 通用桌面包。解压运行两端的桌面冒烟测试，核验五个 ZIP 后发布带 SHA-256 清单的下载。
+- 修复 Mac 通用包的 `lipo -verify_arch` 参数顺序。0.3.0 标签的 Mac 打包失败，未发布下载。
+
+## [EDZ Studio 0.3.0 源码](https://github.com/dearxuecom/edz-man/tree/v0.3.0)
 
 - 桌面内置 CLI 本机服务，可把勾选的 EDZ 部件转换为 ADS 并传给 Chrome 扩展。导入弹窗由用户确认。保留手动导出和 EDZ 拆分、合并。
 - 修正空闲连接心跳和旧会话应答。一次性 ADS 地址增加过期回收。扩展只读取当前服务的本地地址。

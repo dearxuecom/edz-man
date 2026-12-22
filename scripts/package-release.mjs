@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * package-release: 标签发布时分别生成 EDZ Studio 和 CLI 的平台 ZIP。
+ * package-release: 打包 CLI 和配套扩展。桌面应用由 apps/desktop/package.mjs 单独构建。
  *
  * 与 package-extension.mjs 的分工：
  *   - package-extension.mjs → 只打 Chrome 扩展（两个平台共用一份）
@@ -14,7 +14,7 @@
  *   node scripts/package-release.mjs --exe <路径>          # 指定可执行文件（CI 里 lipo 出来的用）
  *   node scripts/package-release.mjs --os windows          # 强制平台名（决定装哪个安装脚本）
  *   node scripts/package-release.mjs --arch universal      # 强制架构名（macOS lipo 产物用）
- *   node scripts/package-release.mjs --skip-ext            # 仅打包 CLI，跳过桌面和扩展
+ *   node scripts/package-release.mjs --skip-ext            # 仅打包 CLI，跳过扩展
  *
  * 产物：dist-release/edz-<version>-<os>-<arch>.zip
  * 暂存：.scratch/release-stage/（打完即删，遵守根 AGENTS.md 硬规矩 1/2）
@@ -79,20 +79,6 @@ const extZip = !SKIP_EXT && existsSync(archive) ? archive : null;
 if (!extZip && !SKIP_EXT) {
   console.error('找不到扩展 zip（dist-release/edz-ads-extension-v*-chrome.zip）\n先打：pnpm package:ext');
   process.exit(1);
-}
-
-// The existing tag workflow collects all edz-*.zip from each platform job.
-// Ship a standalone Studio download with an unpacked MV3 directory alongside
-// the executable. Keep the CLI installer ZIP separate and backward-compatible.
-if (!SKIP_EXT) {
-  const flags = ['--bundle-extension'];
-  if (os === 'macos' && arch === 'universal') flags.push('--universal');
-  else if (os === 'windows' && arch === 'x64') {
-    if (process.platform !== 'win32') flags.push('--gnu');
-  } else throw Error('Unsupported desktop release target ' + os + '-' + arch);
-  execFileSync(process.execPath, [join(ROOT, 'apps/desktop/package.mjs'), ...flags], {
-    cwd: ROOT, stdio: 'inherit',
-  });
 }
 
 const installer = os === 'windows' ? 'install.cmd' : 'install.sh';

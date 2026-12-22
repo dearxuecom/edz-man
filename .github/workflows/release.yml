@@ -1,18 +1,13 @@
 name: release
 
-# 打平台分发包：edz 可执行文件 + Chrome 扩展 zip + 安装脚本 + README。
-# 触发：推 v* tag，或手动跑（workflow_dispatch）。
 on:
   push:
     tags: ['v*']
+  # Manual branch builds produce Actions artifacts only.
   workflow_dispatch:
-    inputs:
-      tag:
-        description: '要发布的 tag（留空则只产出 artifact，不建 Release）'
-        required: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -20,16 +15,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # 扩展 zip 两个平台共用（纯 WASM + JS，无 native），只打一次。
   EXT_ARTIFACT: edz-extension-zip
-  # 苹果签名凭据放 workflow 级 env：step 的 `if` 能可靠读到 env 上下文，
-  # 但读不到「同一个 step 自己 env: 块里」的值 —— 放 step 级会导致 if 恒为 false，
-  # 签名整段被静默跳过，产出未签名包却不报错。
-  # secrets 未配置时为空串，`env.X != ''` 为 false → 对应步骤跳过。
-  APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-  APPLE_ID: ${{ secrets.APPLE_ID }}
-  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-  APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
@@ -98,9 +84,105 @@ jobs:
           if-no-files-found: error
 
   # ───────────────────────────────────────────────────────────────────────────
-  # 各平台 CLI + 组包
+  # 桌面和 CLI 单独构建和上传，只共用一份扩展。
   # ───────────────────────────────────────────────────────────────────────────
+  desktop:
+    name: EDZ Studio desktop (${{ matrix.platform }})
+    needs: ext
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+          - os: macos-latest
+            platform: macos-universal
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build EDZ Studio desktop (Windows x64)
+        if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-Ctarget-feature=+crt-static'
+        run: cargo build --locked -p edz-desktop --profile desktop --target x86_64-pc-windows-msvc
+
+      - name: Build EDZ Studio desktop (macOS Apple Silicon)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked -p edz-desktop --profile desktop --target aarch64-apple-darwin
+
+      - name: Build EDZ Studio desktop (macOS Intel)
+        if: runner.os == 'macOS'
+        run: cargo build --locked -p edz-desktop --profile desktop --target x86_64-apple-darwin
+
+      - &import_certificate
+        name: Import signing certificate
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          CERT_PATH=$RUNNER_TEMP/build.p12
+          KEYCHAIN=$RUNNER_TEMP/build.keychain
+          echo -n "$APPLE_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_PATH"
+          security create-keychain -p actions "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          security unlock-keychain -p actions "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions "$KEYCHAIN"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      - name: Download Chrome extension for Studio
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.EXT_ARTIFACT }}
+          path: dist-release
+
+      - name: Package Windows desktop ZIP with extension
+        if: runner.os == 'Windows'
+        run: node apps/desktop/package.mjs --prebuilt --bundle-extension
+
+      - name: Sign and package universal macOS desktop ZIP with extension
+        if: runner.os == 'macOS'
+        run: node apps/desktop/package.mjs --prebuilt --bundle-extension --universal
+
+      - name: Smoke test desktop from ZIP
+        timeout-minutes: 2
+        run: node apps/desktop/smoke.mjs
+
+      - name: Notarize macOS desktop
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          if [[ -n "$APPLE_ID" ]]; then
+            xcrun notarytool submit dist-release/edz-studio-macos-universal-v*.zip \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
+          fi
+
+      - name: Upload EDZ Studio desktop ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: edz-studio-${{ matrix.platform }}
+          path: dist-release/edz-studio-${{ matrix.platform }}-v*.zip
+          if-no-files-found: error
+
   cli:
+    env:
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
     name: cli (${{ matrix.os }})
     needs: ext
     runs-on: ${{ matrix.os }}
@@ -109,10 +191,10 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: edz-windows-x64
+            platform: windows-x64
             pkg-args: '--os windows --arch x64'
           - os: macos-latest
-            artifact: edz-macos-universal
+            platform: macos-universal
             pkg-args: '--os macos --arch universal'
     steps:
       - uses: actions/checkout@v4
@@ -139,14 +221,14 @@ jobs:
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
-        run: cargo build -p edz-cli --release
+        run: cargo build --locked -p edz-cli --release
 
       - name: Build universal binary (macOS)
         if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          cargo build -p edz-cli --release --target aarch64-apple-darwin
-          cargo build -p edz-cli --release --target x86_64-apple-darwin
+          cargo build --locked -p edz-cli --release --target aarch64-apple-darwin
+          cargo build --locked -p edz-cli --release --target x86_64-apple-darwin
           lipo -create -output edz \
             target/aarch64-apple-darwin/release/edz \
             target/x86_64-apple-darwin/release/edz
@@ -168,21 +250,7 @@ jobs:
       # ── 可选：签名 + 公证（没配 secrets 就整段跳过，产出未签名包）──────────
       # 必须先签二进制再打 zip；zip 无法 staple（staple 只支持 .app/.dmg/.pkg），
       # 所以 Gatekeeper 首次运行会联网验票 —— 对 CLI 可接受。
-      - name: Import signing certificate
-        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
-        env:
-          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-        run: |
-          CERT_PATH=$RUNNER_TEMP/build.p12
-          KEYCHAIN=$RUNNER_TEMP/build.keychain
-          echo -n "$APPLE_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_PATH"
-          security create-keychain -p actions "$KEYCHAIN"
-          security default-keychain -s "$KEYCHAIN"
-          security unlock-keychain -p actions "$KEYCHAIN"
-          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions "$KEYCHAIN"
-          security find-identity -v -p codesigning "$KEYCHAIN"
+      - *import_certificate
 
       - name: Codesign binary
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
@@ -197,15 +265,18 @@ jobs:
           name: ${{ env.EXT_ARTIFACT }}
           path: dist-release
 
-      - name: Package release zip
+      - name: Package CLI zip
         if: runner.os == 'Windows'
         run: node scripts/package-release.mjs --exe target/release/edz.exe ${{ matrix.pkg-args }}
 
-      - name: Package release zip (macOS)
+      - name: Package CLI zip (macOS)
         if: runner.os == 'macOS'
         run: node scripts/package-release.mjs --exe ./edz ${{ matrix.pkg-args }}
 
       - name: Notarize
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         if: runner.os == 'macOS' && env.APPLE_ID != ''
         run: |
           ZIP=$(ls dist-release/edz-*-macos-universal.zip)
@@ -215,11 +286,11 @@ jobs:
             --password "$APPLE_APP_SPECIFIC_PASSWORD" \
             --wait
 
-      - name: Upload release zip
+      - name: Upload CLI zip
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: dist-release/edz-*.zip
+          name: edz-cli-${{ matrix.platform }}
+          path: dist-release/edz-*-${{ matrix.platform }}.zip
           if-no-files-found: error
 
   # ───────────────────────────────────────────────────────────────────────────
@@ -227,9 +298,11 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   release:
     name: github release
-    needs: cli
+    needs: [ext, desktop, cli]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
 
@@ -240,25 +313,18 @@ jobs:
           pattern: edz-*
           merge-multiple: true
 
-      - name: List what we are about to publish
-        run: ls -la artifacts
+      - name: Verify both desktop apps, both CLIs and the shared extension
+        run: python3 scripts/verify-release.py artifacts "$GITHUB_REF_NAME"
 
-      # checksums.txt 供 scripts/release/bootstrap.{ps1,sh} 做下载后校验
-      # （sha256sums 标准格式 "<hex>  <filename>"，两脚本都按这个正则解析）。
-      # 在 release job 里算而不是在 package-release.mjs 里算：只有这里能看到
-      # merge 之后的全部平台产物，一个文件覆盖所有平台。
       - name: Generate checksums.txt
-        run: |
-          cd artifacts
-          sha256sum *.zip > checksums.txt
-          echo "--- checksums.txt ---"
-          cat checksums.txt
+        working-directory: artifacts
+        run: sha256sum *.zip > checksums.txt
 
-      - name: Create release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            artifacts/*.zip
-            artifacts/checksums.txt
-          generate_release_notes: true
-          draft: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "EDZ Studio $GITHUB_REF_NAME" \
+            --notes-file scripts/release/studio.md \
+            artifacts/*.zip artifacts/checksums.txt

@@ -11,6 +11,14 @@ mod window;
 mod worker;
 
 fn main() -> eframe::Result {
+    // Exercise the packaged app and embedded mapper without opening a window on CI.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-test")) {
+        let _app = window::Studio::new(&eframe::egui::Context::default()).expect("Studio startup");
+        let report = edz_cli::embed::validate_ads("{}").expect("embedded ADS validator");
+        let json: serde_json::Value = serde_json::from_str(&report).expect("validator output");
+        assert_eq!(json["valid"], false);
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1320., 820.])

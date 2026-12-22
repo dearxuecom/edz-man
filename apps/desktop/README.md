@@ -83,6 +83,13 @@ PowerShell 下先执行 `$env:EDZ_STUDIO_SAMPLES = "D:\samples"`，再运行同�
 | Siemens F09 | 2 | 9 | 7,002 三角面和 EMA 静态预览 |
 | Siemens F10 | 8 | 16 | 37,712 三角面和 EMA 静态预览 |
 
-`v*` 标签触发仓库的 release 工作流。`scripts/package-release.mjs` 打包 CLI 时同时调用桌面脚本并传入 `--bundle-extension`，分别生成独立的 CLI 和桌面下载包。桌面包内有可直接加载的 Chrome 扩展。脚本检查版本一致性和 ZIP 必备文件。工作流生成校验清单和发行草稿，核对后再发布。二进制产物只放在 GitHub Releases。
+## 发布
+
+`vX.Y.Z` 标签触发 [release 工作流](../../.github/workflows/release.yml)。手动运行只生成 Actions 附件。二进制产物只放在发行附件中。
+
+1. `ext` 打包共用的 Chrome 扩展。`desktop` 和 `cli` 随后分开构建。桌面任务明确编译 Windows x64、Mac Apple Silicon 和 Mac Intel，Mac 两个目标合成通用应用。
+2. `node apps/desktop/package.mjs --prebuilt --bundle-extension` 只打包本次构建的程序。Mac 另加 `--universal`。单独本地打包可省略 `--prebuilt` 让脚本自动构建。需先运行 `pnpm package:ext` 准备同版本扩展。
+3. `node apps/desktop/smoke.mjs` 在目标系统解压桌面 ZIP，运行 `--smoke-test` 检查应用初始化和内嵌 ADS 校验器。Mac 另验签名和双架构。
+4. `python3 scripts/verify-release.py artifacts vX.Y.Z` 核对五个 ZIP 的清单、CRC、架构、版本及扩展文件。全部通过后生成 `checksums.txt` 并发布 GitHub Release。
 
 本地 UI 测试使用 Linux、软件 OpenGL 和 ACS510。桥接测试运行扩展构建出的后台脚本，模拟浏览器接口和 Eleace 导入弹窗。仍需在目标系统和真实测试库验证登录、图形及入库效果。
