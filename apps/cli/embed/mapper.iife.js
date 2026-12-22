@@ -533,10 +533,10 @@ var EdzMapper = (() => {
     }
     return b;
   }
-  function fitSymbol(symbol, width, height) {
+  function fitSymbol(symbol, width, height, opts = {}) {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
       return null;
-    const b = symbolBounds(symbol.prims ?? []);
+    const b = symbolBounds(symbol.prims ?? [], opts.includeText);
     if (!b)
       return null;
     const bw = b.maxX - b.minX;
@@ -1701,10 +1701,11 @@ var EdzMapper = (() => {
   function graphicAttrs(p, filled, opts) {
     const stroke = p.color ? rgb2(p.color) : opts.stroke ?? DEFAULT_STROKE_PX.stroke;
     const widthMm = p.width && p.width > 0 ? p.width : opts.strokeWidth ?? 0.25;
+    const dash = px(opts.dashLengthMm ?? widthMm * 3);
     return {
       stroke,
       "stroke-width": px(widthMm),
-      "stroke-dasharray": p.dashed ? `${px(widthMm * 3)},${px(widthMm * 3)}` : "none",
+      "stroke-dasharray": p.dashed ? `${dash},${dash}` : "none",
       "stroke-linecap": "round",
       fill: filled ? stroke : "none"
     };
@@ -27291,6 +27292,12 @@ var EdzMapper = (() => {
     if (!Array.isArray(d.bindings) || !Array.isArray(d.resolved) || !Array.isArray(d.originShift) || d.originShift.length !== 2 || !d.originShift.every(Number.isFinite) || macroRepFromEplanFuncType(d.functionType) !== rep || macroVariantLetter(d.variantId) !== letter)
       return false;
     const ids = new Map(graphs.map((g) => [g?.id, g]));
+    if (d.pinlessGroup !== void 0) {
+      const group = ids.get(d.pinlessGroup);
+      const children = graphs.filter((g) => g !== group);
+      if (!group || group.type !== "group" || d.symbols !== 0 || !Array.isArray(group.wires) || group.wires.length || !Array.isArray(group.children) || group.children.length !== children.length || children.length < 2 || Object.entries(IDENTITY_TRANSFORM_PX).some(([k, n2]) => group.transform?.[k] !== n2) || children.some((g, i) => !g || group.children[i] !== g.id || g.svg != null || !["line", "polyline", "polygon", "circle", "text"].includes(g.type)))
+        return false;
+    }
     const used = /* @__PURE__ */ new Set();
     const objects = /* @__PURE__ */ new Set();
     let count = 0;
@@ -27301,7 +27308,7 @@ var EdzMapper = (() => {
       used.add(g.id);
       objects.add(b.object);
       if (b.role === "outline") {
-        if (g.type !== "polygon" || !g.svg)
+        if (g.type !== "polygon" || (d.pinlessGroup ? !Array.isArray(g.points) : !g.svg))
           return false;
         continue;
       }
@@ -27316,6 +27323,24 @@ var EdzMapper = (() => {
   }
 
   // packages/ads-mapper/dist/ema-graphics.js
+  function groupArtwork(v, prims, geo, prefix) {
+    const model = fitSymbol({ ...v.symbol, prims }, geo.width, geo.height, { includeText: true });
+    if (!model || model.scale !== 1 || model.prims.length !== prims.length)
+      return;
+    const children = prim2dToProductShapes(model.prims, { prefix, dashLengthMm: 1 });
+    if (children.length < 2 || children.length !== geo.shapes.length || children.some((g, i) => g.id !== geo.shapes[i].id || g.type !== geo.shapes[i].type))
+      return;
+    const group = {
+      id: prefix + "_group",
+      type: "group",
+      transform: { ...IDENTITY_TRANSFORM_PX },
+      macroInfo: {},
+      hideType: 0,
+      children: children.map((g) => g.id),
+      wires: []
+    };
+    return { id: group.id, graphs: [...children, group] };
+  }
   function edzGraphicViews(part, native, groups = groupedPorts(part), artwork) {
     const variants = [];
     const sources = (part.variants ?? []).filter((v) => {
@@ -27356,6 +27381,7 @@ var EdzMapper = (() => {
       const { graphs, bindings: bindings2, symbols, resolved } = editableDrawing(v, prims, geo, prefix, groups.get(v) ?? []);
       const unresolved = (v.unresolved?.length ?? 0) - resolved.length;
       const pinless = !symbols && !unresolved && !v.symbol.pins?.length && !v.connection_markers?.length && !v.devices?.length && (v.ema_functions ?? []).every((r) => bindings2.some((b) => b.object === r.object && b.role === "outline"));
+      const group = pinless ? groupArtwork(v, prims, geo, prefix) : void 0;
       const view = {
         functionType: v.function_type,
         variantId: v.variant_id,
@@ -27363,7 +27389,8 @@ var EdzMapper = (() => {
         symbols,
         resolved,
         unresolved,
-        pinless: false
+        pinless: false,
+        grouped: !!group
       };
       const anchors = (v.symbol.pins ?? []).flatMap((p) => p.source_object && p.source_slot ? [{
         object: p.source_object,
@@ -27382,10 +27409,11 @@ var EdzMapper = (() => {
         unresolved,
         originShift: geo.originShift,
         bindings: bindings2,
+        ...group && { pinlessGroup: group.id },
         ...tagFields.length && { tagFields },
         ...anchors.length && { anchors }
       } };
-      const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [], extra });
+      const content = JSON.stringify({ graphs: group?.graphs ?? graphs, wires: [], linkInfos: [], defs: [], extra });
       const window = { name, type: name, representationType, content };
       view.pinless = pinless && !!artwork?.(v, prims, window);
       variants.push(window);
@@ -27639,6 +27667,8 @@ var EdzMapper = (() => {
       graphicOnlyViews: 0,
       pinlessSymbols: 0,
       placedSymbols: 0,
+      pinlessGroups: 0,
+      documentPictureVariants: 0,
       multilinePrimitives: 0,
       renderedPrimitives: 0,
       decodedPins: 0,
@@ -27694,6 +27724,8 @@ var EdzMapper = (() => {
       counts.schematicViews += f.schematicViewCount ?? 0;
       counts.windowViews += f.windowMacroVariantCount ?? 0;
       counts.graphicOnlyViews += f.graphicOnlyCount ?? 0;
+      counts.pinlessGroups += f.pinlessGroupCount ?? 0;
+      counts.documentPictureVariants += f.documentPictureVariantCount ?? 0;
       counts.pinlessSymbols += f.pinlessSymbolCount ?? 0;
       counts.placedSymbols += f.placedSymbolCount ?? 0;
       counts.multilinePrimitives += f.multilinePrimCount ?? 0;
@@ -27736,6 +27768,7 @@ var EdzMapper = (() => {
       `\u6A21\u677F\u6620\u5C04\u5230\u529F\u80FD\u884C ${ratio(c.mappedTemplates, c.sourceTemplates)}\uFF0C\u5176\u4E2D\u8FD1\u4F3C ${c.approximateTemplates} \u884C\uFF0C\u7B26\u53F7\u52A0\u8BF4\u660E ${c.describedTemplates} \u884C\uFF0C\u529F\u80FD\u4E0E\u4FE1\u53F7\u51B2\u7A81 ${c.signalConflicts} \u884C`,
       `\u591A\u7EBF\u7B26\u53F7\u56FE\u5143\u7ED8\u5236 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}\uFF5C\u72EC\u7ACB\u7A97\u53E3\u5B8F\u89C6\u56FE ${ratio(c.windowViews, c.schematicViews)}\uFF0C\u5176\u4E2D\u65E0\u7CFB\u7EDF\u7B26\u53F7 ${c.graphicOnlyViews} \u4E2A`,
       `\u8865\u5145\u653E\u7F6E\u7CFB\u7EDF\u7B26\u53F7 ${c.placedSymbols} \u4E2A\uFF5C\u65E0\u7AEF\u5B50\u89C6\u56FE\u5173\u8054\u72EC\u7ACB\u7B26\u53F7 ${c.pinlessSymbols} \u4E2A`,
+      `\u65E0\u7AEF\u5B50\u89C6\u56FE\u539F\u751F\u7F16\u7EC4 ${c.pinlessGroups} \u4E2A\uFF5C\u4E3B\u56FE\u8D44\u6E90\u5185\u7684\u9644\u56FE\u53D8\u4F53 ${c.documentPictureVariants} \u4E2A`,
       `\u7A97\u53E3\u5B8F\u7AEF\u70B9 / \u5DF2\u89E3\u7801\u539F\u7406\u56FE\u7AEF\u70B9 ${ratio(c.windowPins, c.decodedPins)}\uFF5C\u5E03\u5C40 ${c.layouts} \u4E2A\u8D44\u6E90 / ${c.layoutVariants} \u4E2A\u53D8\u4F53\uFF5C\u4E3B\u56FE ${c.pictures}\uFF5C\u6E90 3D \u89C6\u56FE ${c.source3DViews}`,
       ...c.plcViews ? [`PLC \u539F\u751F\u76D2\u5B50 ${c.plcNativeBoxes}/${c.plcBoxes}\uFF5C\u8F6C\u4E3A DCP \u7684\u7AEF\u70B9 ${c.plcAdaptedBases}\uFF5C\u5E26\u901A\u9053\u53F7\u7684\u7AEF\u70B9 ${c.plcChannels}\uFF5C\u539F\u751F\u5C5E\u6027 / \u5DF2\u5199\u5165\u5730\u5740 ${c.plcNativeAddresses}/${c.plcAddresses}\uFF5C\u5730\u5740\u51B2\u7A81 ${c.plcAddressConflicts}`] : [],
       ...c.plcViews ? [`PLC \u7A97\u53E3\u89C6\u56FE ${c.plcViews}\uFF5C\u53EF\u89C1\u7AEF\u70B9 ${c.plcPins}\uFF5C\u552F\u4E00\u5339\u914D\u529F\u80FD\u884C ${c.plcPinsWithUniqueRow}\uFF5C\u7F51\u7EDC\u7AEF\u70B9\u8FD1\u4F3C ${c.plcNetworkPins}\uFF5C\u9690\u85CF\u7AEF\u70B9 ${c.plcHiddenPins}`] : []
@@ -28557,6 +28590,7 @@ var EdzMapper = (() => {
       if (this.opts.emitPictures) {
         const documents = documentRefs(part).filter((d) => /^\$\(MD_DOCUMENTS\)[\\/].*\.(?:png|jpe?g)$/i.test(d.locator));
         const supplemental = /* @__PURE__ */ new Set();
+        const diagrams = [];
         for (const doc of documents) {
           const path = doc.locator.replace(/\\/g, "/").split("/").slice(1).join("/").toLowerCase();
           const bindings2 = part.picture_files?.filter(([name2]) => name2.toLowerCase() === path.split("/").pop());
@@ -28571,6 +28605,7 @@ var EdzMapper = (() => {
           }
           const name = withExt(baseName + "_doc" + doc.number, extOfMime(image.mime_type));
           const refKey = symbolKey(folder, name, this.seq.alloc("picture", folder, name));
+          const variant = pictureVariant(toDataUrl(image.data, image.mime_type));
           pictures.push({
             refKey,
             name,
@@ -28578,8 +28613,9 @@ var EdzMapper = (() => {
             representationType: "11",
             type: 1,
             folderPath: folder,
-            variants: [pictureVariant(toDataUrl(image.data, image.mime_type))]
+            variants: [variant]
           });
+          diagrams.push({ number: doc.number, variant: { ...variant, description: doc.label } });
           (out.documentPictures ?? (out.documentPictures = [])).push({ number: doc.number, refKey });
         }
         const original = this.originalPicture(part);
@@ -28597,6 +28633,11 @@ var EdzMapper = (() => {
           const name = withExt(baseName, ext);
           const seq = this.seq.alloc("picture", folder, name);
           const refKey = symbolKey(folder, name, seq);
+          const variants = [pictureVariant(toDataUrl(asset.data, asset.mime_type || "image/png"))];
+          for (const doc of diagrams.sort((a, b) => Number(a.number) - Number(b.number))) {
+            const letter = pictureLetter(variants.length);
+            variants.push({ ...doc.variant, name: letter, type: letter });
+          }
           pictures.push({
             refKey,
             name,
@@ -28604,7 +28645,7 @@ var EdzMapper = (() => {
             representationType: "11",
             type: 1,
             folderPath: folder,
-            variants: [pictureVariant(toDataUrl(asset.data, asset.mime_type || "image/png"))]
+            variants
           });
           out.pictureRefKey = refKey;
         } else {
@@ -29348,6 +29389,7 @@ var EdzMapper = (() => {
           multilinePrimCount: schematic.reduce((n2, v) => n2 + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
           renderedPrimCount: refs.renderedPrimCount ?? 0,
           graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
+          pinlessGroupCount: refs.windowMacro?.graphics?.filter((v) => v.grouped).length ?? 0,
           pinlessSymbolCount: refs.windowMacro?.graphics?.filter((v) => v.pinless).length ?? 0,
           placedSymbolCount: refs.windowMacro?.graphics?.reduce((n2, v) => n2 + v.symbols, 0) ?? 0,
           ...refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length },
@@ -29395,6 +29437,7 @@ var EdzMapper = (() => {
           layoutCount: refs.layoutRefKey ? 1 : 0,
           layoutVariantCount: refs.layoutVariantCount ?? 0,
           pictureCount: refs.pictureRefKey ? 1 : 0,
+          documentPictureVariantCount: refs.pictureRefKey ? refs.documentPictures?.length ?? 0 : 0,
           featureRowCount: featureRows.length,
           componentCount: refs.componentRows?.length ?? 0,
           componentQuantityCount: refs.componentRows?.filter((r) => r.quantity).length ?? 0,
@@ -29811,6 +29854,12 @@ var EdzMapper = (() => {
   };
   function variantName(i) {
     return String.fromCharCode(65 + i % 26);
+  }
+  function pictureLetter(index) {
+    let name = "";
+    for (let n2 = index + 1; n2 > 0; n2 = Math.floor((n2 - 1) / 26))
+      name = variantName(n2 - 1) + name;
+    return name;
   }
   function mapToAdsWithDiagnostics(pkg, options) {
     const mapper = new AdsMapper(options);
@@ -34235,8 +34284,16 @@ var EdzMapper = (() => {
             continue;
           }
           const reps = /* @__PURE__ */ new Set();
+          const pictureKeys = /* @__PURE__ */ new Set();
           for (const v of item.variants) {
-            reps.add(normRep(v.representationType ?? item.representationType));
+            const variantRep = normRep(v.representationType ?? item.representationType);
+            reps.add(variantRep);
+            if (kind === "pictures" && variantRep === "11") {
+              const key3 = v.type ?? v.name ?? "A";
+              if (typeof key3 !== "string" || !key3.trim() || pictureKeys.has(key3))
+                errors.push(`${at} \u4E3B\u56FE\u53D8\u4F53\u91CD\u590D\u6216\u4E3A\u7A7A: ${key3}`);
+              pictureKeys.add(key3);
+            }
             if (v.shapes)
               this.checkShapes(v.shapes, `${at}/${v.name ?? "A"}`, errors);
             if (v.content)
@@ -34447,6 +34504,12 @@ var EdzMapper = (() => {
           }
           const boxes = [];
           const dcps = [];
+          const grouped = c.extra?.edzGraphic?.pinlessGroup !== void 0;
+          if (grouped) {
+            this.checkProductShapes(c.graphs.filter((g) => g?.type !== "group"), va, errors);
+            if (c.wires?.length || c.linkInfos?.length)
+              errors.push(va + " \u65E0\u7AEF\u5B50\u7F16\u7EC4\u4E0D\u5E94\u5305\u542B\u8FDE\u63A5");
+          }
           let symbolCount = 0;
           for (const [gi, g] of c.graphs.entries()) {
             const ga = `${va} graphs[${gi}]`;
@@ -34491,7 +34554,7 @@ var EdzMapper = (() => {
             if (hasSvg && !EA_WHITELIST.has(type)) {
               errors.push(`${ga} \u4E0D\u652F\u6301\u7684 EA \u57FA\u5143\u7C7B\u578B: ${type}`);
             }
-            if (hasTransform && !hasSvg && !isText) {
+            if (hasTransform && !hasSvg && !isText && !grouped) {
               warnings.push(`${ga} \u4EA7\u54C1\u5F62\u6001\u56FE\u5143\u5E26 transform \u21D2 \u5750\u6807\u6309 px \u539F\u6837\u900F\u4F20\uFF08\u4E0D\u6362\u7B97\uFF09\uFF0C\u5199 mm \u4F1A\u7F29\u5C0F 5 \u500D`);
             }
             if (type === "dynamictext") {

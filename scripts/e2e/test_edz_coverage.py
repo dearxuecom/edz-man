@@ -1,6 +1,8 @@
 """Offline regression checks for the EDZ coverage verifier. No manufacturer data needed."""
 import runpy
 import unittest
+import hashlib
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
@@ -11,6 +13,25 @@ scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
 
 
 class NativeDrawingTest(unittest.TestCase):
+    def test_group_must_own_all_vectors_once_and_use_product_units(self):
+        identity = dict(scaleX=1, scaleY=1, shear=0, translateX=0, translateY=0, originX=0, originY=0,
+                        a=1, b=0, c=0, d=1, e=0, f=0, rotate=0)
+        line = dict(id="a", type="line", startPoint=[0, 0], endPoint=[60, 5], transform=identity,
+                    attrs={"stroke": "blue", "fill": "none", "stroke-width": 1.25,
+                           "stroke-dasharray": "5,5", "stroke-linecap": "round"})
+        group = dict(id="g", type="group", children=["a", "b"], wires=[], transform=identity)
+        graphs = [line, dict(line, id="b"), group]
+        self.assertEqual(edz_native.group_members(graphs, "g"), graphs[:2])
+        svg = dict(type="line", svg='<line x1="0" y1="0" x2="12" y2="1" stroke="blue" fill="none" '
+                   'stroke-linecap="round" stroke-width="0.25" stroke-dasharray="1,1"/>')
+        edz_native.verify_artwork([svg], [line])
+        with self.assertRaisesRegex(ValueError, "artwork geometry"):
+            edz_native.verify_artwork([svg], [dict(line, endPoint=[12, 1])])
+        for children in (["a", "a"], ["a", "g"], ["b"], ["a", "missing"]):
+            group["children"] = children
+            with self.assertRaisesRegex(ValueError, "membership"):
+                edz_native.group_members(graphs, "g")
+
     def test_pinless_text_rotation_follows_the_drawing_origin(self):
         def text(x, pivot):
             svg = f'<text x="{x}" y="2" transform="rotate(-90 {pivot} 2)">ID</text>'
@@ -65,6 +86,45 @@ class NativeDrawingTest(unittest.TestCase):
 
 
 class CatalogScoreTest(unittest.TestCase):
+    def test_native_picture_requires_the_correct_material_label_and_bytes(self):
+        def photo(letter, data):
+            return dict(name=letter, type=letter, representationType="11",
+                        content=json.dumps(dict(symbol=f'data:image/jpeg;base64,{data}')))
+        main, second = photo("A", "/9j/AQ=="), photo("B", "/9j/AA==")
+        second["description"] = "Document 4: $(MD_DOCUMENTS)/pins.jpg"
+        photos = {"main.jpg": hashlib.sha256(bytes.fromhex("ffd8ff01")).hexdigest(),
+                  "pins.jpg": hashlib.sha256(bytes.fromhex("ffd8ff00")).hexdigest()}
+        article = dict(P_ARTICLE_PICTUREFILE="main.jpg", P_ARTICLE_EXTERNAL_DOCUMENT_4="$(MD_DOCUMENTS)/pins.jpg")
+        index = dict(pictures={"ref": dict(representationType="11", variants=[main, second])}, layouts={})
+
+        def run(ref="ref"):
+            detail = dict(counts=Counter())
+            audit["resources"](article, dict(pictureRefKey=ref), {}, index, photos, {}, detail)
+            return detail["counts"]
+
+        self.assertEqual(run()["document_native_match"], 1)
+        self.assertEqual(run()["originals"], 1)
+        self.assertEqual(run("missing")["document_native_match"], 0)
+        second["description"] = "Document 5: $(MD_DOCUMENTS)/pins.jpg"
+        self.assertEqual(run()["document_native_match"], 0)
+        second["description"] = "Document 4: $(MD_DOCUMENTS)/pins.jpg"
+        second["content"] = main["content"]
+        self.assertEqual(run()["document_native_match"], 0)
+        second["name"] = second["type"] = "A"
+        with self.assertRaisesRegex(ValueError, "picture variant"):
+            run()
+
+    def test_strict_credit_only_for_native_links_and_never_for_graphic_groups(self):
+        checks = scoring["stricter_checks"]
+        scores = dict(views=(1, 1), images=(2, 2))
+        self.assertEqual(checks(scores, 0, 1)["stricter_below_90"], "images")
+        self.assertEqual(checks(scores, 1, 1, 1)["stricter_below_90"], "views")
+        result = checks(scores, 0, 1, 1)
+        self.assertEqual((result["primary_images_ok"], result["native_images_ok"]), (1, 2))
+        self.assertEqual(result["stricter_result"], "pass")
+        with self.assertRaisesRegex(ValueError, "native document"):
+            checks(scores, 0, 1, 2)
+
     def test_misnamed_tiff_cannot_pass_as_a_byte_identical_jpeg(self):
         for payload in ("SUkqAFRlc3Q=", "TU0AKlRlc3Q="):
             view = dict(content='{"symbol":"data:image/jpeg;base64,' + payload + '"}')

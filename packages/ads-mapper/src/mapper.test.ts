@@ -532,9 +532,43 @@ describe('EDZ 变体规格、原图和附件', () => {
     const link = JSON.parse(m.otherAttributes!).edzImport.documentPictures[0]
     expect(link.number).toBe('2')
     expect(ads.resources.pictures.find(r => r.refKey === link.refKey)!.variants[0].content).toContain(assets[0].data)
-    expect(ads.resources.pictures.find(r => r.refKey === m.pictureRefKey)!.variants[0].content).toContain(assets[1].data)
+    const photos = ads.resources.pictures.find(r => r.refKey === m.pictureRefKey)!.variants
+    expect(photos[0].content).toContain(assets[1].data)
+    expect(photos[1]).toMatchObject({ name:'B', type:'B', representationType:'11',
+      description:'Document 2: $(MD_DOCUMENTS)\\Catalog\\pins.jpg' })
+    expect(photos[1].content).toContain(assets[0].data)
+    const plain = new AdsMapper({ emitExtensionRemark:false }).mapToAds(input)
+    expect(plain.resources.pictures).toEqual(ads.resources.pictures)
+    photos[1].type = 'A'
+    expect(validateAds(ads).valid).toBe(false)
     p.eplan_source!.manifest_items[0].locator = 'Different/pins.jpg'
-    expect(new AdsMapper().mapToAds(input).resources.pictures).toHaveLength(1)
+    const skipped = new AdsMapper().mapToAds(input).resources.pictures
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0].variants).toHaveLength(1)
+  })
+
+  it('orders verified image documents numerically and never wraps back to the primary photo', () => {
+    const p = variant('A', '24 V')
+    const numbers = Array.from({length:27}, (_, i) => String(27-i))
+    const keys = ['main', ...numbers]
+    p.eplan_source!.manifest_items = keys.map(n => ({
+      kind:n === 'main' ? 'picture' : 'document', role:n === 'main' ? 'picturefile' : 'externalDocument'+n,
+      locator:'Catalog/'+n+'.jpg', resolved:true,
+    }))
+    for (const n of numbers) p.eplan_source!.part.attributes.push(
+      ['P_ARTICLE_EXTERNAL_DOCUMENT_'+n, '$(MD_DOCUMENTS)/Catalog/'+n+'.jpg'])
+    p.image_asset_ids = keys
+    p.picture_files = keys.map(n => [n+'.jpg',n])
+    const input = pkg({ parts:[p], assets:keys.map(id => ({ id, asset_type:'image', metadata:{role:'picture'},
+      filename:id+'.jpg', mime_type:'image/jpeg', data:'/9j/AQ==' })) })
+    const mapper = new AdsMapper({emitExtensionRemark:false})
+    const { materials, resources } = mapper.mapToAds(input)
+    const photos = resources.pictures.find(r => r.refKey === materials[0].pictureRefKey)!.variants
+    expect(photos.map(v => v.type)).toEqual([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'AA', 'AB'])
+    expect(photos[2].description).toBe('Document 2: $(MD_DOCUMENTS)/Catalog/2.jpg')
+    expect(mapper.getReport()!.parts[0].facts.documentPictureVariantCount).toBe(27)
+    p.image_asset_ids = numbers
+    expect(mapper.mapToAds(input).materials[0].pictureRefKey).toBeUndefined()
   })
 
   it('子件按位置保留数量和变体，无法唯一匹配时不指定本地目标', () => {
@@ -1935,15 +1969,42 @@ describe('EPLAN 源模板与窗口宏', () => {
     v.ema_functions = []
     v.unresolved = []
     const { ads, facts } = convert(p)
-    expect(facts).toMatchObject({ graphicOnlyCount:1, pinlessSymbolCount:1, placedSymbolCount:0 })
+    expect(facts).toMatchObject({ graphicOnlyCount:1, pinlessSymbolCount:1, pinlessGroupCount:1, placedSymbolCount:0 })
     expect(ads.materials[0].macroRefKey).toBeUndefined()
     const s = ads.resources.symbols[0]
     expect(JSON.parse(s.variants[0].content!).pins).toEqual([])
     const c = JSON.parse(ads.resources.macros[0].variants[0].content!)
     expect(c.extra.edzGraphic.artwork).toEqual({refKey:s.refKey, variant:'A'})
     expect(c.graphs.every((g: { type:string }) => g.type !== 'symbol')).toBe(true)
+    expect(c.graphs.at(-1)).toMatchObject({ type:'group', children:['g4A1','g4A2'], wires:[] })
+    expect(c.graphs[0]).toMatchObject({ startPoint:[0,0], endPoint:[50,0] })
+    expect(c.graphs[1]).toMatchObject({ startPoint:[0,0], endPoint:[0,100] })
     ads.resources.symbols = []
     expect(validateAds(ads).valid).toBe(false)
+  })
+
+  it('keeps external labels in the group bounds, even with symbols and remarks off', () => {
+    const p = antenna(), v = p.variants![0]
+    v.ema_functions = []
+    v.unresolved = []
+    v.function_type = 4
+    v.symbol.prims.push({ Text:{ pos:{x:3,y:-1.7}, text:'ID', size:2, angle:90, anchor:'Right' } })
+    const mapper = new AdsMapper({emitSymbols:false, emitMacros:true, emitExtensionRemark:false})
+    const ads = unpackAds(packAds(mapper.mapToAds(pkg({parts:[p]}))))
+    expect(validateAds(ads).errors).toEqual([])
+    expect(ads.resources.symbols).toEqual([])
+    const window = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(window.content!)
+    expect(c.graphs[0]).toMatchObject({startPoint:[0,8.5], endPoint:[50,8.5]})
+    expect(c.graphs[2]).toMatchObject({position:[15,0], text:'ID', attrs:{fontSize:'15px', textAlign:'right'},
+      transform:{rotate:-90, originX:15, originY:0}})
+    expect(c.graphs[3].children).toEqual(['g4A1','g4A2','g4A3'])
+    expect(c.extra.edzGraphic.artwork).toBeUndefined()
+    for (const ids of [['g4A1','g4A1','g4A3'], ['g4A1','g4A2'], ['g4A1','g4A2',c.graphs[3].id]]) {
+      c.graphs[3].children = ids
+      window.content = JSON.stringify(c)
+      expect(validateAds(ads).valid).toBe(false)
+    }
   })
 
   it('EDZ retains A and B panel geometry under a single layout reference without renumbering', () => {

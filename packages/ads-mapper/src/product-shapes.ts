@@ -126,6 +126,8 @@ export interface ProductShape {
 }
 
 export interface ProductShapeOptions {
+  /** Fixed drawing dash length, in mm. Layouts default to three stroke widths. */
+  dashLengthMm?: number
   /** id 前缀，保证包内唯一 */
   prefix?: string
   /** 缺省描边色（厂商未给 color 时） */
@@ -162,10 +164,11 @@ function graphicAttrs(
 ): Record<string, unknown> {
   const stroke = p.color ? rgb(p.color) : (opts.stroke ?? DEFAULT_STROKE_PX.stroke)
   const widthMm = p.width && p.width > 0 ? p.width : (opts.strokeWidth ?? 0.25)
+  const dash = px(opts.dashLengthMm ?? widthMm * 3)
   return {
     stroke,
     'stroke-width': px(widthMm),
-    'stroke-dasharray': p.dashed ? `${px(widthMm * 3)},${px(widthMm * 3)}` : 'none',
+    'stroke-dasharray': p.dashed ? `${dash},${dash}` : 'none',
     'stroke-linecap': 'round',
     fill: filled ? stroke : 'none',
   }

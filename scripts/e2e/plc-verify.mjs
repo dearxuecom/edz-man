@@ -32,7 +32,18 @@ for (const file of files) {
       if (!drawing) continue
       assert.equal(variant.representationType, representations[drawing.functionType][0])
       assert.equal(variant.type, String.fromCharCode(65 + drawing.variantId))
-      assert(graphs.length && graphs.every(g => g.svg && g.type !== 'symbol'))
+      assert(graphs.length)
+      if (drawing.pinlessGroup) {
+        const group = graphs.find(g => g.id === drawing.pinlessGroup)
+        assert.equal(group?.type, 'group')
+        const members = graphs.filter(g => g !== group)
+        assert.deepEqual(group.children, members.map(g => g.id))
+        assert(members.every(g => g.transform && !['pin', 'symbol', 'group'].includes(g.type)))
+      } else {
+        const symbols = graphs.filter(g => g.type === 'symbol')
+        assert.equal(symbols.length, drawing.symbols ?? 0)
+        assert(graphs.every(g => g.svg || (g.type === 'symbol' && drawing.bindings.some(b => b.graphId === g.id))))
+      }
       assert.deepEqual(wires, [])
       assert.deepEqual(linkInfos, [])
       seen.add(variant)

@@ -275,6 +275,7 @@ export interface PartFacts {
   multilinePrimCount?: number
   renderedPrimCount?: number
   graphicOnlyCount?: number
+  pinlessGroupCount?: number
   pinlessSymbolCount?: number
   placedSymbolCount?: number
   sourceTemplateCount?: number
@@ -331,6 +332,7 @@ export interface PartFacts {
   layoutCount: number
   layoutVariantCount?: number
   pictureCount: number
+  documentPictureVariantCount?: number
   featureRowCount: number
   /** 宏内使用的系统符号名（去重） */
   macroSymbols: string[]
@@ -414,6 +416,7 @@ function summarizeCoverage(parts: PartReport[]) {
     accessoryPositions: 0, externalAccessories: 0, originalPictures: 0, declaredPictures: 0,
     mappedTemplates: 0, approximateTemplates: 0, describedTemplates: 0, signalConflicts: 0,
     schematicViews: 0, windowViews: 0, graphicOnlyViews: 0, pinlessSymbols: 0, placedSymbols: 0,
+    pinlessGroups: 0, documentPictureVariants: 0,
     multilinePrimitives: 0, renderedPrimitives: 0, decodedPins: 0, windowPins: 0,
     source3DViews: 0, layouts: 0, layoutVariants: 0, pictures: 0,
     plcBoxes: 0,
@@ -454,6 +457,8 @@ function summarizeCoverage(parts: PartReport[]) {
     counts.schematicViews += f.schematicViewCount ?? 0
     counts.windowViews += f.windowMacroVariantCount ?? 0
     counts.graphicOnlyViews += f.graphicOnlyCount ?? 0
+    counts.pinlessGroups += f.pinlessGroupCount ?? 0
+    counts.documentPictureVariants += f.documentPictureVariantCount ?? 0
     counts.pinlessSymbols += f.pinlessSymbolCount ?? 0
     counts.placedSymbols += f.placedSymbolCount ?? 0
     counts.multilinePrimitives += f.multilinePrimCount ?? 0
@@ -496,6 +501,7 @@ export function coverageLines(summary: ConvertReport['summary']): string[] {
     `模板映射到功能行 ${ratio(c.mappedTemplates, c.sourceTemplates)}，其中近似 ${c.approximateTemplates} 行，符号加说明 ${c.describedTemplates} 行，功能与信号冲突 ${c.signalConflicts} 行`,
     `多线符号图元绘制 ${ratio(c.renderedPrimitives, c.multilinePrimitives)}｜独立窗口宏视图 ${ratio(c.windowViews, c.schematicViews)}，其中无系统符号 ${c.graphicOnlyViews} 个`,
     `补充放置系统符号 ${c.placedSymbols} 个｜无端子视图关联独立符号 ${c.pinlessSymbols} 个`,
+    `无端子视图原生编组 ${c.pinlessGroups} 个｜主图资源内的附图变体 ${c.documentPictureVariants} 个`,
     `窗口宏端点 / 已解码原理图端点 ${ratio(c.windowPins, c.decodedPins)}｜布局 ${c.layouts} 个资源 / ${c.layoutVariants} 个变体｜主图 ${c.pictures}｜源 3D 视图 ${c.source3DViews}`,
     ...(c.plcViews ? [`PLC 原生盒子 ${c.plcNativeBoxes}/${c.plcBoxes}｜转为 DCP 的端点 ${c.plcAdaptedBases}｜带通道号的端点 ${c.plcChannels}｜原生属性 / 已写入地址 ${c.plcNativeAddresses}/${c.plcAddresses}｜地址冲突 ${c.plcAddressConflicts}`] : []),
     ...(c.plcViews ? [`PLC 窗口视图 ${c.plcViews}｜可见端点 ${c.plcPins}｜唯一匹配功能行 ${c.plcPinsWithUniqueRow}｜网络端点近似 ${c.plcNetworkPins}｜隐藏端点 ${c.plcHiddenPins}`] : []),

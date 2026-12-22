@@ -118,9 +118,9 @@ export function symbolBounds(prims: Prim[], includeText = false): Bounds | null 
  * 把符号图元拟合进物理尺寸（mm），输出左上原点、y 向下的 `Prim2d`。
  * 与 `front_view.rs::fit()` 等价：忽略 pins 与属性字段。
  */
-export function fitSymbol(symbol: UserSymbol, width: number, height: number): FitResult | null {
+export function fitSymbol(symbol: UserSymbol, width: number, height: number, opts: { includeText?: boolean } = {}): FitResult | null {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null
-  const b = symbolBounds(symbol.prims ?? [])
+  const b = symbolBounds(symbol.prims ?? [], opts.includeText)
   if (!b) return null
   const bw = b.maxX - b.minX
   const bh = b.maxY - b.minY

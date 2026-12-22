@@ -13,9 +13,17 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
-## Native 2D follow-up
+## Strict native coverage
 
-The [current audit](native-2d/README.md) covers the same 497 inputs as the [baseline](coverage.md). The converter placed symbols in 458 more views and recovered 122 references. The 77 pinless drawings remain a separate category. There are 17 files below the 90% threshold, including six with unrendered project tags and 12 with function issues. F18 is in both sets.
+The [latest file checks](strict-native/README.md) reached 463/497 (93.16%). A material now carries its supplemental images in the same picture resource as its primary photo. Each of the 77 pinless drawings has a native group. These groups have no electrical terminals. The remaining strict misses involve 22 files with view issues, nine with function issues and three with both.
+
+1. Check import and re-export of picture B on the three variants of HIR.931434001. Confirm that A stays the main photo and each secondary diagram survives.
+2. Check group selection and editing in F09 and HIR.943878301, including the outlying label, and verify that no terminal rows appear. Test with and without material remarks.
+3. Keep [schema proposals](ads-evolution.md) separate from the ADS 1.0 converter. Preserve deferred project tags and ambiguous function evidence until their values can be resolved.
+
+## Native 2D baseline
+
+The [earlier audit](native-2d/README.md) covers the same 497 inputs as the [baseline](coverage.md). The converter placed symbols in 458 more views and recovered 122 references. The 77 pinless drawings remain a separate category. There are 17 files below the 90% threshold, including six with unrendered project tags and 12 with function issues. F18 is in both sets.
 
 1. Check [the recovered objects](native-2d/coverage-references.csv) after importer editing and re-export. Confirm generic network sockets, grouped terminals, boxes and rotated labels retain their positions. Preserve the material rows.
 2. Test the [ADS proposals](ads-evolution.md) against the 77 pinless resources, 16 reconstructed outlines, 53 deferred tags and 36 secondary image links. Only fill tags from explicit project values.

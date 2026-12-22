@@ -219,7 +219,7 @@ export class AdsPackager {
 
     /** 资源类通用校验 */
     const checkResource = (
-      list: Array<{ refKey: string; name: string; representationType: unknown; folderPath: string[]; variants?: Array<{ name?: string; representationType?: unknown; content?: string; shapes?: string }> }>,
+      list: Array<{ refKey: string; name: string; representationType: unknown; folderPath: string[]; variants?: Array<{ name?: string; type?: string; representationType?: unknown; content?: string; shapes?: string }> }>,
       kind: string,
       expectRep: string,
     ) => {
@@ -247,8 +247,15 @@ export class AdsPackager {
           continue;
         }
         const reps = new Set<string>();
+        const pictureKeys = new Set<string>()
         for (const v of item.variants) {
-          reps.add(normRep(v.representationType ?? item.representationType));
+          const variantRep = normRep(v.representationType ?? item.representationType)
+          reps.add(variantRep)
+          if (kind === 'pictures' && variantRep === '11') {
+            const key = v.type ?? v.name ?? 'A'
+            if (typeof key !== 'string' || !key.trim() || pictureKeys.has(key)) errors.push(`${at} 主图变体重复或为空: ${key}`)
+            pictureKeys.add(key)
+          }
           if (v.shapes) this.checkShapes(v.shapes, `${at}/${v.name ?? 'A'}`, errors);
           if (v.content) this.checkContent(v.content, `${at}/${v.name ?? 'A'}`, errors);
         }
@@ -438,6 +445,12 @@ export class AdsPackager {
 
         const boxes: string[] = [];
         const dcps: string[] = [];
+        const grouped = (c.extra as { edzGraphic?: { pinlessGroup?: string } })?.edzGraphic?.pinlessGroup !== undefined
+        if (grouped) {
+          this.checkProductShapes(c.graphs.filter(g => g?.type !== 'group'), va, errors)
+          if ((c.wires as unknown[])?.length || (c.linkInfos as unknown[])?.length)
+            errors.push(va + ' 无端子编组不应包含连接')
+        }
         let symbolCount = 0;
         for (const [gi, g] of (c.graphs as Array<Record<string, unknown>>).entries()) {
           const ga = `${va} graphs[${gi}]`;
@@ -476,7 +489,7 @@ export class AdsPackager {
           if (hasSvg && !EA_WHITELIST.has(type)) {
             errors.push(`${ga} 不支持的 EA 基元类型: ${type}`);
           }
-          if (hasTransform && !hasSvg && !isText) {
+          if (hasTransform && !hasSvg && !isText && !grouped) {
             warnings.push(`${ga} 产品形态图元带 transform ⇒ 坐标按 px 原样透传（不换算），写 mm 会缩小 5 倍`);
           }
           if (type === 'dynamictext') {

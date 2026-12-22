@@ -8,13 +8,22 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## Strict native coverage follow-up
+
+The [497-file repeat test](strict-native/README.md) demonstrated two ADS 1.0 paths. The converter stores the original product photo as A and secondary diagrams on subsequent picture variants. It also converts each pinless view to a group of native lines, polylines, polygons and text. The following importer requirements still need live verification.
+
+| Issue | Recommendation | Acceptance test |
+|---|---|---|
+| Readers may display or re-export only picture A. The current diagram role is carried by the variant description. | Preserve all picture variants and support a typed role, source document number and a designated default. | Import and re-export all 36 associations. Compare the selected default, material variant, label and image bytes. |
+| A group is a graphical object. An independent macro can require an optional material link. | Allow a material to reference illustration windows without generating function rows. Retain ordered group membership and original unit transforms. | Reopen 77 windows, edit a child and move the group. Check that all 5,137 children remain associated and the material rows do not change. |
+
 ## Native 2D follow-up
 
 The [current converter](native-2d/README.md) emits ADS 1.0 system graphs and separate artwork resources. The following changes would improve editing across importers.
 
 | Observed limitation | Proposed ADS change | Acceptance check |
 |---|---|---|
-| 77 pinless drawings depend on the optional `edzGraphic.artwork` link. | Allow a window to reference an embedded symbol by package key, letter and insertion point. Declare illustration-only use. | Edit and reopen all 77 with no synthetic contacts and the same 5,137 shapes. |
+| The previous 77 pinless drawings depended on the optional `edzGraphic.artwork` link. | Allow a window to reference an embedded symbol by package key, letter and insertion point. Declare illustration-only use. | Edit and reopen all 77 with no synthetic contacts and the same 5,137 shapes. |
 | 410 frames remain polygons, including 16 reconstructed from selection extents. | Give a frame a geometric origin independent of a DCP or PCP. Record whether a border was drawn or inferred. | Resize an empty frame. Its scope, origin and source status survive without adding a material row. |
 | Generic network and optical symbols retain port names but lose specialized glyphs. Six sockets have one measured point and multiple logical terminals. | Support distinct port glyphs and an ordered list of logical slots per physical anchor. | Retain the literal range `1-8` and each F09 terminal list without creating extra pin positions. |
 | 53 dynamic fields require project data. | Persist a typed placeholder with its position, orientation and value source. | Reopening the library preserves an empty placeholder. A supplied project value renders at the same position. |

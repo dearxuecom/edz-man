@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[Strict native coverage](strict-native/README.md)** · [497 files](strict-native/coverage-files.csv) · [77 pinless groups](strict-native/coverage-pinless.csv) · [36 picture associations](strict-native/coverage-pictures.csv). Strict coverage reached 463 of 497 files (93.16%). All 36 supplemental images have native links. The 77 grouped illustrations remain outside the electrical-symbol count.
+
 **[Native editable 2D conversion](native-2d/README.md)** · [535 views](native-2d/coverage-views.csv) · [122 recovered references](native-2d/coverage-references.csv) · [497 file results](native-2d/coverage-files.csv). Of 855 schematics, 778 now contain placed symbols. Another 77 have pinless artwork. Across files, 480 pass all applicable groups and 445 pass with the stricter symbol and picture requirements.
 
 **[Previous 497-file coverage audit](coverage.md)** · [Per-file scores](coverage-files.csv) · [Field inventory](coverage-fields.csv) · [Exceptions](coverage-review.csv). All six pooled rates exceed 90%. Across individual files, 466 passed every applicable group and 31 need review. Only 320 of 855 schematics contain ADS symbols. When schematic symbols and native picture links are required, 282 files pass.
@@ -53,7 +55,7 @@ Use the original EDZ as the reference. Match every part and variant to the inten
 
 **Proposed measure.** For each file and group, divide the number of source items correctly represented in usable ADS fields or resources by the source count. Count each item once. Keep approximations, values found only in remarks and missing items separate. A picture of a terminal cannot count as terminal data.
 
-Aim for **at least 90% in each applicable group**, with every part and variant accounted for and a valid ADS file. Record zero source items as N/A only after checking the source. Leave an unknown count pending. A failed extraction cannot shrink the denominator. Report results per file so a large package cannot hide a weak one. A claim across a sample set requires evidence for all six groups somewhere in the set. The [local audit](native-2d/README.md) measures these groups with the limitations listed there. **The target is still open for 17 files.**
+Aim for **at least 90% in each applicable group**, with every part and variant accounted for and a valid ADS file. Record zero source items as N/A only after checking the source. Leave an unknown count pending. A failed extraction cannot shrink the denominator. Report results per file so a large package cannot hide a weak one. A claim across a sample set requires evidence for all six groups somewhere in the set. The [local audit](strict-native/README.md) measures these groups with the limitations listed there. **17 files need review under the regular rule and 34 under the strict rule.**
 
 ## What we verified
 

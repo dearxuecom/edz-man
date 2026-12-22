@@ -6,6 +6,7 @@ import { matchesBoxBorder, type SymbolGeometry } from './geometry.js'
 import { macroRepFromEplanFuncType, macroVariantLetter, repCodeFromEplanFuncType } from './representation.js'
 import { LIB_IEC, LIB_SPECIAL } from './symbol-rename.js'
 import { SYMBOL_NUMBER_ENTRIES } from './symbol-number-data.js'
+import { IDENTITY_TRANSFORM_PX } from './product-shapes.js'
 
 type Reference = NonNullable<EplanVariant['library_anchors']>[number]['source']
 type PortGroup = NonNullable<ReturnType<ReturnType<typeof groupedPorts>['get']>>[number]
@@ -477,6 +478,7 @@ export function checkDrawingBindings(
         symbols: number
         resolved: string[]
         artwork?: { refKey: string; variant: string }
+        pinlessGroup?: string
       }
     }
   )?.edzGraphic
@@ -492,6 +494,18 @@ export function checkDrawingBindings(
   )
     return false
   const ids = new Map(graphs.map((g) => [g?.id, g]))
+  if (d.pinlessGroup !== undefined) {
+    const group = ids.get(d.pinlessGroup)
+    const children = graphs.filter((g) => g !== group)
+    if (
+      !group || group.type !== 'group' || d.symbols !== 0 ||
+      !Array.isArray(group.wires) || group.wires.length ||
+      !Array.isArray(group.children) || group.children.length !== children.length || children.length < 2 ||
+      Object.entries(IDENTITY_TRANSFORM_PX).some(([k, n]) => group.transform?.[k as keyof typeof IDENTITY_TRANSFORM_PX] !== n) ||
+      children.some((g, i) => !g || group.children![i] !== g.id || g.svg != null ||
+        !['line', 'polyline', 'polygon', 'circle', 'text'].includes(g.type))
+    ) return false
+  }
   const used = new Set<string>()
   const objects = new Set<string>()
   let count = 0
@@ -501,7 +515,7 @@ export function checkDrawingBindings(
     used.add(g.id)
     objects.add(b.object)
     if (b.role === 'outline') {
-      if (g.type !== 'polygon' || !g.svg) return false
+      if (g.type !== 'polygon' || (d.pinlessGroup ? !Array.isArray(g.points) : !g.svg)) return false
       continue
     }
     const s = g.symbolInfo

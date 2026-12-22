@@ -54,6 +54,7 @@ import type {
   AdsMaterialFeatureItem,
   AdsMaterialOtherAttributes,
   AdsPackage,
+  AdsPictureVariant,
   AdsResources,
   AdsSeries,
   AdsSymbol,
@@ -644,6 +645,7 @@ export class AdsMapper {
     if (this.opts.emitPictures) {
       const documents = documentRefs(part).filter(d => /^\$\(MD_DOCUMENTS\)[\\/].*\.(?:png|jpe?g)$/i.test(d.locator))
       const supplemental = new Set<string>()
+      const diagrams: { number: string; variant: AdsPictureVariant }[] = []
       for (const doc of documents) {
         const path = doc.locator.replace(/\\/g, '/').split('/').slice(1).join('/').toLowerCase()
         const bindings = part.picture_files?.filter(([name]) => name.toLowerCase() === path.split('/').pop())
@@ -659,8 +661,11 @@ export class AdsMapper {
         }
         const name = withExt(baseName + '_doc' + doc.number, extOfMime(image.mime_type))
         const refKey = symbolKey(folder, name, this.seq.alloc('picture', folder, name))
+        const variant = pictureVariant(toDataUrl(image.data, image.mime_type!))
+        // Preserve standalone documents for readers that only display the first photo.
         pictures.push({ refKey, name, description: doc.label, representationType: '11', type: 1,
-          folderPath: folder, variants: [pictureVariant(toDataUrl(image.data, image.mime_type!))] })
+          folderPath: folder, variants: [variant] })
+        diagrams.push({ number: doc.number, variant: { ...variant, description: doc.label } })
         ;(out.documentPictures ??= []).push({ number: doc.number, refKey })
       }
       const original = this.originalPicture(part)
@@ -677,6 +682,13 @@ export class AdsMapper {
         const name = withExt(baseName, ext)
         const seq = this.seq.alloc('picture', folder, name)
         const refKey = symbolKey(folder, name, seq)
+        // Only the material's own pictureRefKey is native. Keep A untouched,
+        // then bind the verified diagrams in source document number order.
+        const variants = [pictureVariant(toDataUrl(asset.data, asset.mime_type || 'image/png'))]
+        for (const doc of diagrams.sort((a, b) => Number(a.number) - Number(b.number))) {
+          const letter = pictureLetter(variants.length)
+          variants.push({ ...doc.variant, name: letter, type: letter })
+        }
         pictures.push({
           refKey,
           name,
@@ -684,7 +696,7 @@ export class AdsMapper {
           representationType: '11',
           type: 1,
           folderPath: folder,
-          variants: [pictureVariant(toDataUrl(asset.data, asset.mime_type || 'image/png'))],
+          variants,
         })
         out.pictureRefKey = refKey
       } else {
@@ -1486,6 +1498,7 @@ export class AdsMapper {
         multilinePrimCount: schematic.reduce((n, v) => n + (v.function_type === 1 ? v.symbol?.prims?.length ?? 0 : 0), 0),
         renderedPrimCount: refs.renderedPrimCount ?? 0,
         graphicOnlyCount: refs.windowMacro?.graphicCount ?? 0,
+        pinlessGroupCount: refs.windowMacro?.graphics?.filter(v => v.grouped).length ?? 0,
         pinlessSymbolCount: refs.windowMacro?.graphics?.filter(v => v.pinless).length ?? 0,
         placedSymbolCount: refs.windowMacro?.graphics?.reduce((n, v) => n + v.symbols, 0) ?? 0,
         ...(refs.approximateRowIds?.length && { approximateRowCount: refs.approximateRowIds.length }),
@@ -1537,6 +1550,7 @@ export class AdsMapper {
         layoutCount: refs.layoutRefKey ? 1 : 0,
         layoutVariantCount: refs.layoutVariantCount ?? 0,
         pictureCount: refs.pictureRefKey ? 1 : 0,
+        documentPictureVariantCount: refs.pictureRefKey ? refs.documentPictures?.length ?? 0 : 0,
         featureRowCount: featureRows.length,
         componentCount: refs.componentRows?.length ?? 0,
         componentQuantityCount: refs.componentRows?.filter(r => r.quantity).length ?? 0,
@@ -2015,6 +2029,13 @@ export class AdsMapper {
 /** 变体名：A, B, C…（平台首变体缺省 'A'） */
 function variantName(i: number): string {
   return String.fromCharCode(65 + (i % 26))
+}
+
+// ADS picture variant names are free-form. Do not wrap back to the primary A.
+function pictureLetter(index: number): string {
+  let name = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = variantName(n - 1) + name
+  return name
 }
 
 export interface MapResult {

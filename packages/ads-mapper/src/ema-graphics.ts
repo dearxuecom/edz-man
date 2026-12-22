@@ -1,9 +1,28 @@
-import type { AdsMacroVariant } from './types/ads.js'
+import type { AdsMacroGraphJson, AdsMacroVariant } from './types/ads.js'
 import type { EplanVariant, Part, Prim, XY } from './types/intermediate.js'
-import { symbolToEaShapes } from './geometry.js'
+import { fitSymbol, symbolToEaShapes, type SymbolGeometry } from './geometry.js'
+import { IDENTITY_TRANSFORM_PX, prim2dToProductShapes } from './product-shapes.js'
 import { macroRepFromEplanFuncType, macroVariantLetter, isSchematicRep } from './representation.js'
 import { addEnvelopes, editableDrawing } from './ema-editable.js'
 import { groupedPorts } from './ema-connections.js'
+
+// No system master is needed to select an illustration. Convert the entire
+// window to product coordinates in px, including text alignment and rotation.
+// Use the measured dimensions at 1:1. Reject any lost or renumbered primitives.
+function groupArtwork(v: EplanVariant, prims: Prim[], geo: SymbolGeometry, prefix: string) {
+  // The window origin includes text outside the frame. Layout fitting normally
+  // ignores those labels, which would shift the whole group by half the margin.
+  const model = fitSymbol({ ...v.symbol, prims }, geo.width, geo.height, { includeText: true })
+  if (!model || model.scale !== 1 || model.prims.length !== prims.length) return
+  const children = prim2dToProductShapes(model.prims, { prefix, dashLengthMm: 1 })
+  if (children.length < 2 || children.length !== geo.shapes.length ||
+      children.some((g, i) => g.id !== geo.shapes[i].id || g.type !== geo.shapes[i].type)) return
+  const group: AdsMacroGraphJson = {
+    id: prefix + '_group', type: 'group', transform: { ...IDENTITY_TRANSFORM_PX },
+    macroInfo: {}, hideType: 0, children: children.map(g => g.id), wires: [],
+  }
+  return { id: group.id, graphs: [...children, group] }
+}
 
 // A drawing can coexist with verified electrical variants. It stays in the
 // independent window resource, never in a material's feature-producing macro.
@@ -18,7 +37,7 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
   })
   const path = sources[0]?.macro_source?.path
   const views: { functionType: number; variantId: number; omittedFields: number; unresolved: number
-    symbols: number; resolved: string[]; pinless: boolean }[] = []
+    symbols: number; resolved: string[]; pinless: boolean; grouped: boolean }[] = []
   if (!path?.toLowerCase().endsWith('.ema') || sources.some(v => v.macro_source?.path !== path)) {
     return { variants, views }
   }
@@ -50,12 +69,13 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
     const { graphs, bindings, symbols, resolved } = editableDrawing(v, prims, geo, prefix, groups.get(v) ?? [])
     const unresolved = (v.unresolved?.length ?? 0) - resolved.length
     // A definition without contacts cannot be placed as a PLCC or DC.
-    // Supply a separately selectable, pinless vector symbol instead.
+    // Keep the group independent of optional standalone symbol export.
     const pinless = !symbols && !unresolved && !v.symbol.pins?.length &&
       !v.connection_markers?.length && !v.devices?.length &&
       (v.ema_functions ?? []).every(r => bindings.some(b => b.object === r.object && b.role === 'outline'))
+    const group = pinless ? groupArtwork(v, prims, geo, prefix) : undefined
     const view = { functionType: v.function_type, variantId: v.variant_id,
-      omittedFields, symbols, resolved, unresolved, pinless: false }
+      omittedFields, symbols, resolved, unresolved, pinless: false, grouped: !!group }
     // Local EMA coordinates in mm. Keep the shift alongside these records
     // so they stay usable when the optional material extension is disabled.
     // A hidden contact must not create visible ink, a wire or a physical pin.
@@ -64,8 +84,9 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
           unnamed: p.unnamed, description: p.description }] : [])
     const extra = { edzGraphic: { functionType: v.function_type, variantId: v.variant_id,
       omittedFields, symbols, resolved, unresolved, originShift: geo.originShift, bindings,
+      ...(group && { pinlessGroup: group.id }),
       ...(tagFields.length && { tagFields }), ...(anchors.length && { anchors }) } }
-    const content = JSON.stringify({ graphs, wires: [], linkInfos: [], defs: [], extra })
+    const content = JSON.stringify({ graphs: group?.graphs ?? graphs, wires: [], linkInfos: [], defs: [], extra })
     const window = { name, type: name, representationType, content }
     view.pinless = pinless && !!artwork?.(v, prims, window)
     variants.push(window)

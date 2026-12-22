@@ -315,6 +315,30 @@ def same_picture(tiff, png):
                 and src.info.get("icc_profile") == dst.info.get("icc_profile") and src.tobytes() == dst.tobytes())
 
 
+def picture_set(material, pictures):
+    """Follow only the native material link. The first image remains the product photo."""
+    picture = pictures.get(material.get("pictureRefKey"), {})
+    variants = picture.get("variants", [])
+    if not variants:
+        return {}, {}
+    if str(picture["representationType"]) != "11":
+        raise ValueError("Expected a material picture resource")
+    names, documents = set(), {}
+    for i, v in enumerate(variants):
+        key = v.get("type")
+        if (not key or key != v.get("name") or key in names or (i == 0 and key != "A")
+                or str(v.get("representationType")) != "11"):
+            raise ValueError("Invalid or ambiguous picture variant")
+        names.add(key)
+        if i:
+            label = v.get("description", "")
+            hashes = image_hashes({"variants": [v]})
+            if not label or label in documents or len(hashes) != 1:
+                raise ValueError("Ambiguous picture document")
+            documents[label] = (key, hashes[0])
+    return {"variants": variants[:1]}, documents
+
+
 def macro_content(v, bound):
     content = json.loads(v["content"])
     items = content.get("graphs", [])
@@ -323,7 +347,8 @@ def macro_content(v, bound):
     result = dict(graphs=len(items), symbols=symbols)
     if drawing is not None:
         if (bound or not items or symbols != drawing.get("symbols", 0) or content.get("wires") or content.get("linkInfos")
-                or not all(g.get("svg") or g.get("type") == "symbol" for g in items)
+                or not all(g.get("svg") or g.get("type") == "symbol" or
+                           (drawing.get("pinlessGroup") and g.get("transform")) for g in items)
                 or len({g["id"] for g in items}) != len(items)
                 or drawing["functionType"] not in (1, 2, 4)
                 or v["representationType"] != VIEW_TYPE[drawing["functionType"]]
@@ -346,6 +371,8 @@ def resources(article, material, other, index, photos, views, detail):
     counts = detail["counts"]
     ext = other.get("edzImport", {})
     links = list(ext.get("documentPictures", []))
+    primary, documents = picture_set(material, index["pictures"])
+    detail["document_pictures"] = []
     for key, value in article.items():
         if not re.fullmatch(r"P_ARTICLE_EXTERNAL_DOCUMENT_\d+", key) or not value.strip():
             continue
@@ -357,26 +384,31 @@ def resources(article, material, other, index, photos, views, detail):
         elif locator.lower().endswith((".jpg", ".jpeg", ".png")):
             counts["document_images"] += 1
             number = key.rsplit("_", 1)[1]
-            options = [r for r in links if r["number"] == number]
-            if len(options) != 1:
-                continue
-            link = options[0]
-            links.remove(link)
-            ref = link["refKey"]
+            label = f"Document {number}: {locator}"
             expected = resolve(photos, locator)
-            picture = index["pictures"].get(ref, {})
-            counts["document_image_match"] += bool(expected and ref != material.get("pictureRefKey")
-                and picture.get("description") == f"Document {number}: {locator}"
-                and image_hashes(picture) == [expected])
-    counts["extra_document_links"] += len(links)
+            letter, digest = documents.pop(label, ("", None))
+            native = bool(expected and digest == expected)
+            counts["document_native_match"] += native
+            options = [r for r in links if r["number"] == number]
+            standalone = False
+            if len(options) == 1:
+                links.remove(options[0])
+                ref = options[0]["refKey"]
+                picture = index["pictures"].get(ref, {})
+                standalone = bool(expected and ref != material.get("pictureRefKey")
+                                  and picture.get("description") == label and image_hashes(picture) == [expected])
+            counts["document_standalone_match"] += standalone
+            counts["document_image_match"] += native or standalone
+            detail["document_pictures"].append(dict(number=number, locator=locator, picture=material.get("pictureRefKey"),
+                                                    letter=letter, sha256=expected, native=native, standalone=standalone))
+    counts["extra_document_links"] += len(links) + len(documents)
     photo = article.get("P_ARTICLE_PICTUREFILE")
     if photo:
         counts["images"] += 1
-        picture = index["pictures"].get(material.get("pictureRefKey"), {})
         original = resolve(photos, photo)
         tiff = index.get("tiffs", {}).get(original)
         pngs = [] if tiff is not None else None
-        hashes = image_hashes(picture, pngs)
+        hashes = image_hashes(primary, pngs)
         matched = bool(original and hashes == [original])
         counts["originals"] += matched
         detail["picture"] = dict(locator=photo, original=original, saved=hashes, matched=matched)
@@ -406,6 +438,8 @@ def resources(article, material, other, index, photos, views, detail):
                     counts["converted_views"] += bool(result["symbols"])
                     counts["converted_symbols"] += result["symbols"]
                     counts["pinless_views"] += result["artwork"]
+                    counts["pinless_groups"] += bool(result["pinless_group"])
+                    counts["group_shapes"] += result["group_shapes"]
                     counts["resolved_references"] += result["recovered"]
                 supplied = result.pop("anchors")
                 expected = []
@@ -1231,6 +1265,8 @@ def compare(path, output, check_earth=False, check_pictures=False):
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
              for kind in ("pictures", "macros", "layouts", "symbols")}
+    if len(index["pictures"]) != len(ads["resources"]["pictures"]):
+        raise ValueError("Duplicate picture resource key")
     index["tiffs"] = tiffs
     index["drawings"] = drawings
     materials, targets = defaultdict(list), defaultdict(list)

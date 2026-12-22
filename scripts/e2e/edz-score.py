@@ -78,16 +78,19 @@ def outcome(matched, total):
     return "N/A" if not total else "pass" if 10 * matched >= 9 * total else "review"
 
 
-def stricter_checks(scores, clean_drawings, document_links):
+def stricter_checks(scores, clean_drawings, document_links, native_documents=0):
     # An importer can discard extension-only image bindings. Some applications
     # also require schematic symbols, even when the source graphics survived.
     views, view_total = scores["views"]
     images, image_total = scores["images"]
+    require(0 <= native_documents <= document_links <= images, "Invalid native document evidence")
+    native_images = images - document_links + native_documents
     stricter = dict(scores, views=(views - clean_drawings, view_total),
-                    images=(images - document_links, image_total))
+                    images=(native_images, image_total))
     failures = [g for g, pair in stricter.items() if outcome(*pair) == "review"]
     return dict(views_with_symbols_or_layout=views - clean_drawings,
                 primary_images_ok=images - document_links,
+                native_images_ok=native_images,
                 stricter_result="review" if failures else "pass", stricter_below_90=" + ".join(failures))
 
 
@@ -132,7 +135,7 @@ def score(manifest, converted, audit):
     row.update(result="review" if failed else "pass", below_90=" + ".join(failed),
                warnings=len(converted["validation"]["warnings"]), unresolved=unresolved, omitted_tags=omitted)
     row.update({k: c[k] for k in DETAILS})
-    row.update(stricter_checks(scores, clean_drawings, c["document_image_match"]))
+    row.update(stricter_checks(scores, clean_drawings, c["document_image_match"], c["document_native_match"]))
     row["input_sha256"] = audit["sha256"]
     return row, review
 
@@ -165,6 +168,39 @@ def native_views(row, audit, baseline):
     return views, references
 
 
+def strict_resources(row, audit, previous):
+    """Require both native and legacy resources without counting either twice."""
+    name = row["file"]
+    c = Counter(audit["counts"])
+    require(row["input_sha256"] == previous["input_sha256"], f"{name}: strict baseline mismatch")
+    for group in GROUPS:
+        require(row[group + "_total"] == int(previous[group + "_total"])
+                and row[group + "_ok"] >= int(previous[group + "_ok"]), f"{name}: {group} regression")
+    require(row["views_with_symbols_or_layout"] >= int(previous["views_with_symbols_or_layout"]),
+            f"{name}: electrical view regression")
+    groups, pictures = [], []
+    for d in audit["details"]:
+        item = dict(file=name, part=d["part"], variant=d["variant"])
+        for view in d["matched_views"]:
+            if view.get("pinless_group"):
+                require(view["artwork"] and view["kind"] == "drawing" and view["symbols"] == 0
+                        and view["group_shapes"] >= 2, f"{name}: invalid pinless view")
+                groups.append(dict(**item, source=view["source"], group_id=view["pinless_group"],
+                                   shapes=view["group_shapes"], outlines=view["outlines"],
+                                   omitted_tags=view["omitted_fields"]))
+        for doc in d["document_pictures"]:
+            require(doc["native"] and doc["standalone"] and doc["letter"] and doc["letter"] != "A"
+                    and doc["picture"] and doc["sha256"], f"{name}: incomplete document evidence")
+            pictures.append(dict(**item, **doc))
+    require(len(groups) == c["pinless_groups"] == int(previous["pinless_views"])
+            and sum(g["shapes"] for g in groups) == c["group_shapes"], f"{name}: incomplete pinless groups")
+    require(len(pictures) == c["document_native_match"] == c["document_standalone_match"]
+            == int(previous["document_image_match"]), f"{name}: incomplete supplemental pictures")
+    row.update(previous_strict=previous["stricter_result"], pinless_groups=len(groups),
+               group_shapes=c["group_shapes"], native_documents=len(pictures))
+    return groups, pictures
+
+
 def write_csv(path, rows, keys):
     with path.open("w", newline="", encoding="utf-8") as f:
         table = csv.DictWriter(f, fieldnames=keys, lineterminator="\n")
@@ -178,11 +214,18 @@ def main():
     cli.add_argument("--require-90", action="store_true")
     cli.add_argument("--native-2d", action="store_true",
                      help="Compare against the original 497-file drawing audit and export placements and references")
+    cli.add_argument("--strict-native", action="store_true",
+                     help="Also require all pinless groups, native document variants and 90%% strict file coverage")
     cli.add_argument("--manifest", type=Path, default=Path("docs/ads-90/completion-files.csv"))
     cli.add_argument("output", type=Path)
     cli.add_argument("conversion", type=Path)
     cli.add_argument("inventories", nargs="+", type=Path)
     args = cli.parse_args()
+    if args.strict_native:
+        args.native_2d = True
+        with Path("docs/ads-90/native-2d/coverage-files.csv").open(encoding="utf-8") as f:
+            previous = keyed(csv.DictReader(f))
+        pinless, pictures = [], []
     with args.manifest.open(encoding="utf-8") as f:
         expected = keyed(csv.DictReader(f))
 
@@ -194,6 +237,8 @@ def main():
     converted = keyed(load([args.conversion]))
     inspected = keyed(load(args.inventories))
     require(expected and expected.keys() == converted.keys() == inspected.keys(), "Missing or unexpected files")
+    if args.strict_native:
+        require(previous.keys() == expected.keys(), "Strict baseline inputs differ")
     if args.native_2d:
         with Path("docs/ads-90/coverage-files.csv").open(encoding="utf-8") as f:
             baseline = keyed(csv.DictReader(f))
@@ -206,6 +251,10 @@ def main():
             drawings, refs = native_views(row, inspected[name], baseline[name])
             views.extend(drawings)
             references.extend(refs)
+        if args.strict_native:
+            groups, docs = strict_resources(row, inspected[name], previous[name])
+            pinless.extend(groups)
+            pictures.extend(docs)
         rows.append(row)
         review.extend(issues)
         for name_scope, field in inspected[name]["fields"].items():
@@ -222,6 +271,16 @@ def main():
     require(sum(f["all"] for f in fields.values()) == sum(int(r["attributes"]) for r in expected.values()),
             "Incomplete field breakdown")
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.strict_native:
+        def view_keys(items):
+            return Counter((r["file"], r["part"], str(r["variant"]), r["source"]) for r in items)
+        with Path("docs/ads-90/native-2d/coverage-views.csv").open(encoding="utf-8") as f:
+            require(view_keys(pinless) == view_keys(v for v in csv.DictReader(f) if v["kind"] == "pinless"),
+                    "Pinless source variants changed")
+        require(pinless and pictures, "Missing group or picture inventory")
+        write_csv(args.output / "coverage-pinless.csv", pinless, pinless[0].keys())
+        write_csv(args.output / "coverage-pictures.csv", pictures, pictures[0].keys())
+        print(f"{len(pinless)} pinless groups, {len(pictures)} native picture variants")
     if args.native_2d:
         require(views and references, "Missing native 2D evidence")
         write_csv(args.output / "coverage-views.csv", views, views[0].keys())
@@ -237,8 +296,11 @@ def main():
               "file part variant group source position reason row plug pin signal unresolved omitted_tags".split())
     passed = sum(r["result"] == "pass" for r in rows)
     print(f"{passed}/{len(rows)} files passed all applicable groups")
-    print(f"{sum(r['stricter_result'] == 'pass' for r in rows)}/{len(rows)} also passed "
+    strict = sum(r["stricter_result"] == "pass" for r in rows)
+    print(f"{strict}/{len(rows)} also passed "
           "requiring schematic symbols and excluding extension-only image bindings")
+    if args.strict_native and 10 * strict < 9 * len(rows):
+        return 2
     return 2 if args.require_90 and passed != len(rows) else 0
 
 

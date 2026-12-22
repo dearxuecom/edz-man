@@ -1,5 +1,7 @@
 # Editable 2D symbols in EDZ → ADS
 
+> This is the baseline for the [strict native coverage audit](../strict-native/README.md). The follow-up adds native picture variants and pinless vector groups.
+
 [535 schematic views](coverage-views.csv) · [122 source references](coverage-references.csv) · [497 files](coverage-files.csv) · [Six groups](coverage-groups.csv) · [Remaining exceptions](coverage-review.csv) · [Field inventory](coverage-fields.csv)
 
 **778 of 855 schematics now contain placed ADS symbols (90.99%).** The converter added 5,124 system symbol instances in 458 previously graphics-only views. The other 77 source views supply no terminals. They retain editable vectors and a separate pinless symbol resource. They still count as zero electrical placements.
