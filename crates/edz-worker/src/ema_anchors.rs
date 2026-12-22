@@ -26,9 +26,24 @@ fn layout(master: &str) -> Option<(&'static str, Vec<Slot>)> {
         "SPECIAL/391/2" => ("DCPM", vec![(0, -4, DOWN)]),
         "SPECIAL/22/0" => ("DCP2", vec![(0, 3, UP), (0, -1, DOWN)]),
         "SPECIAL/22/2" => ("DCP2", vec![(0, -4, DOWN), (0, 1, UP)]),
+        // PLCBCPNG is a single hidden bus contact. A range such as "1-8"
+        // is its literal designation, never eight coincident terminals.
+        "SPECIAL/36/2" => ("PLCBCPNG", vec![(0, -4, DOWN)]),
+        "SPECIAL/385/2" => ("PLCCPPO", vec![(0, -4, DOWN)]),
+        "SPECIAL/408/2" => ("DCPP3", vec![(0, -4, DOWN)]),
+        "SPECIAL/427/0" => ("D2DCPNG", vec![(0, 0, UP), (0, -12, DOWN)]),
+        "SPECIAL/512/6" => ("D2DCP1S", vec![(0, 0, DOWN), (4, 0, DOWN)]),
+        "SPECIAL/529/0" => (
+            "D4DCPNGI",
+            vec![(0, 0, UP), (0, -12, DOWN), (4, -12, DOWN), (8, -12, DOWN)],
+        ),
+        "SPECIAL/43/0" => ("PLCCP2", vec![(0, 3, UP), (0, -1, DOWN)]),
+        "SPECIAL/43/2" => ("PLCCP2", vec![(0, -4, DOWN), (0, 1, UP)]),
+        "SPECIAL/43/3" => ("PLCCP2", vec![(2, 0, RIGHT), (-2, 0, LEFT)]),
         "SPECIAL/38/2" => ("DCPNG", vec![(0, 0, DOWN)]),
         "SPECIAL/236/0" => ("NWBCP", vec![(0, 4, UP)]),
         "SPECIAL/236/2" => ("NWBCP", vec![(0, -4, DOWN)]),
+        "SPECIAL/236/3" => ("NWBCP", vec![(4, 0, RIGHT)]),
         "SPECIAL/260/6" => ("NWB5CPPO", row(5)),
         "SPECIAL/264/6" => ("NWB9CPPO", row(9)),
         "SPECIAL/265/6" => ("NWB10CPPO", row(10)),
@@ -40,6 +55,35 @@ fn layout(master: &str) -> Option<(&'static str, Vec<Slot>)> {
         "SPECIAL/64/0" => ("TLRU", vec![(0, 0, DOWN), (0, 0, LEFT), (2, 0, RIGHT)]),
         "SPECIAL/66/0" => ("TOUR", vec![(0, 0, DOWN), (0, 0, UP), (2, 0, RIGHT)]),
         "IEC_symbol/1/0" => ("S", vertical()),
+        "IEC_symbol/1/3" => ("S", vec![(4, 0, RIGHT), (-4, 0, LEFT)]),
+        "IEC_symbol/195/0" => ("SH", vertical()),
+        "IEC_symbol/195/3" => ("SH", vec![(4, 0, RIGHT), (-4, 0, LEFT)]),
+        "IEC_symbol/56/0" => (
+            "G22",
+            vec![(0, 8, UP), (0, -8, DOWN), (16, 8, UP), (16, -8, DOWN)],
+        ),
+        "IEC_symbol/312/0" => (
+            "A3FILTER",
+            vec![
+                (0, 4, UP),
+                (0, -4, DOWN),
+                (8, 4, UP),
+                (8, -4, DOWN),
+                (16, 4, UP),
+                (16, -4, DOWN),
+            ],
+        ),
+        "IEC_symbol/1025/0" => (
+            "G33",
+            vec![
+                (0, 8, UP),
+                (0, -8, DOWN),
+                (8, 8, UP),
+                (8, -8, DOWN),
+                (16, 8, UP),
+                (16, -8, DOWN),
+            ],
+        ),
         "IEC_symbol/2/0" => ("O", vertical()),
         "IEC_symbol/35/0" => ("SSD", vertical()),
         "IEC_symbol/50/0" => ("F1", vertical()),
@@ -133,6 +177,8 @@ fn usable(r: &Value, name: &str, count: usize) -> bool {
     }
     if anonymous(r) {
         return name == "NWBCP"
+            || (matches!(name, "PLCBCPNG" | "PLCCPPO")
+                && r["plug"].as_str().is_some_and(|s| !s.trim().is_empty()))
             || r["master"]
                 .as_str()
                 .is_some_and(|m| m.starts_with("IEC_symbol/"));

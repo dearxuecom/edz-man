@@ -72,13 +72,23 @@ fn scope(el: &Element) -> XmlScope {
                 "P_ARTICLE_DESCR2",
                 "P_ARTICLE_DESCR3",
                 "P_ARTICLE_NOTE",
+                // Parts and variants both use the EPLAN multilingual grammar.
+                // Keep all entries beside the readable value used in ADS.
+                "P_ARTICLE_QUANTITYUNIT",
+                "P_ARTICLE_CONNECTIONCROSSSECTION",
+                "P_ARTICLE_CONNECTIONMETHOD",
+                "P_ARTICLE_CONTACTTYPE",
+                "P_ARTICLE_DESIGN",
+                "P_ARTICLE_CABLEDESIGNATION",
             ],
         ),
         component_positions: records(el, &["assemblyposition", "componentposition"], &[]),
+        construction_positions: records(el, &["constructionPosition"], &[]),
         properties: records(
             el,
-            &["userproperty", "freeproperty"],
+            &["userproperty", "freeproperty", "attributeposition"],
             &[
+                "P_ARTICLE_ATTRIBUTE_VALUE",
                 "P_ARTICLE_FREE_DATA_DESCRIPTION",
                 "P_ARTICLE_FREE_DATA_NEWVALUE",
                 "P_ARTICLE_FREE_DATA_VALUE",
@@ -348,6 +358,8 @@ impl Inventory {
 struct Collector {
     // An identifier may have more than one definition. Never choose by file order.
     definitions: HashMap<String, Option<PropertyDefinition>>,
+    terminals: HashMap<String, Option<Vec<XmlRecord>>>,
+    constructions: HashMap<String, Option<Vec<XmlRecord>>>,
     sources: Vec<(String, EplanSource)>,
     manifest: HashMap<String, Option<Vec<ManifestItem>>>,
     used: usize,
@@ -362,6 +374,31 @@ impl Collector {
     }
 
     fn visit(&mut self, el: &Element, root: &Element) -> anyhow::Result<()> {
+        for (kind, key, position) in [
+            ("terminal", "P_PART_TERMINAL_NAME", "terminalPosition"),
+            (
+                "construction",
+                "P_PART_CONSTRUCTION_NAME",
+                "drillingPosition",
+            ),
+        ] {
+            if el.name.eq_ignore_ascii_case(kind) {
+                if let Some(name) = attr(&el.attributes, key) {
+                    let rows = records(el, &[position], &[]);
+                    self.charge(serde_json::to_vec(&rows)?.len() + name.len())?;
+                    let patterns = if kind == "terminal" {
+                        &mut self.terminals
+                    } else {
+                        &mut self.constructions
+                    };
+                    patterns
+                        .entry(name.to_owned())
+                        .and_modify(|v| *v = None)
+                        .or_insert(Some(rows));
+                }
+                return Ok(());
+            }
+        }
         if el.name.eq_ignore_ascii_case("propertydefinition") {
             if let Some(id) = attr(&el.attributes, "identname") {
                 let definition = PropertyDefinition {
@@ -419,6 +456,8 @@ impl Collector {
             manifest_items: Vec::new(),
             device_boxes: Vec::new(),
             note_fields: Vec::new(),
+            terminal_positions: Vec::new(),
+            drilling_positions: Vec::new(),
         };
         source.device_boxes = effective(&source)
             .function_templates
@@ -495,6 +534,8 @@ impl Collector {
         anyhow::ensure!(self.sources.len() == parts.len(), "原始 XML 部件数量不一致");
         let mut sources = std::mem::take(&mut self.sources);
         let definitions = std::mem::take(&mut self.definitions);
+        let terminals = std::mem::take(&mut self.terminals);
+        let constructions = std::mem::take(&mut self.constructions);
         for (part, (key, source)) in parts.iter().zip(&mut sources) {
             anyhow::ensure!(part.source_number == *key, "部件顺序与 OpenECraft 不一致");
             for scope in std::iter::once(&mut source.part).chain(source.variant.iter_mut()) {
@@ -509,12 +550,51 @@ impl Collector {
                 }
             }
             source.note_fields = note_fields(&part.note);
+            // Pattern definitions may occur after their references, in other
+            // XML members. Only attach a unique, exact name within this EDZ.
+            let pattern = |key: &str| {
+                source
+                    .variant
+                    .iter()
+                    .chain(std::iter::once(&source.part))
+                    .find_map(|s| attr(&s.attributes, key))
+            };
+            if let Some(Some(rows)) =
+                pattern("P_ARTICLE_REF_TERMINAL_NAME").and_then(|id| terminals.get(id))
+            {
+                self.charge(serde_json::to_vec(rows)?.len())?;
+                source.terminal_positions = rows.clone();
+            }
+            if let Some(Some(rows)) =
+                pattern("P_ARTICLE_REF_CONSTRUCTION_NAME").and_then(|id| constructions.get(id))
+            {
+                self.charge(serde_json::to_vec(rows)?.len())?;
+                source.drilling_positions = rows.clone();
+            }
             if let Some(Some(items)) = self.manifest.get(key) {
                 source.manifest_items = items.clone();
             }
             self.charge(serde_json::to_vec(&(&source.note_fields, &source.manifest_items))?.len())?;
         }
         for (part, (_, source)) in parts.iter_mut().zip(sources) {
+            // OpenECraft reads ISACCESSORY. Data Portal exports can use
+            // IS_ACCESSORY instead. Honor the effective variant before the
+            // parent and keep the reader's spelling first within one scope.
+            let accessory = source
+                .variant
+                .iter()
+                .chain(std::iter::once(&source.part))
+                .find_map(|s| {
+                    attr(&s.attributes, "P_ARTICLE_ISACCESSORY")
+                        .or_else(|| attr(&s.attributes, "P_ARTICLE_IS_ACCESSORY"))
+                });
+            if let Some(value) = accessory {
+                match value.to_ascii_lowercase().as_str() {
+                    "1" | "true" | "yes" => part.accessory = true,
+                    "0" | "false" | "no" => part.accessory = false,
+                    _ => {}
+                }
+            }
             link_features(part, &source);
             part.eplan_source = Some(source);
         }

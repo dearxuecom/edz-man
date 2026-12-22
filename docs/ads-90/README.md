@@ -2,6 +2,8 @@
 
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
+**[497-file coverage audit](coverage.md)** · [Per-file scores](coverage-files.csv) · [Field inventory](coverage-fields.csv) · [Exceptions](coverage-review.csv). All six pooled rates exceed 90%. Across individual files, 466 passed every applicable group and 31 need review. Only 320 of 855 schematics contain ADS symbols. When schematic symbols and native picture links are required, 282 files pass.
+
 **[Phase 16 and remaining catalog checks](phase16.md)** · [48 requested templates](phase16-rows.csv) · [314 other rows](completion-rows.csv) · [497 file results](completion-files.csv). All 4,518 Hirschmann templates and 3,989 slots have a saved representation. The 4,488 unflagged candidates exclude 18 rows with a descriptive fallback and 12 dual-rated supply pins. See the [ADS proposals](ads-evolution.md) for the remaining type limitations.
 
 **[Phase 15 · Hirschmann power connections](phase15.md)** · [133 parts](phase15-files.csv) · [297 rows](phase15-rows.csv). All 297 have saved power rows and matching multiline objects. Six `N/-` rows retain an explicit review note and count as approximate. Across all 474 files, 4,156 of 4,518 templates (92.0%) have unflagged native candidates.
@@ -49,7 +51,7 @@ Use the original EDZ as the reference. Match every part and variant to the inten
 
 **Proposed measure.** For each file and group, divide the number of source items correctly represented in usable ADS fields or resources by the source count. Count each item once. Keep approximations, values found only in remarks and missing items separate. A picture of a terminal cannot count as terminal data.
 
-Aim for **at least 90% in each applicable group**, with every part and variant accounted for and a valid ADS file. Record zero source items as N/A only after checking the source. Leave an unknown count pending. A failed extraction cannot shrink the denominator. Report results per file so a large package cannot hide a weak one. A claim across a sample set requires evidence for all six groups somewhere in the set. This is a proposed conversion target. **Overall coverage remains unverified.**
+Aim for **at least 90% in each applicable group**, with every part and variant accounted for and a valid ADS file. Record zero source items as N/A only after checking the source. Leave an unknown count pending. A failed extraction cannot shrink the denominator. Report results per file so a large package cannot hide a weak one. A claim across a sample set requires evidence for all six groups somewhere in the set. The [local audit](coverage.md) measures these groups with the limitations listed there. **The target is still open for 31 files.**
 
 ## What we verified
 

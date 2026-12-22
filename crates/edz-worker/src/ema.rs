@@ -445,6 +445,47 @@ mod anchor_tests {
     }
 
     #[test]
+    fn hidden_bus_slot_preserves_range_or_anonymous_plug_only() {
+        let port = r#"<O17 A1="17/1" A1261="0" A1262="36" A1263="2" A185="1-8" A186="Ethernet 1">
+            <P11 P20406="X101"/><S40x1201 A762="24/72"/></O17>"#;
+        let view = decoded(port);
+        let pins = view["symbol"]["pins"].as_array().unwrap();
+        assert_eq!(pins.len(), 1);
+        assert_eq!(pins[0]["label"], "X101.1-8");
+        assert_eq!(pins[0]["pos"], json!({"x":16.0,"y":32.0}));
+        assert_eq!(pins[0]["source_object"], "17/1");
+        assert_eq!(pins[0]["description"], "Ethernet 1");
+        let blank = port.replace(r#"A185="1-8""#, "");
+        let view = decoded(&blank);
+        assert_eq!(view["symbol"]["pins"][0]["unnamed"], true);
+        assert_eq!(view["symbol"]["pins"][0]["label"], "");
+        for bad in [
+            blank.replace("X101", ""),
+            port.replace("1-8", "1;8"),
+            port.replace("1-8", "."),
+            port.replace("Ethernet 1", "A;B"),
+        ] {
+            assert_eq!(decoded(&bad)["unresolved"][0]["object"], "17/1");
+        }
+    }
+
+    #[test]
+    fn four_slot_device_requires_ordered_complete_labels() {
+        let group = r#"<O17 A1="17/2" A1261="0" A1262="529" A1263="0" A185="3;3.1;3.2;3.3" A186="PE;PE;PE;PE">
+            <S40x1201 A762="24/72"/></O17>"#;
+        let view = decoded(group);
+        let pins = view["symbol"]["pins"].as_array().unwrap();
+        assert_eq!(pins.len(), 4);
+        assert_eq!(pins[3]["pos"], json!({"x":24.0,"y":40.0}));
+        assert_eq!(pins[3]["source_slot"], 4);
+        assert_eq!(pins[3]["label"], "3.3");
+        assert_eq!(
+            decoded(&group.replace("3.2;", ";"))["unresolved"][0]["object"],
+            "17/2"
+        );
+    }
+
+    #[test]
     fn hidden_plug_gets_only_an_anonymous_slot_at_the_measured_origin() {
         let object = r#"<O17 A1="17/8" A1261="0" A1262="38" A1263="2" A185="." A186="MMC">
             <P11 P20406="X1"/><S40x1201 A762="24/72"/></O17>"#;

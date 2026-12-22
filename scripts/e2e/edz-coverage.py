@@ -31,7 +31,7 @@ LINKS = {"accessoryposition": "accessoryItems", "assemblyposition": "componentGr
          "componentposition": "componentGroupItems"}
 
 
-def source_inventory(path, evidence=None, earth=None, tiffs=None):
+def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None):
     parts, photos, views = [], {}, {}
     tags = Counter()
     definitions = defaultdict(list)
@@ -56,6 +56,12 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None):
                 root = ET.fromstring(data)
                 if root.tag == "partsmanagement":
                     tags.update(t.tag for t in root.iter())
+                    if patterns is not None:
+                        for kind in ("terminal", "construction"):
+                            for node in root.findall(kind):
+                                name = node.get("P_PART_" + kind.upper() + "_NAME")
+                                if name:
+                                    patterns[kind, name].append(node)
                     if earth is not None:
                         for terminal in root.findall("terminal"):
                             pattern = terminal.get("P_PART_TERMINAL_NAME")
@@ -154,7 +160,77 @@ VARIANT_LABELS = {
     "PLCISCPU": "PLC CPU flag", "PLCISBUSCOUPLER": "PLC bus coupler flag",
     "PLCOBJECT_DESCRIPTION": "PLC object description", "PLCSTATIONTYPE": "PLC station type",
     "SYMBOLFILE": "Symbol file", "SYMBOLNUMBER": "Symbol number",
+    "PLCISBUSDISTRIBUTOR": "PLC bus distributor flag", "PLCISPOWERSUPPLY": "PLC power supply flag",
+    "PINCOUNT": "Pin count", "CONTACTTYPE": "Contact type", "CONNECTIONMETHOD": "Connection method",
+    "DESIGN": "Design", "CABLEDESIGNATION": "Cable designation", "CABLETYPE": "Cable type",
+    "CABLELENGTH": "Cable length", "CABLEWIRECOUNT": "Core count", "CABLEWIRECROSSSECTION": "Core cross-section",
+    "WIRECROSSSECTION_UNIT": "Cross-section unit code", "WIRECROSSSECTION_AND_DIAMETER": "Cross-section and diameter",
+    "BENDINGRADIUS": "Bending radius", "OUTERDIAMETER": "Outer diameter", "TRIGGERCURRENT": "Trigger current",
 }
+
+PART_LABELS = {
+    "PARTTYPE": "EPLAN part type", "CRAFT_ELECTRICAL": "Electrical trade flag",
+    "DOES_NOT_NEED_DRILL": "No drilling required flag", "DISASSEMBLE_SELECTIONLEVEL": "Disassembly selection level",
+    "PACKAGINGQUANTITY": "Pack quantity", "SUPPLIER": "Supplier", "IDENTTYPE": "Identifier type",
+    "IDENTCODE": "Identifier", "CERTIFICATE_CE": "CE flag", "CERTIFICATE_UL": "UL certificate",
+    "MOUNTINGSITE": "Mounting site code", "CODELETTER": "Code letter", "REF_TERMINAL_NAME": "Terminal pattern",
+    "REF_CONSTRUCTION_NAME": "Construction pattern", "FUNCTIONGROUP": "Function group",
+}
+# The codes in this catalog, cross-checked against openecraft-parts/productgroups.rs.
+# Unknown codes remain in the denominator and receive no credit.
+CATEGORIES = {
+    "PRODUCTTOPGROUP": (0, {"1": "Electrical engineering"}),
+    "PRODUCTGROUP": (1, {"2": "Relays, contactors", "4": "Plugs", "5": "Converters",
+                         "20": "Voltage source and generator", "25": "Transmission paths",
+                         "26": "PLC", "29": "Cables"}),
+    "PRODUCTSUBGROUP": (2, {"1": "General", "2": "Contactors", "16": "Plug accessories",
+                            "152": "PLC input card analog", "153": "PLC input card digital",
+                            "154": "PLC output card analog", "155": "PLC output card digital",
+                            "184": "Prefabricated", "210": "Voltage source", "215": "Male insert",
+                            "216": "Female insert"}),
+}
+
+
+def property_result(key, value, material, spec, matched):
+    """Assign a single destination. No credit for a raw copy in edzImport."""
+    if key in {"PICTUREFILE", "GROUPSYMBOLMACRO", "MACRO"}:
+        return "resource"   # scored against the physical resource
+    if re.fullmatch(r"EXTERNAL_DOCUMENT_\d+", key):
+        number = key.rsplit("_", 1)[1]
+        locator = value.splitlines()[0].strip()
+        lines = (material.get("description") or "").splitlines()
+        return "document" if f"Document {number}: {locator}" in lines else "unmapped"
+    if key.startswith(("P_PART_CREATE", "P_PART_LASTCHANGE")) or key in {"UNIQUEID", "EDP_CHECKSUM"}:
+        return "provenance"
+    if key in IDENTITY or key in MEASURES:
+        if matched:
+            return "native"
+        if key == "PARTNR" and "Source part number: " + value in spec:
+            return "label"
+    elif key in CATEGORIES:
+        level, names = CATEGORIES[key]
+        path = material.get("categoryPath", [])
+        if value in names and len(path) > level and path[level] == names[value]:
+            return "native"
+    elif key == "IS_ACCESSORY" and value == "1" and material.get("accessory") is True:
+        return "native"
+    elif key in ("DESCR2", "DESCR3", "NOTE", "QUANTITYUNIT"):
+        text = translation(key, value)["preferred"]
+        dest = {"DESCR2": "name2", "DESCR3": "name3", "NOTE": "description", "QUANTITYUNIT": "unit"}[key]
+        saved = material.get(dest, "")
+        if text and (saved == text or (key == "NOTE" and saved.startswith(text + "\nDocument "))):
+            return "native"
+        if key == "NOTE" and text:
+            lines = [re.split(r"[:：]", line, 1) for line in text.splitlines() if line.strip()]
+            if lines and all(len(line) == 2 and (": ".join(s.strip() for s in line) in spec or
+                             (line[0].strip() in {"产品系列", "系列", "Series", "Product series"}
+                              and material.get("seriesName") == line[1].strip())) for line in lines):
+                return "label"
+    elif key == "VARIANT" and "Variant: " + value in spec:
+        return "label"
+    elif matched or (key in PART_LABELS and PART_LABELS[key] + ": " + value in spec):
+        return "label"
+    return "unmapped"
 
 
 def properties(scope, xml, source, material, attrs, units, result, detail):
@@ -167,12 +243,17 @@ def properties(scope, xml, source, material, attrs, units, result, detail):
         counts["attributes"] += 1
         retained = preserved.get(name) == raw
         counts["retained"] += retained
-        if not raw.strip() or raw.strip() == "0":
-            counts["blank_or_zero"] += 1
-            continue
         field = result["fields"][scope + "." + key]
+        field["all"] += 1
+        # Zero is a real symbol index. Keep the historical counter of nonzero
+        # variant values separate from the complete property score.
+        if not raw.strip() or (raw.strip() == "0" and key != "SYMBOLNUMBER"):
+            counts["blank_or_zero"] += 1
+            field["zero" if raw.strip() else "blank"] += 1
+            continue
         field["source"] += 1
         field["retained"] += retained
+        matched = False
         if key in MEASURES or key in IDENTITY:
             group = "identity" if key in IDENTITY else "measure"
             counts[group] += 1
@@ -180,15 +261,20 @@ def properties(scope, xml, source, material, attrs, units, result, detail):
             counts[group + "_match"] += matched
             field["matched"] += matched
         elif scope == "variant" and key != "VARIANT":
-            counts["variant_values"] += 1
-            counts["variant_retained"] += retained
             label = VARIANT_LABELS.get(key)
-            entry = f"{label}: {raw.strip()}"
-            matched = (label is not None and entry in spec
+            text = translation(key, raw)["preferred"] if name in TEXT_FIELDS else raw.strip()
+            matched = (label is not None and text and f"{label}: {text}" in spec
                        and (not variant or f"Variant: {variant.strip()}" in spec))
-            counts["variant_in_spec"] += matched
+            matched = bool(matched)
+            if raw.strip() != "0":
+                counts["variant_values"] += 1
+                counts["variant_retained"] += retained
+                counts["variant_in_spec"] += matched
             field["matched"] += matched
             detail["variant_fields"].append(dict(key=key, value=raw, label=label, matched=matched))
+        outcome = property_result(key, raw.strip(), material, spec, matched)
+        field[outcome] += 1
+        counts["property_" + outcome] += 1
 
 
 def image_hashes(picture, pngs=None):
@@ -197,6 +283,13 @@ def image_hashes(picture, pngs=None):
         svg = json.loads(view["content"]).get("symbol", "")
         for mime, payload in re.findall(r"data:image/([^;]+);base64,([A-Za-z0-9+/=]+)", svg):
             data = base64.b64decode(payload, validate=True)
+            # Some .jpg members contain TIFF bytes. A byte match alone can
+            # otherwise give full credit to an unusable image/jpeg resource.
+            if data.startswith((b"II*\0", b"MM\0*")):
+                raise ValueError("Embedded TIFF requires conversion to PNG")
+            if (mime in {"jpg", "jpeg"} and not data.startswith(b"\xff\xd8\xff")
+                    or mime == "png" and not data.startswith(b"\x89PNG\r\n\x1a\n")):
+                raise ValueError("Embedded image does not match its MIME type")
             hashes.add(hashlib.sha256(data).hexdigest())
             if pngs is not None and mime == "png":
                 pngs.append(data)
@@ -207,7 +300,8 @@ def same_picture(tiff, png):
     """Check pixels and embedded profile without counting a transcode as byte-identical."""
     from PIL import Image
     with Image.open(BytesIO(tiff), formats=["TIFF"]) as src, Image.open(BytesIO(png), formats=["PNG"]) as dst:
-        return (src.n_frames == dst.n_frames == 1 and src.size == dst.size and src.mode == dst.mode == "RGB"
+        return (src.n_frames == dst.n_frames == 1 and src.size == dst.size and src.mode == dst.mode
+                and src.mode in ("RGB", "RGBA")
                 and src.width * src.height <= 16 * 1024**2 and src.getexif().get(274, 1) == 1
                 and src.info.get("icc_profile") == dst.info.get("icc_profile") and src.tobytes() == dst.tobytes())
 
@@ -226,7 +320,12 @@ def macro_content(v, bound):
                 or v["representationType"] != VIEW_TYPE[drawing["functionType"]]
                 or v["type"] != chr(65 + drawing["variantId"])):
             raise ValueError("Invalid EDZ drawing or unexpected electrical content")
-        result.update(kind="drawing", unresolved=drawing["unresolved"], omitted_fields=drawing["omittedFields"])
+        tags = drawing.get("tagFields", [])
+        for t in tags:
+            if t.get("kind") != "Tag" or not all(math.isfinite(t["pos"][k]) for k in ("x", "y")):
+                raise ValueError("Invalid drawing tag coordinates")
+        result.update(kind="drawing", unresolved=drawing["unresolved"], omitted_fields=drawing["omittedFields"],
+                      tag_fields=len(tags), anchors=drawing.get("anchors", []))
     elif symbols:
         result["kind"] = "bound" if bound else "window"
     else:
@@ -237,6 +336,30 @@ def macro_content(v, bound):
 def resources(article, material, other, index, photos, views, detail):
     counts = detail["counts"]
     ext = other.get("edzImport", {})
+    links = list(ext.get("documentPictures", []))
+    for key, value in article.items():
+        if not re.fullmatch(r"P_ARTICLE_EXTERNAL_DOCUMENT_\d+", key) or not value.strip():
+            continue
+        locator = value.splitlines()[0].strip()
+        if re.match(r"https?://", locator, re.I):
+            counts["web_references"] += 1
+        elif locator.lower().endswith(".pdf"):
+            counts["pdf_references"] += 1
+        elif locator.lower().endswith((".jpg", ".jpeg", ".png")):
+            counts["document_images"] += 1
+            number = key.rsplit("_", 1)[1]
+            options = [r for r in links if r["number"] == number]
+            if len(options) != 1:
+                continue
+            link = options[0]
+            links.remove(link)
+            ref = link["refKey"]
+            expected = resolve(photos, locator)
+            picture = index["pictures"].get(ref, {})
+            counts["document_image_match"] += bool(expected and ref != material.get("pictureRefKey")
+                and picture.get("description") == f"Document {number}: {locator}"
+                and image_hashes(picture) == [expected])
+    counts["extra_document_links"] += len(links)
     photo = article.get("P_ARTICLE_PICTUREFILE")
     if photo:
         counts["images"] += 1
@@ -258,6 +381,32 @@ def resources(article, material, other, index, photos, views, detail):
     for ref in sorted(macros):
         for v in index["macros"].get(ref, {}).get("variants", []):
             items, result = macro_content(v, ref == material.get("macroRefKey"))
+            if result["kind"] == "drawing":
+                ft = next(k for k, name in VIEW_TYPE.items() if name == v["representationType"])
+                saved = [c for c in ext.get("emaConnections", []) if c["functionType"] == ft
+                         and c["variantId"] == ord(v["type"]) - 65]
+                supplied = result.pop("anchors")
+                expected = []
+                for c in saved:
+                    slots = {(a["source"]["object"], i + 1): (a["source"], slot)
+                             for a in c.get("libraryAnchors", []) if a.get("applied")
+                             and a["source"]["record"] == "O17" for i, slot in enumerate(a["slots"])}
+                    for pin in c.get("pins", []):
+                        key = pin.get("object"), pin.get("slot")
+                        if key not in slots:
+                            continue
+                        source, (dx, dy, _) = slots.pop(key)
+                        # These direct placements are in the original EMA frame.
+                        x, y = (source["placement"][k] for k in ("x", "y"))
+                        if abs(pin["pos"]["x"] - x - dx) > 0.001 or abs(pin["pos"]["y"] - y + dy) > 0.001:
+                            counts["unconfirmed_offsets"] += 1
+                        expected.append({k: pin[k] for k in ("object", "slot", "label", "pos", "description", "unnamed")
+                                         if k in pin})
+                    counts["unconfirmed_offsets"] += len(slots)
+                counts["drawing_anchors"] += len(expected)
+                counts["drawing_anchor_match"] += len(expected) if supplied == expected else 0
+                counts["extra_anchors"] += max(0, len(supplied) - len(expected))
+                result["anchor_count"] = len(supplied)
             if items:
                 present[v["representationType"], v["type"]].append(result)
                 graphs.extend(items)
@@ -592,6 +741,10 @@ def functions(templates, other, boxes, detail, objects, article=None):
         pin = " ".join(labels)
         counts["slots"] += len(labels)
         row = references.get(i, {})
+        for k, label in (("plcbussystem", "EPLAN bus system"), ("plcbusinterface", "Bus interface")):
+            if props.get(k) and props[k] != "0":
+                counts[k] += 1
+                counts[k + "_match"] += label + ": " + props[k] in (row.get("featureDesc") or "").split(" · ")
         if not indexed and pin and by_pin[pin]:  # Phase 4/5 files
             row = by_pin[pin].pop(0)
         status, kind, slots = "unmatched", None, 0
@@ -765,7 +918,9 @@ def functions(templates, other, boxes, detail, objects, article=None):
         counts["quality_mismatch"] += 1
 
 
-TEXT_FIELDS = ("P_ARTICLE_DESCR1", "P_ARTICLE_DESCR2", "P_ARTICLE_DESCR3", "P_ARTICLE_NOTE")
+TEXT_FIELDS = {"P_ARTICLE_" + name for name in (
+    "DESCR1", "DESCR2", "DESCR3", "NOTE", "QUANTITYUNIT", "CONNECTIONCROSSSECTION",
+    "CONNECTIONMETHOD", "CONTACTTYPE", "DESIGN", "CABLEDESIGNATION")}
 DATA = "P_ARTICLE_FREE_DATA_"
 DISPLAY = "P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME"
 LOCALE = re.compile(r"(?:^|;)\s*/*([A-Za-z?]{2}_[A-Za-z?]{2})\s*@")
@@ -792,6 +947,12 @@ def translated(fields, keys):
 
 
 def property_label(attrs, row, definition):
+    if row.tag.lower() == "attributeposition":
+        value = translation("P_ARTICLE_ATTRIBUTE_VALUE", attrs.get("P_ARTICLE_ATTRIBUTE_VALUE", ""))["preferred"]
+        if attrs.get("pos") and value:
+            return "Attribute " + attrs["pos"] + ": " + value
+        return None
+
     def value(key):
         if DATA + key in attrs:
             return translation(key, attrs[DATA + key])["preferred"]
@@ -810,7 +971,7 @@ def property_label(attrs, row, definition):
         return label + (f" ({unit})" if unit else "") + ": " + text
 
 
-def catalog(part, variant, src, material, definitions, detail):
+def catalog(part, variant, src, material, definitions, detail, first=True):
     counts = detail["counts"]
     spec = (material.get("specification") or "").split(" · ")
     names = {}
@@ -834,11 +995,12 @@ def catalog(part, variant, src, material, definitions, detail):
             if field["preferred"]:
                 names[field["field"]] = field["preferred"]
         rows = saved.get("properties", [])
-        nested = [node for node in xml if node.tag.lower() in ("userproperty", "freeproperty")]
+        nested = [node for node in xml if node.tag.lower() in ("userproperty", "freeproperty", "attributeposition")]
         counts["extra_properties"] += max(len(rows) - len(nested), 0)
         for i, row in enumerate(nested):
             item = rows[i] if i < len(rows) else {}
-            localized = translated(row.attrib, {DATA + k for k in ("DESCRIPTION", "NEWVALUE", "VALUE")})
+            localized = translated(row.attrib, {DATA + "DESCRIPTION", DATA + "NEWVALUE", DATA + "VALUE",
+                                                  "P_ARTICLE_ATTRIBUTE_VALUE"})
             ok = (item.get("kind") == row.tag and item.get("attributes") == [list(a) for a in row.items()]
                   and item.get("text", "") == (row.text or "") and item.get("localized", []) == localized)
             counts["nested"] += 1
@@ -857,6 +1019,14 @@ def catalog(part, variant, src, material, definitions, detail):
             if label:
                 counts["property_values"] += 1
                 counts["property_labels"] += labelled
+                # A shared part property must appear on every sibling, but
+                # contributes only once in the source property inventory.
+                if first or scope == "variant":
+                    counts["distinct_values"] += 1
+                    counts["distinct_labels"] += labelled
+                    if row.tag.lower() == "attributeposition":
+                        counts["attribute_values"] += 1
+                        counts["attribute_labels"] += labelled
             if labelled:
                 spec.remove(label)
             detail["nested"].append(dict(scope=scope, index=i, kind=row.tag, attrs=row.attrib,
@@ -865,6 +1035,29 @@ def catalog(part, variant, src, material, definitions, detail):
         if key in names:
             counts["secondary_names"] += 1
             counts["name_match"] += names[key] == material.get("name" + key[-1])
+
+
+def physical_positions(part, variant, article, patterns, src, counts):
+    def check(name, elements, saved):
+        source = [{"kind": r.tag, "attributes": [list(a) for a in r.items()],
+                   **({"text": r.text} if r.text else {})} for r in elements]
+        counts[name] += len(source)
+        if source == saved:
+            counts[name + "_match"] += len(source)
+        else:
+            counts["position_errors"] += 1
+
+    for kind, tag, field in (("terminal", "terminalPosition", "terminal_positions"),
+                             ("construction", "drillingPosition", "drilling_positions")):
+        name = article.get("P_ARTICLE_REF_" + kind.upper() + "_NAME")
+        matches = patterns.get((kind, name), [])
+        if name and len(matches) != 1:
+            counts["missing_patterns"] += 1
+        check(field, matches[0].findall(tag) if len(matches) == 1 else [], src.get(field, []))
+    for scope, xml in (("part", part), ("variant", variant)):
+        if xml is not None:
+            check("construction_positions", xml.findall("constructionPosition"),
+                  src.get(scope, {}).get("construction_positions", []))
 
 
 def relationships(part, variant, material, other, src, detail, targets):
@@ -876,6 +1069,9 @@ def relationships(part, variant, material, other, src, detail, targets):
     for group, kind in (("accessoryItems", "accessory"), ("componentGroupItems", "component")):
         component = kind == "component"
         rows = list(other.get(group, []))
+        qualifiers = [e.get("variant", "").strip() for xml in (part, variant) if xml is not None
+                      for e in xml if LINKS.get(e.tag.lower()) == group and e.get("partnr", "").strip()]
+        ordinal = 0
         refs = list(ext.get(kind + "Rows", []))
         ids = [r.get("clientId") for r in rows]
         if refs and (not all(ids) or len(ids) != len(set(ids))):
@@ -903,6 +1099,7 @@ def relationships(part, variant, material, other, src, detail, targets):
                                                             retained=retained))
                     continue
                 counts["relationships"] += 1
+                ordinal += 1
                 target_variant = link.get("variant", "").strip()
                 options = [m for v, m in targets.get(number, []) if not target_variant or v == target_variant]
                 local = options[0] if len(options) == 1 else None
@@ -945,6 +1142,12 @@ def relationships(part, variant, material, other, src, detail, targets):
                 else:
                     counts["accessories"] += 1
                     counts["accessory_qualified"] += qualified
+                    shared = len(set(qualifiers)) == 1 and "Accessory variant (all): " + target_variant in spec
+                    explicit = f"Accessory {ordinal} variant: {target_variant}" in spec
+                    required = f"Required accessory {ordinal}: {number}" in spec
+                    visible = (not target_variant or shared or explicit) and required == (link.get("necessary") == "1")
+                    counts["accessory_visible"] += bool(qualified and visible and ordinal <= len(other[group])
+                                                        and other[group][ordinal - 1] == match)
                 detail[kind + "_links"].append(dict(scope=scope, attrs=link.attrib, row=match, ref=ref,
                                                     local=bool(local), qualified=qualified))
         counts["extra_relationships"] += len(rows)
@@ -999,7 +1202,9 @@ def compare(path, output, check_earth=False, check_pictures=False):
     evidence = {}
     earth = dict(patterns=defaultdict(list), overviews={}) if check_earth else None
     tiffs = {}
-    parts, photos, views, tags, definitions = source_inventory(path, evidence, earth, tiffs if check_pictures else None)
+    patterns = defaultdict(list)
+    parts, photos, views, tags, definitions = source_inventory(
+        path, evidence, earth, tiffs if check_pictures else None, patterns)
     with gzip.open(output, "rb") as stream:
         ads = json.load(stream)
     index = {kind: {obj["refKey"]: obj for obj in ads["resources"][kind]}
@@ -1043,6 +1248,15 @@ def compare(path, output, check_earth=False, check_pictures=False):
                 counts["sibling_match"] += all(detail["sibling_checks"].values())
             if i == 0:
                 properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, result, detail)
+            elif siblings:
+                # Shared fields count once. An unchanged value must still be
+                # exposed on every sibling that inherits it from the part.
+                shared = dict(counts=Counter(), fields=defaultdict(Counter))
+                properties("part", part, src.get("part", {}), material, other.get("attributes", {}), units, shared, detail)
+                for name, data in shared["fields"].items():
+                    key = "P_ARTICLE_" + name.removeprefix("part.")
+                    if key not in variant.attrib and (data["unmapped"] or data["source"] != data["retained"]):
+                        counts["shared_property_gaps"] += 1
             if variant is not None:
                 properties("variant", variant, src.get("variant", {}), material,
                            other.get("attributes", {}), units, result, detail)
@@ -1070,7 +1284,8 @@ def compare(path, output, check_earth=False, check_pictures=False):
                     counts["quality_mismatch"] += 1
             if earth is not None:
                 earth_checks(article, paths, earth, detail)
-            catalog(part, variant, src, material, definitions, detail)
+            catalog(part, variant, src, material, definitions, detail, i == 0)
+            physical_positions(part, variant, article, patterns, src, counts)
             relationships(part, variant, material, other, src, detail, targets)
             total.update(counts)
     return result
@@ -1130,10 +1345,14 @@ if __name__ == "__main__":
         record = {"file": path.name}
         try:
             record["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-            record.update(compare(path, args.ads_dir / (path.stem + ".ads"), args.check_earth, args.check_pictures))
+            output = args.ads_dir / (path.stem + ".ads")
+            record["ads_sha256"] = hashlib.sha256(output.read_bytes()).hexdigest()
+            record.update(compare(path, output, args.check_earth, args.check_pictures))
             c = record["counts"]
             if args.check_pictures and c["images"] != c["originals"] + c["lossless_png"]:
                 raise ValueError(f"Pictures: {c['originals']} originals, {c['lossless_png']} lossless of {c['images']}")
+            if args.check_pictures and (c["document_image_match"] != c["document_images"] or c["extra_document_links"]):
+                raise ValueError("Missing, substituted or ambiguous document image")
             if c["paired"] != c["expected"] or c["paired"] != c["materials"]:
                 raise ValueError("Missing, extra or ambiguous material/variant")
             if args.check_catalog or args.require_variants or args.require_quantities:

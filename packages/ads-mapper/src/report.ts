@@ -136,6 +136,8 @@ export interface EdzImportExtension {
   functionDetails?: EdzFunctionDetail[]
   /** Original part and variant scopes and manifest evidence. */
   eplanSource?: EplanSource
+  /** Supplemental image documents. The main photo keeps its own pictureRefKey. */
+  documentPictures?: { number: string; refKey: string }[]
   /** Link the ADS row to its exact XML qualifiers, including repeated targets. */
   accessoryRows?: { clientId: string; scope: 'part' | 'variant'; sourceIndex: number; resolved: boolean; targetRefKey?: string }[]
   /** Quantity stays textual. Scope and index select the original component_positions entry. */

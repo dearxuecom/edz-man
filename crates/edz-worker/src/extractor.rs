@@ -879,6 +879,14 @@ fn collect_asset(
         png = crate::picture::as_png(&f.data, store.limits.max_picture_bytes);
         mime = if png.is_some() { "image/png" } else { "image/tiff" }.into();
         md.insert("sourceMime".into(), serde_json::json!("image/tiff"));
+    } else if role == "picture" {
+        // Catalogs also put actual PNG images under .jpg manifest names.
+        // Keep f.name for matching and pass the real media type to ADS.
+        if f.data.starts_with(b"\x89PNG\r\n\x1a\n") {
+            mime = "image/png".into();
+        } else if f.data.starts_with(b"\xff\xd8\xff") {
+            mime = "image/jpeg".into();
+        }
     }
     let bytes = png.as_deref().unwrap_or(&f.data);
     let (effective, skip) = store.register(

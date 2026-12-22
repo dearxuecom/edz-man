@@ -22,6 +22,7 @@ for (const file of files) {
       emitMacros: true, emitExtensionRemark: true, nameOverride: 'name-wins',
     })
     const output = join(dir, parse(file).name + '.ads')
+    status.ads_sha256 = createHash('sha256').update(bytes).digest('hex')
     const validation = validateAds(unpackAds(bytes))
     Object.assign(status, { validation, summary: report.summary })
     if (!validation.valid) throw new Error('ADS validation failed')

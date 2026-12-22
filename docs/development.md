@@ -201,11 +201,19 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
 
+### 497 份 EDZ 的分组核验
+
+按[本地复现流程](ads-90/coverage.md#reproduce-locally)重建 WASM 和映射库，逐份转换并解压 ADS。`scripts/e2e/edz-score.py` 对照 `completion-files.csv` 的输入摘要和源清单，核对转换与复查日志中的 ADS 摘要，输出[逐文件结果](ads-90/coverage-files.csv)、分类汇总、属性清单和异常明细。`--require-90` 要求每个文件的每个适用组都达到 90%，任一组不足时写完报告后返回 2。输入缺失或证据不一致会单独报错。
+
+- 842 条物料均能唯一配对，466 份通过，31 份待核。计入有明确标签的规格值和文档地址，单独保留在备注中的原始值不计入属性命中。图形可用与存在符号对象分开核对。要求原理图带符号且图片有原生关联时，282 份通过。
+- 解析 `IS_ACCESSORY` 和 `ISACCESSORY`。按名称唯一匹配的端子、安装偏移和钻孔位置保留在可选源数据中。`edzImport.documentPictures` 关联附图，主图保持不变。文档地址仅作为文字保存，转换时不访问网址。
+- `content.extra.edzGraphic` 记录实测端点及动态字段位置，缺少项目值时不生成标签文字。通过文件核验不代表已验证 Eleace 在线导入。ADS 结构建议单列在[演进文档](ads-90/ads-evolution.md)。
+
 ### 变体属性、清单图片与附件引用
 
 [第七阶段](ads-90/phase7.md) 按当前变体的 13 种已知 XML 属性扩充 `specification`，保留原始单位、小数和换行。空值、字面量 0、未知字段保留在原始作用域中。同源部件下多个变体编号明确且不重复时，材料键追加 `::variant::{编号}`，资源名追加变体编号，PE 引用使用同一材料键，物料号和订货号不变。
 
-- `picture.rs` 对单页、正向、8 位 RGB TIFF 产品图执行有界无损 PNG 转码，保留分辨率和 ICC 配置。仅限边长至 8192、像素数至 16 × 1024²，输入及输出均受图片预算约束。`PICTURE_TRANSCODED` 单列该情况，不计入字节一致原图。`P_ARTICLE_MOUNTINGSPACE` 在毫米制下优先于宽高乘积。
+- `extractor.rs` 按文件签名确定 PNG / JPEG 类型，清单文件名保留用于关联。`picture.rs` 对单页、正向、8 位 RGB / RGBA TIFF 产品图执行有界无损 PNG 转码，保留分辨率和 ICC 配置。仅限边长至 8192、像素数至 16 × 1024²，输入及输出均受图片预算约束。`PICTURE_TRANSCODED` 单列该情况，不计入字节一致原图。`P_ARTICLE_MOUNTINGSPACE` 在毫米制下优先于宽高乘积。
 - WASM 档在图片角色、类型和文件签名一致时允许单个 PNG 或 JPEG 原图至 10 MiB，其他普通附件仍为 2 MiB，内联总量仍为 48 MiB。按字节去重后 `picture_files` 保留本部件文件名和生效资产 ID。清单未唯一命中时报告 `PICTURE_FALLBACK`。
 - `source_xml.rs` 分别读取部件及变体下的 `accessoryposition`，同一目标的不同位置保留独立行。只有唯一的包内目标且变体匹配时才写本地物料号，否则 `accessoryItems` 写来源完整部件号，不造私库 ID。默认的 `edzImport.accessoryRows` 通过 `clientId` 关联 `eplanSource` 下的作用域和位置下标。关闭扩展备注后保留目标号，丢失位置、必选标记、目标变体等限定信息。
 - 汇总的 `specificationValues` 包括备注、变体规格和嵌套属性标签，`variantValues` 仅计变体规格。图片计数反映清单选择，字节一致性另用独立核对脚本验证。
@@ -256,7 +264,7 @@ ACS510 实测 21 个材料，19 台变频器各 42 条连接点，另两个控�
 
 默认 ADS 扩展 `edzImport.emaConnections` 内的 `libraryAnchors` 保留原引用、首次失败原因和库槽位。库坐标为 mm、Y 向上，局部放置坐标 Y 向下。`applied` 表示端点或节点已定位。端点的 `object` 和从 1 开始的 `slot` 指向原对象与槽位。`unnamed` 端点只记录位置，不生成带编号的 ADS 引脚。单线和总览中多个代号共用一个图形锚点时，`groupedPorts` 仅在同文件内的多线端口、代号顺序、说明、插头和唯一的 300/4/1 功能模板均吻合时关联。此类记录仍计入 `unresolvedReferences`。可从报告读取 `summary.recoveredReferences`、`summary.unresolvedReferences`、`summary.unnamedAnchors` 和每部件 `facts.groupedPortCount`。
 
-**库数据依据**来自[公开工程的固定版本](https://github.com/wacenhong-art/eplan-pickling-machine/tree/18ca46ddf3785fb63116667b9e5bdff53b079e9c/新建文件夹/五台电机控制线路.edb)。此版本的 Symbol 记录长 901 字节，Variant 记录长 635 字节。按父记录标识与变体号定位，读取原始或 zlib 解压后的 S48x823，按 A861 排序，提取 A862 偏移和 A863 方向位（上 1、右 2、下 4、左 8）。仅核对了表中两个库的 29 种布局，其他版本须重新核对。下表给出 Git blob 标识。
+**库数据依据**来自[公开工程的固定版本](https://github.com/wacenhong-art/eplan-pickling-machine/tree/18ca46ddf3785fb63116667b9e5bdff53b079e9c/新建文件夹/五台电机控制线路.edb)。此版本的 Symbol 记录长 901 字节，Variant 记录长 635 字节。按父记录标识与变体号定位，读取原始或 zlib 解压后的 S48x823，按 A861 排序，提取 A862 偏移和 A863 方向位（上 1、右 2、下 4、左 8）。核对了表中两个库的 45 种布局，其他版本须重新核对。下表给出 Git blob 标识。
 
 | 库目录 | Symbol.eod | Variant.eod |
 |---|---|---|

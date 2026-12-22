@@ -6,6 +6,82 @@ from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
 audit = runpy.run_path(str(Path(__file__).with_name("edz-coverage.py")))
+scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
+
+
+class CatalogScoreTest(unittest.TestCase):
+    def test_misnamed_tiff_cannot_pass_as_a_byte_identical_jpeg(self):
+        for payload in ("SUkqAFRlc3Q=", "TU0AKlRlc3Q="):
+            view = dict(content='{"symbol":"data:image/jpeg;base64,' + payload + '"}')
+            with self.assertRaisesRegex(ValueError, "TIFF"):
+                audit["image_hashes"](dict(variants=[view]))
+        with self.assertRaisesRegex(ValueError, "MIME"):
+            audit["image_hashes"](dict(variants=[dict(content='{"symbol":"data:image/png;base64,/9j/"}')]))
+
+    def test_per_file_threshold_uses_integers_and_known_empty_groups(self):
+        outcome = scoring["outcome"]
+        self.assertEqual(outcome(0, 0), "N/A")
+        self.assertEqual(outcome(9, 10), "pass")
+        self.assertEqual(outcome(8999, 10000), "review")
+        with self.assertRaises(ValueError):
+            outcome(2, 1)
+
+    def test_raw_and_inexact_values_do_not_match_material_fields(self):
+        result = audit["property_result"]
+        m = dict(description="Document 2: https://example.com/manual.pdf", materialNo="123")
+        self.assertEqual(result("PARTNR", "S.A", m, ["Source part number: S.AB"], False), "unmapped")
+        self.assertEqual(result("PARTNR", "S.A", m, ["Source part number: S.A"], False), "label")
+        self.assertEqual(result("EXTERNAL_DOCUMENT_1", "https://example.com/manual.pdf", m, [], False), "unmapped")
+        self.assertEqual(result("EXTERNAL_DOCUMENT_2", "https://example.com/manual.pdf", m, [], False), "document")
+        self.assertEqual(result("IS_ACCESSORY", "1", m, [], False), "unmapped")
+        self.assertEqual(result("IS_ACCESSORY", "1", dict(m, accessory=True), [], False), "native")
+        self.assertEqual(result("PRODUCTGROUP", "999", dict(m, categoryPath=["a", "b"]), [], False), "unmapped")
+
+    def test_ambiguous_pattern_cannot_claim_physical_coordinates(self):
+        position = fromstring('<terminal><terminalPosition name="1" xpos="2.0"/></terminal>')
+        source = {"terminal_positions": [dict(kind="terminalPosition", attributes=[["name", "1"], ["xpos", "2.0"]])]}
+        article = {"P_ARTICLE_REF_TERMINAL_NAME": "T"}
+        for copies in (1, 2):
+            c = Counter()
+            audit["physical_positions"](fromstring("<part/>"), None, article, {("terminal", "T"): [position] * copies},
+                                        source, c)
+            self.assertEqual(c["terminal_positions_match"], int(copies == 1))
+            self.assertEqual(c["position_errors"], int(copies == 2))
+
+    def test_template_fallbacks_and_unresolved_views_are_separate(self):
+        c = Counter(templates=7, candidate=2, box=1, described=2, signal_conflict=1, approx=1,
+                    schematic=3, panel=2, images=2, originals=1, lossless_png=1,
+                    document_images=1, attributes=20, property_native=2, property_label=6,
+                    property_document=1, blank_or_zero=8, property_provenance=2, distinct_labels=1, distinct_values=2)
+        scores = scoring["score_counts"](c, 3)
+        self.assertEqual(scores["functions"], (3, 7))
+        self.assertEqual(scores["views"], (3, 5))
+        self.assertEqual(scores["images"], (2, 3))
+        self.assertEqual(scores["properties"], (10, 12))
+
+    def test_stricter_check_deducts_only_previously_credited_items(self):
+        checks = scoring["stricter_checks"]
+        scores = dict(functions=(9, 10), views=(9, 10), images=(10, 10))
+        self.assertEqual(checks(scores, 0, 1)["stricter_result"], "pass")
+        result = checks(scores, 1, 2)
+        self.assertEqual(result["views_with_symbols_or_layout"], 8)
+        self.assertEqual(result["stricter_below_90"], "views + images")
+        self.assertEqual(scores["views"], (9, 10))
+        self.assertEqual(checks(dict(scores, functions=(8, 10)), 0, 0)["stricter_below_90"], "functions")
+
+    def test_duplicate_failed_mismatched_and_truncated_records_fail(self):
+        with self.assertRaises(ValueError):
+            scoring["keyed"]([dict(file="A"), dict(file="A")])
+        with self.assertRaises(ValueError):
+            scoring["keyed"]([dict(file="A", failure="invalid XML")])
+        row = dict(file="A", input_sha256="input", materials="1", attributes="1")
+        output = dict(sha256="input", ads_sha256="output", validation=dict(valid=True, errors=[]))
+        record = dict(sha256="input", ads_sha256="other", counts=dict(materials=1, paired=1, expected=1), details=[{}])
+        with self.assertRaisesRegex(ValueError, "ADS differ"):
+            scoring["check_pair"](row, output, record)
+        record["ads_sha256"] = "output"
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            scoring["check_pair"](row, output, record)
 
 
 class CoverageTest(unittest.TestCase):

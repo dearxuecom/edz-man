@@ -13499,8 +13499,14 @@ var EdzMapper = (() => {
       if (!name || native.some((n2) => n2.representationType === representationType && n2.type === name))
         continue;
       const visible = v.symbol.prims.filter((p) => !("Text" in p && !p.Text.text?.trim()));
-      const prims = visible.filter((p) => !("Field" in p && p.Field.kind === "Tag"));
-      const omittedFields = visible.length - prims.length;
+      const tagFields = [];
+      const prims = visible.filter((p) => {
+        if (!("Field" in p && p.Field?.kind === "Tag"))
+          return true;
+        tagFields.push(p.Field);
+        return false;
+      });
+      const omittedFields = tagFields.length;
       const geo = drawing(v, prims, "g" + v.function_type + name);
       if (!geo)
         continue;
@@ -13510,7 +13516,20 @@ var EdzMapper = (() => {
         omittedFields,
         unresolved: v.unresolved?.length ?? 0
       };
-      const extra = { edzGraphic: { ...view, originShift: geo.originShift } };
+      const anchors = (v.symbol.pins ?? []).flatMap((p) => p.source_object && p.source_slot ? [{
+        object: p.source_object,
+        slot: p.source_slot,
+        pos: p.pos,
+        label: p.label,
+        unnamed: p.unnamed,
+        description: p.description
+      }] : []);
+      const extra = { edzGraphic: {
+        ...view,
+        originShift: geo.originShift,
+        ...tagFields.length && { tagFields },
+        ...anchors.length && { anchors }
+      } };
       const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [], extra });
       variants.push({ name, type: name, representationType, content });
       views.push(view);
@@ -27800,11 +27819,62 @@ var EdzMapper = (() => {
     ["P_ARTICLE_PLCSTATIONTYPE", "PLC station type"],
     ["P_ARTICLE_PLCISCPU", "PLC CPU flag"],
     ["P_ARTICLE_PLCISBUSCOUPLER", "PLC bus coupler flag"],
+    ["P_ARTICLE_PLCISBUSDISTRIBUTOR", "PLC bus distributor flag"],
+    ["P_ARTICLE_PLCISPOWERSUPPLY", "PLC power supply flag"],
+    ["P_ARTICLE_PINCOUNT", "Pin count"],
+    ["P_ARTICLE_CONTACTTYPE", "Contact type"],
+    ["P_ARTICLE_CONNECTIONMETHOD", "Connection method"],
+    ["P_ARTICLE_DESIGN", "Design"],
+    ["P_ARTICLE_CABLEDESIGNATION", "Cable designation"],
+    ["P_ARTICLE_CABLETYPE", "Cable type"],
+    ["P_ARTICLE_CABLELENGTH", "Cable length"],
+    ["P_ARTICLE_CABLEWIRECOUNT", "Core count"],
+    ["P_ARTICLE_CABLEWIRECROSSSECTION", "Core cross-section"],
+    ["P_ARTICLE_WIRECROSSSECTION_UNIT", "Cross-section unit code"],
+    ["P_ARTICLE_WIRECROSSSECTION_AND_DIAMETER", "Cross-section and diameter"],
+    ["P_ARTICLE_BENDINGRADIUS", "Bending radius"],
+    ["P_ARTICLE_OUTERDIAMETER", "Outer diameter"],
+    ["P_ARTICLE_TRIGGERCURRENT", "Trigger current"],
     ["P_ARTICLE_SYMBOLFILE", "Symbol file"],
     ["P_ARTICLE_SYMBOLNUMBER", "Symbol number"]
   ]);
+  var PART_FIELDS = /* @__PURE__ */ new Map([
+    ["P_ARTICLE_PARTTYPE", "EPLAN part type"],
+    ["P_ARTICLE_CRAFT_ELECTRICAL", "Electrical trade flag"],
+    ["P_ARTICLE_DOES_NOT_NEED_DRILL", "No drilling required flag"],
+    ["P_ARTICLE_DISASSEMBLE_SELECTIONLEVEL", "Disassembly selection level"],
+    ["P_ARTICLE_PACKAGINGQUANTITY", "Pack quantity"],
+    ["P_ARTICLE_SUPPLIER", "Supplier"],
+    ["P_ARTICLE_IDENTTYPE", "Identifier type"],
+    ["P_ARTICLE_IDENTCODE", "Identifier"],
+    ["P_ARTICLE_CERTIFICATE_CE", "CE flag"],
+    ["P_ARTICLE_CERTIFICATE_UL", "UL certificate"],
+    ["P_ARTICLE_MOUNTINGSITE", "Mounting site code"],
+    ["P_ARTICLE_CODELETTER", "Code letter"],
+    ["P_ARTICLE_REF_TERMINAL_NAME", "Terminal pattern"],
+    ["P_ARTICLE_REF_CONSTRUCTION_NAME", "Construction pattern"],
+    ["P_ARTICLE_FUNCTIONGROUP", "Function group"]
+  ]);
   function variantId(part) {
     return part.eplan_source?.variant?.attributes.find(([k]) => k === "P_ARTICLE_VARIANT")?.[1].trim();
+  }
+  function documentRefs(part) {
+    const source = part.eplan_source;
+    const fields2 = new Map([...source?.part.attributes ?? [], ...source?.variant?.attributes ?? []]);
+    const refs = [];
+    for (const [key3, raw] of fields2) {
+      const number = /^P_ARTICLE_EXTERNAL_DOCUMENT_(\d+)$/.exec(key3)?.[1];
+      if (!number)
+        continue;
+      const locator = raw.split(/[\r\n]/, 1)[0].trim();
+      if (/^\$\(MD_DOCUMENTS\)[\\/]/i.test(locator)) {
+        if (locator.split(/[\\/]/).includes(".."))
+          continue;
+      } else if (!/^https?:\/\/[^/@\s?#]+(?:[/?#]|$)/i.test(locator))
+        continue;
+      refs.push({ number, locator, label: "Document " + number + ": " + locator });
+    }
+    return refs;
   }
   function propertyLabel(row2) {
     const attr = (key3) => row2.attributes.find(([k]) => k.toUpperCase() === key3)?.[1].trim();
@@ -27813,6 +27883,11 @@ var EdzMapper = (() => {
       return row2.localized?.find((f) => f.field.toUpperCase() === key3)?.preferred ?? attr(key3);
     };
     const pos = attr("POS");
+    if (row2.kind.toLowerCase() === "attributeposition") {
+      const key3 = "P_ARTICLE_ATTRIBUTE_VALUE";
+      const text = row2.localized?.find((f) => f.field.toUpperCase() === key3)?.preferred ?? attr(key3);
+      return pos && text ? "Attribute " + pos + ": " + text : void 0;
+    }
     const display = row2.definition?.localized.find((f) => f.field === "P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME")?.preferred;
     const id = field("IDENTNAME");
     const label2 = (id && display ? display + " [" + id + "]" : id) || field("DESCRIPTION") || pos && (row2.kind.toLowerCase() === "freeproperty" ? "Free property " : "User property ") + pos;
@@ -27836,31 +27911,75 @@ var EdzMapper = (() => {
     }
     const [name] = series;
     const seriesName = hasBrand && series.size === 1 && !name.includes("::") ? name : void 0;
-    const values = part.eplan_source?.variant?.attributes ?? [];
+    const source = part.eplan_source;
+    const values = source?.variant?.attributes ?? [];
+    const localized = new Map(source?.variant?.localized?.map((f) => [f.field, f.preferred]));
     const variantRatings = [];
     for (const [key3, raw] of values) {
       const label2 = VARIANT_FIELDS.get(key3);
-      if (label2 && raw.trim() && raw.trim() !== "0")
-        variantRatings.push(label2 + ": " + raw.trim());
+      const value = localized.get(key3) ?? raw.trim();
+      if (label2 && value && (value !== "0" || key3 === "P_ARTICLE_SYMBOLNUMBER"))
+        variantRatings.push(label2 + ": " + value);
     }
-    const source = part.eplan_source;
+    const partRatings = [];
+    const fields2 = new Map(source?.part.attributes);
+    const number = fields2.get("P_ARTICLE_PARTNR")?.trim();
+    const brand = fields2.get("P_ARTICLE_MANUFACTURER")?.trim();
+    if (number && number !== part.part_number && (brand ? number !== brand + "." + part.part_number : !number.endsWith("." + part.part_number))) {
+      partRatings.push("Source part number: " + number);
+    }
+    for (const [key3, label2] of PART_FIELDS) {
+      const value = fields2.get(key3)?.trim();
+      if (value && value !== "0")
+        partRatings.push(label2 + ": " + value);
+    }
     const scopes = [source?.part, source?.variant];
     const properties = scopes.flatMap((s) => s?.properties ?? []);
     const propertyLabels = properties.map(propertyLabel).filter((s) => !!s);
     const descriptions = scopes.flatMap((s) => s?.localized ?? []);
     const preferred = new Map(descriptions.filter((f) => f.preferred).map((f) => [f.field.toUpperCase(), f.preferred]));
     const descriptionEntries = descriptions.reduce((sum, f) => sum + f.entries.length, 0);
+    const note = !source?.note_fields?.length && preferred.get("P_ARTICLE_NOTE");
+    const description = note && (!part.description || part.description === part.name) ? note : part.description;
+    const documents = documentRefs(part).map((d) => d.label);
     return {
       seriesName,
       hasSeriesLabel: series.size > 0,
       ratings,
       variantRatings,
+      partRatings,
+      description: [description, ...documents].filter(Boolean).join("\n"),
+      unit: preferred.get("P_ARTICLE_QUANTITYUNIT"),
       propertyLabels,
       propertyCount: properties.length,
       descriptionEntries,
       name2: preferred.get("P_ARTICLE_DESCR2"),
       name3: preferred.get("P_ARTICLE_DESCR3")
     };
+  }
+  function accessoryLabels(part, refs, count) {
+    const positions = (refs.accessoryRows ?? []).map((r) => {
+      const position = part.eplan_source?.[r.scope]?.accessory_positions?.[r.sourceIndex];
+      const fields2 = new Map(position);
+      return {
+        row: r.clientId.slice("accessory".length),
+        number: fields2.get("partnr")?.trim(),
+        variant: fields2.get("variant")?.trim(),
+        required: fields2.get("necessary")?.trim() === "1"
+      };
+    });
+    const labels = [];
+    const shared = positions[0]?.variant;
+    const all = shared && positions.length === count && positions.every((r) => r.variant === shared);
+    if (all)
+      labels.push("Accessory variant (all): " + shared);
+    for (const p of positions) {
+      if (!all && p.variant)
+        labels.push("Accessory " + p.row + " variant: " + p.variant);
+      if (p.required && p.number)
+        labels.push("Required accessory " + p.row + ": " + p.number);
+    }
+    return labels;
   }
   var ATTR_KEYS = /* @__PURE__ */ new Set([
     "width",
@@ -28110,8 +28229,35 @@ var EdzMapper = (() => {
       const baseName = sanitizeResourceName((part.part_number || part.name || part.id) + (sibling ? "_V" + sibling : ""), "part");
       const out = {};
       if (this.opts.emitPictures) {
+        const documents = documentRefs(part).filter((d) => /^\$\(MD_DOCUMENTS\)[\\/].*\.(?:png|jpe?g)$/i.test(d.locator));
+        const supplemental = /* @__PURE__ */ new Set();
+        for (const doc of documents) {
+          const path = doc.locator.replace(/\\/g, "/").split("/").slice(1).join("/").toLowerCase();
+          const bindings2 = part.picture_files?.filter(([name2]) => name2.toLowerCase() === path.split("/").pop());
+          const matches = part.eplan_source?.manifest_items?.filter((i) => i.kind.toLowerCase() === "document" && i.role.toLowerCase() === "externaldocument" + doc.number);
+          for (const [, id2] of bindings2 ?? [])
+            supplemental.add(id2);
+          const id = bindings2?.length === 1 ? bindings2[0][1] : void 0;
+          const image = id && part.image_asset_ids.includes(id) ? this.assetById.get(id) : void 0;
+          if (!image || !image.data.length || !["image/jpeg", "image/png"].includes(image.mime_type ?? "") || matches?.length !== 1 || !matches[0].resolved || matches[0].locator.replace(/\\/g, "/").toLowerCase() !== path) {
+            this.push("warning", "DOCUMENT_IMAGE_SKIPPED", "\u65E0\u6CD5\u552F\u4E00\u5339\u914D\u9644\u4EF6\u56FE\u50CF " + doc.number);
+            continue;
+          }
+          const name = withExt(baseName + "_doc" + doc.number, extOfMime(image.mime_type));
+          const refKey = symbolKey(folder, name, this.seq.alloc("picture", folder, name));
+          pictures.push({
+            refKey,
+            name,
+            description: doc.label,
+            representationType: "11",
+            type: 1,
+            folderPath: folder,
+            variants: [pictureVariant(toDataUrl(image.data, image.mime_type))]
+          });
+          (out.documentPictures ?? (out.documentPictures = [])).push({ number: doc.number, refKey });
+        }
         const original = this.originalPicture(part);
-        const asset = original ?? this.fallbackPicture(part);
+        const asset = original ?? this.fallbackPicture(part, supplemental);
         if (part.eplan_source?.manifest_items?.some((i) => i.role.toLowerCase() === "picturefile")) {
           const transcoded = original?.metadata.sourceMime === "image/tiff";
           out.originalPicture = !!original && !transcoded;
@@ -28244,8 +28390,8 @@ var EdzMapper = (() => {
           const refKey = macroKey(folder, name, seq);
           const variant = macroVariant(plan.rows, { idPrefix: `m${seq}_` });
           if (variant) {
-            const src = (part.variants ?? []).find((v) => isSchematicMacroSource(v.function_type) && v.macro_source);
-            const srcPath = src?.macro_source?.path;
+            const src2 = (part.variants ?? []).find((v) => isSchematicMacroSource(v.function_type) && v.macro_source);
+            const srcPath = src2?.macro_source?.path;
             const decision = categoryFromMacroPath(srcPath);
             macros.push({
               refKey,
@@ -28301,6 +28447,25 @@ var EdzMapper = (() => {
         else
           (out.describedRowIds ?? (out.describedRowIds = [])).push(detail.rowId);
       }
+      const src = part.eplan_source;
+      const templates = src?.variant?.function_templates.length ? src.variant.function_templates : src?.part.function_templates;
+      for (const { templateIndex, rowId } of out.templateRows ?? []) {
+        const row2 = rows[rowId - 1];
+        if (row2?.id !== rowId || row2.featureDesc)
+          continue;
+        const fields2 = new Map(templates?.[templateIndex]);
+        if (fields2.get("functiondefcategory") !== "300" || fields2.get("functiondefgroup") !== "4")
+          continue;
+        const code = fields2.get("plcbussystem")?.trim();
+        const port = fields2.get("plcbusinterface")?.trim();
+        const labels = [];
+        if (code && code !== "0")
+          labels.push("EPLAN bus system: " + code);
+        if (port)
+          labels.push("Bus interface: " + port);
+        if (labels.length)
+          row2.featureDesc = labels.join(" \xB7 ");
+      }
       return out;
     }
     /**
@@ -28329,9 +28494,11 @@ var EdzMapper = (() => {
       }
       return null;
     }
-    fallbackPicture(part) {
+    fallbackPicture(part, supplemental) {
       const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean);
       for (const id of ids) {
+        if (supplemental.has(id))
+          continue;
         const a = this.assetById.get(id);
         if (a && a.mime_type !== "image/tiff" && assetBytes(a.data).length && String(a.mime_type ?? "").startsWith("image/"))
           return a;
@@ -28575,6 +28742,8 @@ var EdzMapper = (() => {
           ext.templateRows = refs.templateRows;
         if (refs.accessoryRows?.length)
           ext.accessoryRows = refs.accessoryRows;
+        if (refs.documentPictures?.length)
+          ext.documentPictures = refs.documentPictures;
         if (refs.componentRows?.length)
           ext.componentRows = refs.componentRows;
         if (refs.ema?.length)
@@ -28606,9 +28775,10 @@ var EdzMapper = (() => {
       this.partReports.push(this.buildPartReport(part, refs, featureRows, provenance, catalog));
       const spec = [...catalog.ratings];
       const variant = variantId(part);
-      if (variant && (catalog.variantRatings.length || this.siblingVariants.has(part)))
+      if (variant)
         spec.push("Variant: " + variant);
-      spec.push(...catalog.variantRatings, ...catalog.propertyLabels);
+      spec.push(...catalog.variantRatings, ...catalog.propertyLabels, ...catalog.partRatings);
+      spec.push(...accessoryLabels(part, refs, accessories.length));
       for (const row2 of refs.componentRows ?? []) {
         const variant2 = row2.variant ? " [variant " + row2.variant + "]" : "";
         const quantity = row2.quantity ? " \xD7 " + row2.quantity : "";
@@ -28620,7 +28790,8 @@ var EdzMapper = (() => {
         name: part.name || void 0,
         orderNo: part.order_number || void 0,
         model: part.type_number || void 0,
-        description: part.description || void 0,
+        description: catalog.description || void 0,
+        unit: catalog.unit,
         name2: catalog.name2,
         name3: catalog.name3,
         specification: spec.join(" \xB7 ") || void 0,
@@ -28864,7 +29035,7 @@ var EdzMapper = (() => {
             nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
             noteFieldCount: source?.note_fields?.length ?? 0,
             seriesFromNoteCount: catalog.seriesName ? 1 : 0,
-            specificationValueCount: catalog.ratings.length + catalog.variantRatings.length + catalog.propertyLabels.length,
+            specificationValueCount: catalog.ratings.length + catalog.variantRatings.length + catalog.propertyLabels.length + catalog.partRatings.length,
             variantValueCount: catalog.variantRatings.length,
             originalPicture: refs.originalPicture,
             accessoryPositionCount: refs.accessoryRows?.length ?? 0,

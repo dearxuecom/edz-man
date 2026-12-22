@@ -451,6 +451,32 @@ describe('EDZ 变体规格、原图和附件', () => {
       .toEqual(input.parts[1].eplan_source)
   })
 
+  it('preserves distinct source identifiers, unit, prose and localized ratings without remarks', () => {
+    const p = variant('2', '24 V')
+    p.name = p.description = 'Connector'
+    const source = p.eplan_source!
+    source.note_fields = []
+    source.part.attributes = [['P_ARTICLE_PARTNR', 'SIE.Y'], ['P_ARTICLE_MANUFACTURER', 'SIE'],
+      ['P_ARTICLE_PACKAGINGQUANTITY', '12'], ['P_ARTICLE_IDENTCODE', '00123']]
+    source.part.localized = [
+      { field: 'P_ARTICLE_NOTE', preferred: 'M12 connector', entries: [] },
+      { field: 'P_ARTICLE_QUANTITYUNIT', preferred: 'piece', entries: [] },
+    ]
+    source.part.properties = [{ kind: 'attributeposition', attributes: [['pos', '02'], ['P_ARTICLE_ATTRIBUTE_VALUE', '0']] }]
+    source.variant!.attributes.push(['P_ARTICLE_CONNECTIONMETHOD', 'de_DE@Schraube;en_US@Screw;'],
+      ['P_ARTICLE_CABLELENGTH', '2,5'], ['P_ARTICLE_SYMBOLNUMBER', '0'])
+    source.variant!.localized = [{ field: 'P_ARTICLE_CONNECTIONMETHOD', preferred: 'Screw', entries: [] }]
+    const convert = () => new AdsMapper({ emitExtensionRemark: false }).mapToAds(pkg({ parts: [p] })).materials[0]
+    const m = convert()
+    expect(m).toMatchObject({ name: 'Connector', materialNo: 'X', unit: 'piece', description: 'M12 connector' })
+    const labels = m.specification!.split(' · ')
+    expect(labels).toEqual(expect.arrayContaining(['Source part number: SIE.Y', 'Pack quantity: 12',
+      'Identifier: 00123', 'Attribute 02: 0', 'Connection method: Screw', 'Cable length: 2,5', 'Symbol number: 0']))
+    expect(m.specification).not.toContain('private')
+    p.description = 'Separate catalog description'
+    expect(convert().description).toBe(p.description)
+  })
+
   it('按本部件文件绑定找到去重原图，重名或非本部件的资产回退并报告', () => {
     const p = variant('1', '24 V')
     const photo = { kind: 'picture', role: 'picturefile', locator: 'SIE/B.jpg', resolved: true }
@@ -480,6 +506,35 @@ describe('EDZ 变体规格、原图和附件', () => {
     p.picture_files = [['B.jpg', 'foreign']]
     expect(image()).toContain(thumb.data)
     expect(mapper.getReport()!.summary.coverage).toMatchObject({ originalPictures: 0, declaredPictures: 1 })
+  })
+
+  it('retains document numbers and contact drawings separately from the primary picture', () => {
+    const p = variant('1', '24 V')
+    p.eplan_source!.part.attributes.push(
+      ['P_ARTICLE_EXTERNAL_DOCUMENT_2', '$(MD_DOCUMENTS)\\Catalog\\pins.jpg\nen_US@Contacts;'],
+      ['P_ARTICLE_EXTERNAL_DOCUMENT_3', 'https://example.com/file.pdf'],
+      ['P_ARTICLE_EXTERNAL_DOCUMENT_8', 'C:\\private\\report.pdf'],
+      ['P_ARTICLE_EXTERNAL_DOCUMENT_9', '$(MD_DOCUMENTS)/../outside.pdf'])
+    p.eplan_source!.manifest_items = [
+      { kind: 'document', role: 'externalDocument2', locator: 'Catalog/pins.jpg', resolved: true },
+      { kind: 'picture', role: 'picturefile', locator: 'Product/main.jpg', resolved: true },
+    ]
+    p.picture_files = [['pins.jpg', 'pins'], ['main.jpg', 'main']]
+    p.image_asset_ids = ['pins', 'main']
+    const assets = ['pins', 'main'].map((id, n) => ({ id, asset_type: 'image' as const, filename: id + '.jpg',
+      mime_type: 'image/jpeg', data: n ? '/9j/AQ==' : '/9j/AA==', metadata: { role: 'picture' } }))
+    const input = pkg({ parts: [p], assets })
+    const ads = unpackAds(packAds(new AdsMapper().mapToAds(input)))
+    expect(validateAds(ads).valid).toBe(true)
+    const m = ads.materials[0]
+    expect(m.description).toContain('Document 2: $(MD_DOCUMENTS)\\Catalog\\pins.jpg\nDocument 3: https://example.com/file.pdf')
+    expect(m.description).not.toMatch(/private|outside/)
+    const link = JSON.parse(m.otherAttributes!).edzImport.documentPictures[0]
+    expect(link.number).toBe('2')
+    expect(ads.resources.pictures.find(r => r.refKey === link.refKey)!.variants[0].content).toContain(assets[0].data)
+    expect(ads.resources.pictures.find(r => r.refKey === m.pictureRefKey)!.variants[0].content).toContain(assets[1].data)
+    p.eplan_source!.manifest_items[0].locator = 'Different/pins.jpg'
+    expect(new AdsMapper().mapToAds(input).resources.pictures).toHaveLength(1)
   })
 
   it('子件按位置保留数量和变体，无法唯一匹配时不指定本地目标', () => {
@@ -577,6 +632,9 @@ describe('EDZ 变体规格、原图和附件', () => {
     expect(mapper.getReport()!.summary.coverage).toMatchObject({ accessoryPositions: 4, externalAccessories: 3 })
     const plain = new AdsMapper({ emitExtensionRemark: false }).mapToAds(input)
     expect(JSON.parse(plain.materials[0].otherAttributes!).accessoryItems).toEqual(other.accessoryItems)
+    expect(plain.materials[0].specification).toContain('Accessory 1 variant: 2')
+    expect(plain.materials[0].specification).toContain('Required accessory 4: SIE.Y')
+    expect(plain.materials[0].specification).not.toContain('variant (all)')
   })
 })
 
@@ -1418,6 +1476,18 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(mixed.ads.materials[0].macroRefKey).toBeUndefined()
   })
 
+  it('keeps the bus code on the correct row when a plug lacks a number', () => {
+    const p = linked([['300/4/5', '', 'USB', 'X4'], ['300/4/1', '1', 'RxD', 'X2']])
+    const t = p.eplan_source!.part.function_templates
+    t[0].push(['plcbussystem', '4'])
+    t[1].push(['plcbussystem', '0'], ['plcbusinterface', 'X1'])
+    const { rows } = convert(p, false, false)
+    expect(rows).toMatchObject([
+      { plugLocationAuto: 'X4', linkPointIndex: null, linkPointDesc: 'USB', featureDesc: 'EPLAN bus system: 4' },
+      { plugLocationAuto: 'X2', linkPointIndex: 'X2.1', linkPointDesc: 'RxD', featureDesc: 'Bus interface: X1' },
+    ])
+  })
+
   it('300/4/5 缺失插头、源索引不符、位置冲突或多槽时不推断开关连接点', () => {
     const p = linked([
       ['300/4/5', '1'], ['300/4/5', '1', 'USB', 'X4'], ['300/4/5', '1\n2', '', 'X5'],
@@ -1803,6 +1873,7 @@ describe('EPLAN 源模板与窗口宏', () => {
       macro_source: main.macro_source, unresolved: [{ master: 'unknown' }],
     })
     const single = other(2, 0)
+    single.symbol.pins = [{ label: '', pos: { x: 3, y: 10 }, unnamed: true, source_object: '17/1', source_slot: 1 }]
     single.symbol.prims.push({ Text: { pos: { x: 2, y: 0 }, text: '', size: 2, anchor: 'Left' } })
     single.symbol.prims.push({ Field: { kind: 'Tag', pos: { x: 1, y: 0 }, size: 2, anchor: 'Left' } })
     single.symbol.prims.push({ Text: { pos: { x: 1, y: 3 }, text: 'L < N', size: 2, anchor: 'Left' } })
@@ -1819,6 +1890,10 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(macro.variants[0]).toEqual(native.ads.resources.macros[0].variants[0])
     const content = JSON.parse(macro.variants[1].content!)
     expect(content.extra.edzGraphic).toMatchObject({ functionType: 2, variantId: 0, omittedFields: 1, unresolved: 1 })
+    expect(content.extra.edzGraphic.tagFields).toEqual([{ kind: 'Tag', pos: { x: 1, y: 0 }, size: 2, anchor: 'Left' }])
+    expect(content.extra.edzGraphic.anchors).toEqual([
+      { object: '17/1', slot: 1, pos: { x: 3, y: 10 }, label: '', unnamed: true },
+    ])
     expect(content.graphs.map((g: {type: string}) => g.type)).toEqual(['line', 'line', 'text'])
     expect(content.graphs[2].svg).toContain('L &lt; N')
     expect(content.wires).toEqual([])

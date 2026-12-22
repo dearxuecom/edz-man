@@ -31,13 +31,25 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[]) {
     // a parts library. Preserve literal graphics without inventing a tag.
     // Blank text records have no visible glyphs and do not count as fields.
     const visible = v.symbol.prims.filter(p => !('Text' in p && !(p.Text as { text: string }).text?.trim()))
-    const prims = visible.filter(p => !('Field' in p && (p.Field as { kind: string }).kind === 'Tag'))
-    const omittedFields = visible.length - prims.length
+    const tagFields: unknown[] = []
+    const prims = visible.filter(p => {
+      if (!('Field' in p && (p.Field as { kind?: string })?.kind === 'Tag')) return true
+      tagFields.push(p.Field)
+      return false
+    })
+    const omittedFields = tagFields.length
     const geo = drawing(v, prims, 'g' + v.function_type + name)
     if (!geo) continue
     const view = { functionType: v.function_type, variantId: v.variant_id,
       omittedFields, unresolved: v.unresolved?.length ?? 0 }
-    const extra = { edzGraphic: { ...view, originShift: geo.originShift } }
+    // Local EMA coordinates in mm. Keep the shift alongside these records
+    // so they stay usable when the optional material extension is disabled.
+    // A hidden contact must not create visible ink, a wire or a physical pin.
+    const anchors = (v.symbol.pins ?? []).flatMap(p => p.source_object && p.source_slot
+      ? [{ object: p.source_object, slot: p.source_slot, pos: p.pos, label: p.label,
+          unnamed: p.unnamed, description: p.description }] : [])
+    const extra = { edzGraphic: { ...view, originShift: geo.originShift,
+      ...(tagFields.length && { tagFields }), ...(anchors.length && { anchors }) } }
     const content = JSON.stringify({ graphs: geo.shapes, wires: [], linkInfos: [], defs: [], extra })
     variants.push({ name, type: name, representationType, content })
     views.push(view)

@@ -13,6 +13,14 @@
 | 3. Preserve 2D resources and part associations | Match each referenced macro variant, picture, layout and component to the right material. Check scale, orientation, captions and quantities. | All emitted references resolve. Every skipped or substituted resource is reported. |
 | 4. Validate and compare | Reopen the generated ADS, compare it with the source inventory and repeat on representative EDZ files from different manufacturers. Spot-check a material in Eleace when available. | Report the six group rates for each file, missing items and import findings separately. Claim 90% only for a tested set that meets the [coverage rules](README.md#what-counts-toward-90). |
 
+## 497-file audit
+
+[Per-file results](coverage-files.csv) show that 458 of 474 Hirschmann packages and eight of 23 original exports met all six applicable thresholds. Of the 31 files below target, 12 missed functions and 24 missed 2D views, with five in both groups. The [audit](coverage.md) gives the denominators and a stricter test for native image links and symbol presence.
+
+1. Resolve the [drawing exceptions](coverage-review.csv) using matching symbol and frame geometry. Bind the 53 dynamic fields only when the project supplies values. Retest all affected variants and preserve existing pins.
+2. Keep the 37 descriptive roles, 14 PE/FE conflicts and 12 dual-rated pins visible until dedicated definitions or manufacturer evidence support a unique mapping.
+3. Test the [ADS changes](ads-evolution.md) against the 535 graphics-only views and 36 supplemental image links. Check that importing a view preserves the material rows. Expand the original export set with assemblies that supply component quantities.
+
 ## Phase 16 and catalog completion
 
 [Reopened ADS checks](phase16.md) cover the final 63 gaps and 299 previously approximate templates. The [file table](completion-files.csv) lists results for the 474-file Hirschmann split and 23 original exports. No template in either set lacks a representation. The converter still marks 12 Hirschmann pins for review and preserves 18 source meanings through descriptions. The separate [ADS proposals](ads-evolution.md) describe how a future importer can preserve the distinctions.

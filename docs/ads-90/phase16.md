@@ -1,5 +1,7 @@
 # Phase 16 and remaining EDZ → ADS conversion checks
 
+> The [497-file rebuild](coverage.md) supersedes the image counts below. Two TIFFs with `.jpg` names in HIR.942133272 and HIR.942133273 had byte-identical copies under JPEG names in earlier downloads. Rebuilding the Phase 16 reader skipped both. The current converter produces 691 unchanged pictures and three lossless PNGs for Hirschmann, or 789 unchanged pictures and three PNGs across both sets. It also links 36 supplemental pictures.
+
 [48 Phase 16 rows](phase16-rows.csv) · [314 other reviewed rows](completion-rows.csv) · [497 file results](completion-files.csv) · [Phase 15 baseline](phase15.md) · [ADS evolution](ads-evolution.md)
 
 The 474-file Hirschmann split now has a saved representation for every function template and every supplied terminal slot. Of 4,518 templates, **4,488 (99.34%)** have unflagged native candidates. Another 18 use descriptions to convey a type missing from the ADS catalog. Twelve dual-rated pins need review. These counts measure the reopened ADS files. They cannot establish how Eleace will render or re-export them.

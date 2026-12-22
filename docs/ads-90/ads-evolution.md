@@ -8,6 +8,17 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## 497-file audit · Keep drawings, property types and attachments usable
+
+The [measured results](coverage.md) separate saved content from editable structure. The following proposals require importer support. Existing ADS 1.0 files remain readable without these changes.
+
+| Evidence | Proposed ADS behavior | Acceptance check |
+|---|---|---|
+| 535 schematics have only graphics. 53 tag positions lack resolved text. | Link a material to a drawing by representation, variant and purpose. Keep electrical rows independent. Support a symbol instance, its ordered logical slots, measured pins, a coordinate frame and deferred tag bindings. | Opening a different view preserves all row IDs, label order and terminal counts. An ambiguous pin or a missing project value remains explicitly unresolved. |
+| 37 roles need descriptions, 12 pins allow AC or DC, 14 records have conflicting PE/FE evidence. | Support typed roles, alternative ratings on a single contact and provenance for each supplied signal. | Both ratings survive without splitting one pin. A conflict retains both sources until resolved. |
+| Only 7,211 of 19,941 checked property values use named fields. | Keep an independent source part number and scoped typed properties with original units, language and explicit presence for zero and false. | Sorting by a rating uses its numeric value. Changing the display language leaves the order number and variant identity intact. |
+| 1,602 document references and 36 secondary picture associations | Allow ordered document and picture links with role, locator, language and optional local resource. Distinguish embedded content from external references. | A material retains its primary photo, each contact diagram and each numbered locator. Opening a package requires no external downloads. |
+
 ## Phase 16 · Preserve complete terminal groups and alternative ratings
 
 The [48 reviewed rows](phase16-rows.csv) include a four-slot group on HIR.943874001 with `3`, `3.1`, `3.2` and `3.3`. All four signals read `PE`. The current converter stores one general device point, its complete ordered labels and its count. A general definition cannot express variable arity by itself. Give a device point an ordered list of designation and signal pairs, an explicit slot count and a stable type identifier. Keep the list when importing a part with a drawing. Test that the four-slot group stays together and the two-slot `+1` and `+2` on HIR.943662003 stay distinct.

@@ -130,6 +130,12 @@ pub struct EplanSource {
     /// Label/value pairs from a multi-line catalog note. Retain repeated labels and units.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub note_fields: Vec<(String, String)>,
+    /// Raw pattern rows in the source reference frame. Do not mix physical
+    /// installation positions with schematic pins or inferred wiring.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terminal_positions: Vec<XmlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drilling_positions: Vec<XmlRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,6 +161,8 @@ pub struct XmlScope {
     pub accessory_positions: Vec<Vec<(String, String)>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub component_positions: Vec<XmlRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub construction_positions: Vec<XmlRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<XmlRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

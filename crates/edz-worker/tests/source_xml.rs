@@ -207,6 +207,34 @@ fn accessory_positions_keep_scope_repeated_targets_and_variant_identity() {
 }
 
 #[test]
+fn picture_mime_uses_bytes_while_binding_uses_the_manifest_name() {
+    for (name, data, mime) in [
+        ("a.jpg", &b"\x89PNG\r\n\x1a\n12345678"[..], "image/png"),
+        ("a.png", &b"\xff\xd8\xff12345678"[..], "image/jpeg"),
+    ] {
+        let mut zip = ZipWriter::new("2026-01-01");
+        let manifest = format!(
+            r#"<manifest><package type="part" key="SIE.A">
+            <item type="picture" name="picturefile" locator="{name}"/></package></manifest>"#
+        );
+        zip.add("manifest.xml", manifest.as_bytes());
+        zip.add(
+            "items/partxml/a.part.xml",
+            br#"<partsmanagement><part P_ARTICLE_PARTNR="SIE.A"/></partsmanagement>"#,
+        );
+        zip.add(&format!("items/picture/{name}"), data);
+        let mut limits = ResourceLimits::wasm();
+        limits.max_asset_bytes = 8;
+        let p = convert_bytes(&zip.finish(), "test.edz", &limits).unwrap();
+        let (bound, id) = &p.parts[0].picture_files[0];
+        assert_eq!(bound, name);
+        let asset = p.assets.iter().find(|a| &a.id == id).unwrap();
+        assert_eq!(asset.mime_type.as_deref(), Some(mime));
+        assert_eq!(asset.data, data);
+    }
+}
+
+#[test]
 fn picture_budget_and_owner_aliases_are_independent_of_other_attachments() {
     let mut zip = ZipWriter::new("2026-01-01");
     zip.add("manifest.xml", br#"<manifest>
@@ -302,6 +330,58 @@ fn component_slots_preserve_quantity_and_resolve_only_unique_variants() {
 }
 
 #[test]
+fn pattern_positions_bind_only_by_unique_name_and_keep_original_units() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", b"<manifest/>");
+    zip.add("items/partxml/items.xml", br#"<partsmanagement>
+      <part P_ARTICLE_PARTNR="DEMO.A" P_ARTICLE_REF_TERMINAL_NAME="A" P_ARTICLE_REF_CONSTRUCTION_NAME="D">
+        <attributeposition pos="1" P_ARTICLE_ATTRIBUTE_VALUE="0"/>
+        <constructionPosition pos="1" offsety="5.40"/>
+        <variant P_ARTICLE_VARIANT="1"/>
+        <variant P_ARTICLE_VARIANT="2" P_ARTICLE_REF_TERMINAL_NAME="B"/>
+      </part></partsmanagement>"#);
+    zip.add("items/partxml/patterns.xml", br#"<partsmanagement>
+      <terminal P_PART_TERMINAL_NAME="A"><terminalPosition name="1" xpos="4.0"/></terminal>
+      <terminal P_PART_TERMINAL_NAME="B"><terminalPosition name="2"/></terminal>
+      <terminal P_PART_TERMINAL_NAME="B"><terminalPosition name="3"/></terminal>
+      <construction P_PART_CONSTRUCTION_NAME="D"><drillingPosition pos="1" dimension1="3.50"/></construction>
+    </partsmanagement>"#);
+    let p = convert_bytes(&zip.finish(), "test.edz", &ResourceLimits::wasm()).unwrap();
+    let s = p.parts[0].eplan_source.as_ref().unwrap();
+    assert_eq!(s.part.properties[0].localized[0].preferred, "0");
+    assert_eq!(s.part.construction_positions[0].attributes[1].1, "5.40");
+    assert_eq!(s.terminal_positions[0].attributes[1].1, "4.0");
+    assert_eq!(s.drilling_positions[0].attributes[1].1, "3.50");
+    assert!(p.parts[1]
+        .eplan_source
+        .as_ref()
+        .unwrap()
+        .terminal_positions
+        .is_empty());
+}
+
+#[test]
+fn accessory_underscore_alias_respects_variant_scope() {
+    let mut zip = ZipWriter::new("2026-01-01");
+    zip.add("manifest.xml", b"<manifest/>");
+    zip.add(
+        "items/partxml/a.part.xml",
+        br#"<partsmanagement>
+      <part P_ARTICLE_PARTNR="DEMO.A" P_ARTICLE_IS_ACCESSORY="1">
+        <variant P_ARTICLE_VARIANT="1"/>
+        <variant P_ARTICLE_VARIANT="2" P_ARTICLE_ISACCESSORY="0"/>
+      </part>
+      <part P_ARTICLE_PARTNR="DEMO.B" P_ARTICLE_ISACCESSORY="1"/>
+    </partsmanagement>"#,
+    );
+    let p = convert_bytes(&zip.finish(), "test.edz", &ResourceLimits::wasm()).unwrap();
+    assert_eq!(
+        p.parts.iter().map(|p| p.accessory).collect::<Vec<_>>(),
+        [true, false, true]
+    );
+}
+
+#[test]
 fn localized_fields_and_nested_properties_keep_order_duplicates_and_scope() {
     let mut zip = ZipWriter::new("2026-01-01");
     zip.add("manifest.xml", b"<manifest/>");
@@ -309,7 +389,9 @@ fn localized_fields_and_nested_properties_keep_order_duplicates_and_scope() {
       <part P_ARTICLE_PARTNR="DEMO.A" P_ARTICLE_DESCR1="zh_CN@电机;de_DE@Motor;en_US@{{M; 2@3}};//zh_CN@马达;">
         <userproperty pos="1" P_ARTICLE_FREE_DATA_IDENTNAME="x" P_ARTICLE_FREE_DATA_NEWVALUE="??_??@0;"/>
         <freeproperty pos="1" P_ARTICLE_FREE_DATA_VALUE="de_DE@A;en_US@B;"/>
-        <variant P_ARTICLE_VARIANT="1" P_ARTICLE_DESCR2="plain">
+        <variant P_ARTICLE_VARIANT="1" P_ARTICLE_DESCR2="plain"
+                 P_ARTICLE_CONNECTIONMETHOD="de_DE@Schraube;en_US@Screw;"
+                 P_ARTICLE_CABLEDESIGNATION="??_??@{{3G0,75mm²}};">
           <userproperty pos="1" P_ARTICLE_FREE_DATA_IDENTNAME="y" extra="opaque">raw</userproperty>
         </variant>
       </part></partsmanagement>"#.as_bytes());
@@ -334,6 +416,9 @@ fn localized_fields_and_nested_properties_keep_order_duplicates_and_scope() {
     let v = s.variant.as_ref().unwrap();
     assert!(v.localized[0].entries.is_empty());
     assert_eq!(v.localized[0].preferred, "plain");
+    assert_eq!(v.localized[1].preferred, "Screw");
+    assert_eq!(v.localized[1].entries.len(), 2);
+    assert_eq!(v.localized[2].preferred, "3G0,75mm²");
     assert_eq!(v.properties[0].text, "raw");
     assert!(v.properties[0].definition.is_none());
 }

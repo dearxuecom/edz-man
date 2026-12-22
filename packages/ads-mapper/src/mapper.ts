@@ -184,6 +184,7 @@ interface BuiltRefs {
   emaDescriptionCount?: number
   pictureRefKey?: string
   originalPicture?: boolean
+  documentPictures?: EdzImportExtension['documentPictures']
   accessoryRows?: EdzImportExtension['accessoryRows']
   componentRows?: EdzImportExtension['componentRows']
   layoutRefKey?: string
@@ -206,8 +207,8 @@ const RATING_LABELS = new Set([
   'input voltage', 'rated power', 'rated capacity', 'output current', 'phases', 'phase', 'ip rating',
 ])
 
-// Preserve the source text, including decimal commas, units and line breaks.
-// An opaque or zero-valued attribute stays in its original XML scope.
+// Keep decimal commas, units and line breaks. For multilingual values use
+// OpenECraft's selected text. Raw values and all languages stay in XML scope.
 const VARIANT_FIELDS = new Map([
   ['P_ARTICLE_VOLTAGE', 'Voltage'],
   ['P_ARTICLE_VOLTAGETYPE', 'Voltage type'],
@@ -220,12 +221,67 @@ const VARIANT_FIELDS = new Map([
   ['P_ARTICLE_PLCSTATIONTYPE', 'PLC station type'],
   ['P_ARTICLE_PLCISCPU', 'PLC CPU flag'],
   ['P_ARTICLE_PLCISBUSCOUPLER', 'PLC bus coupler flag'],
+  ['P_ARTICLE_PLCISBUSDISTRIBUTOR', 'PLC bus distributor flag'],
+  ['P_ARTICLE_PLCISPOWERSUPPLY', 'PLC power supply flag'],
+  ['P_ARTICLE_PINCOUNT', 'Pin count'],
+  ['P_ARTICLE_CONTACTTYPE', 'Contact type'],
+  ['P_ARTICLE_CONNECTIONMETHOD', 'Connection method'],
+  ['P_ARTICLE_DESIGN', 'Design'],
+  ['P_ARTICLE_CABLEDESIGNATION', 'Cable designation'],
+  ['P_ARTICLE_CABLETYPE', 'Cable type'],
+  ['P_ARTICLE_CABLELENGTH', 'Cable length'],
+  ['P_ARTICLE_CABLEWIRECOUNT', 'Core count'],
+  ['P_ARTICLE_CABLEWIRECROSSSECTION', 'Core cross-section'],
+  ['P_ARTICLE_WIRECROSSSECTION_UNIT', 'Cross-section unit code'],
+  ['P_ARTICLE_WIRECROSSSECTION_AND_DIAMETER', 'Cross-section and diameter'],
+  ['P_ARTICLE_BENDINGRADIUS', 'Bending radius'],
+  ['P_ARTICLE_OUTERDIAMETER', 'Outer diameter'],
+  ['P_ARTICLE_TRIGGERCURRENT', 'Trigger current'],
   ['P_ARTICLE_SYMBOLFILE', 'Symbol file'],
   ['P_ARTICLE_SYMBOLNUMBER', 'Symbol number'],
 ])
 
+// ADS has no typed columns for these supplier and installation fields.
+// Use distinct labels and never translate EPLAN IDs into Eleace IDs.
+const PART_FIELDS = new Map([
+  ['P_ARTICLE_PARTTYPE', 'EPLAN part type'],
+  ['P_ARTICLE_CRAFT_ELECTRICAL', 'Electrical trade flag'],
+  ['P_ARTICLE_DOES_NOT_NEED_DRILL', 'No drilling required flag'],
+  ['P_ARTICLE_DISASSEMBLE_SELECTIONLEVEL', 'Disassembly selection level'],
+  ['P_ARTICLE_PACKAGINGQUANTITY', 'Pack quantity'],
+  ['P_ARTICLE_SUPPLIER', 'Supplier'],
+  ['P_ARTICLE_IDENTTYPE', 'Identifier type'],
+  ['P_ARTICLE_IDENTCODE', 'Identifier'],
+  ['P_ARTICLE_CERTIFICATE_CE', 'CE flag'],
+  ['P_ARTICLE_CERTIFICATE_UL', 'UL certificate'],
+  ['P_ARTICLE_MOUNTINGSITE', 'Mounting site code'],
+  ['P_ARTICLE_CODELETTER', 'Code letter'],
+  ['P_ARTICLE_REF_TERMINAL_NAME', 'Terminal pattern'],
+  ['P_ARTICLE_REF_CONSTRUCTION_NAME', 'Construction pattern'],
+  ['P_ARTICLE_FUNCTIONGROUP', 'Function group'],
+])
+
 function variantId(part: Part) {
   return part.eplan_source?.variant?.attributes.find(([k]) => k === 'P_ARTICLE_VARIANT')?.[1].trim()
+}
+
+// A document property starts with a locator followed by optional translated
+// captions. Keep safe project-relative paths and web references as plain text.
+// Do not dereference them, export absolute workstation paths or guess filenames.
+function documentRefs(part: Part) {
+  const source = part.eplan_source
+  const fields = new Map([...(source?.part.attributes ?? []), ...(source?.variant?.attributes ?? [])])
+  const refs: { number: string; locator: string; label: string }[] = []
+  for (const [key, raw] of fields) {
+    const number = /^P_ARTICLE_EXTERNAL_DOCUMENT_(\d+)$/.exec(key)?.[1]
+    if (!number) continue
+    const locator = raw.split(/[\r\n]/, 1)[0].trim()
+    if (/^\$\(MD_DOCUMENTS\)[\\/]/i.test(locator)) {
+      if (locator.split(/[\\/]/).includes('..')) continue
+    } else if (!/^https?:\/\/[^/@\s?#]+(?:[/?#]|$)/i.test(locator)) continue
+    refs.push({ number, locator, label: 'Document ' + number + ': ' + locator })
+  }
+  return refs
 }
 
 // Each property is a position, not a dictionary key. Values can be "0",
@@ -237,6 +293,11 @@ function propertyLabel(row: XmlRecord): string | undefined {
     return row.localized?.find(f => f.field.toUpperCase() === key)?.preferred ?? attr(key)
   }
   const pos = attr('POS')
+  if (row.kind.toLowerCase() === 'attributeposition') {
+    const key = 'P_ARTICLE_ATTRIBUTE_VALUE'
+    const text = row.localized?.find(f => f.field.toUpperCase() === key)?.preferred ?? attr(key)
+    return pos && text ? 'Attribute ' + pos + ': ' + text : undefined
+  }
   const display = row.definition?.localized.find(f => f.field === 'P_DMUSERPROPDEFTABLEENTRY_DISPLAYNAME')?.preferred
   const id = field('IDENTNAME')
   const label = (id && display ? display + ' [' + id + ']' : id) || field('DESCRIPTION') ||
@@ -258,22 +319,64 @@ function catalogFields(part: Part, hasBrand: boolean) {
   }
   const [name] = series
   const seriesName = hasBrand && series.size === 1 && !name.includes('::') ? name : undefined
-  const values = part.eplan_source?.variant?.attributes ?? []
+  const source = part.eplan_source
+  const values = source?.variant?.attributes ?? []
+  const localized = new Map(source?.variant?.localized?.map(f => [f.field, f.preferred]))
   const variantRatings: string[] = []
   for (const [key, raw] of values) {
     const label = VARIANT_FIELDS.get(key)
-    if (label && raw.trim() && raw.trim() !== '0') variantRatings.push(label + ': ' + raw.trim())
+    const value = localized.get(key) ?? raw.trim()
+    if (label && value && (value !== '0' || key === 'P_ARTICLE_SYMBOLNUMBER')) variantRatings.push(label + ': ' + value)
   }
-  const source = part.eplan_source
+  const partRatings: string[] = []
+  const fields = new Map(source?.part.attributes)
+  const number = fields.get('P_ARTICLE_PARTNR')?.trim()
+  const brand = fields.get('P_ARTICLE_MANUFACTURER')?.trim()
+  if (number && number !== part.part_number &&
+      (brand ? number !== brand + '.' + part.part_number : !number.endsWith('.' + part.part_number))) {
+    partRatings.push('Source part number: ' + number)
+  }
+  for (const [key, label] of PART_FIELDS) {
+    const value = fields.get(key)?.trim()
+    if (value && value !== '0') partRatings.push(label + ': ' + value)
+  }
   const scopes = [source?.part, source?.variant]
   const properties = scopes.flatMap(s => s?.properties ?? [])
   const propertyLabels = properties.map(propertyLabel).filter((s): s is string => !!s)
   const descriptions = scopes.flatMap(s => s?.localized ?? [])
   const preferred = new Map(descriptions.filter(f => f.preferred).map(f => [f.field.toUpperCase(), f.preferred]))
   const descriptionEntries = descriptions.reduce((sum, f) => sum + f.entries.length, 0)
-  return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings,
+  // The reader normally copies DESCR1 into both name and description. In
+  // that case use the second field for prose. Structured notes are handled
+  // by the explicit series and rating rules above.
+  const note = !source?.note_fields?.length && preferred.get('P_ARTICLE_NOTE')
+  const description = note && (!part.description || part.description === part.name) ? note : part.description
+  const documents = documentRefs(part).map(d => d.label)
+  return { seriesName, hasSeriesLabel: series.size > 0, ratings, variantRatings, partRatings,
+    description: [description, ...documents].filter(Boolean).join('\n'), unit: preferred.get('P_ARTICLE_QUANTITYUNIT'),
     propertyLabels, propertyCount: properties.length, descriptionEntries,
     name2: preferred.get('P_ARTICLE_DESCR2'), name3: preferred.get('P_ARTICLE_DESCR3') }
+}
+
+// The native accessory grid has no variant or required flag. Keep its row
+// numbers stable, including repeated targets. Do not turn a shared variant
+// into a default for rows that have no explicit qualifier.
+function accessoryLabels(part: Part, refs: BuiltRefs, count: number) {
+  const positions = (refs.accessoryRows ?? []).map(r => {
+    const position = part.eplan_source?.[r.scope]?.accessory_positions?.[r.sourceIndex]
+    const fields = new Map(position)
+    return { row: r.clientId.slice('accessory'.length), number: fields.get('partnr')?.trim(),
+      variant: fields.get('variant')?.trim(), required: fields.get('necessary')?.trim() === '1' }
+  })
+  const labels: string[] = []
+  const shared = positions[0]?.variant
+  const all = shared && positions.length === count && positions.every(r => r.variant === shared)
+  if (all) labels.push('Accessory variant (all): ' + shared)
+  for (const p of positions) {
+    if (!all && p.variant) labels.push('Accessory ' + p.row + ' variant: ' + p.variant)
+    if (p.required && p.number) labels.push('Required accessory ' + p.row + ': ' + p.number)
+  }
+  return labels
 }
 
 /** camelCase 属性白名单（`wHe` 17 项，无 6114） */
@@ -534,8 +637,29 @@ export class AdsMapper {
 
     // ---- 主图（位图）----
     if (this.opts.emitPictures) {
+      const documents = documentRefs(part).filter(d => /^\$\(MD_DOCUMENTS\)[\\/].*\.(?:png|jpe?g)$/i.test(d.locator))
+      const supplemental = new Set<string>()
+      for (const doc of documents) {
+        const path = doc.locator.replace(/\\/g, '/').split('/').slice(1).join('/').toLowerCase()
+        const bindings = part.picture_files?.filter(([name]) => name.toLowerCase() === path.split('/').pop())
+        const matches = part.eplan_source?.manifest_items?.filter(i =>
+          i.kind.toLowerCase() === 'document' && i.role.toLowerCase() === 'externaldocument' + doc.number)
+        for (const [, id] of bindings ?? []) supplemental.add(id)
+        const id = bindings?.length === 1 ? bindings[0][1] : undefined
+        const image = id && part.image_asset_ids.includes(id) ? this.assetById.get(id) : undefined
+        if (!image || !image.data.length || !['image/jpeg', 'image/png'].includes(image.mime_type ?? '') ||
+            matches?.length !== 1 || !matches[0].resolved || matches[0].locator.replace(/\\/g, '/').toLowerCase() !== path) {
+          this.push('warning', 'DOCUMENT_IMAGE_SKIPPED', '无法唯一匹配附件图像 ' + doc.number)
+          continue
+        }
+        const name = withExt(baseName + '_doc' + doc.number, extOfMime(image.mime_type))
+        const refKey = symbolKey(folder, name, this.seq.alloc('picture', folder, name))
+        pictures.push({ refKey, name, description: doc.label, representationType: '11', type: 1,
+          folderPath: folder, variants: [pictureVariant(toDataUrl(image.data, image.mime_type!))] })
+        ;(out.documentPictures ??= []).push({ number: doc.number, refKey })
+      }
       const original = this.originalPicture(part)
-      const asset = original ?? this.fallbackPicture(part)
+      const asset = original ?? this.fallbackPicture(part, supplemental)
       if (part.eplan_source?.manifest_items?.some(i => i.role.toLowerCase() === 'picturefile')) {
         const transcoded = original?.metadata.sourceMime === 'image/tiff'
         out.originalPicture = !!original && !transcoded
@@ -741,6 +865,22 @@ export class AdsMapper {
       if (detail.kind === 'plcPower') (out.signalConflictRowIds ??= []).push(detail.rowId)
       else (out.describedRowIds ??= []).push(detail.rowId)
     }
+    // Keep the actual signal in linkPointDesc. A bus code is neither a
+    // terminal number nor an ADS dictionary ID. Never displace review notes.
+    const src = part.eplan_source
+    const templates = src?.variant?.function_templates.length ? src.variant.function_templates : src?.part.function_templates
+    for (const { templateIndex, rowId } of out.templateRows ?? []) {
+      const row = rows[rowId - 1]
+      if (row?.id !== rowId || row.featureDesc) continue
+      const fields = new Map(templates?.[templateIndex])
+      if (fields.get('functiondefcategory') !== '300' || fields.get('functiondefgroup') !== '4') continue
+      const code = fields.get('plcbussystem')?.trim()
+      const port = fields.get('plcbusinterface')?.trim()
+      const labels: string[] = []
+      if (code && code !== '0') labels.push('EPLAN bus system: ' + code)
+      if (port) labels.push('Bus interface: ' + port)
+      if (labels.length) row.featureDesc = labels.join(' · ')
+    }
     return out
   }
 
@@ -776,9 +916,10 @@ export class AdsMapper {
     return null
   }
 
-  private fallbackPicture(part: Part): Asset | null {
+  private fallbackPicture(part: Part, supplemental: Set<string>): Asset | null {
     const ids = [part.thumbnail_asset_id, ...part.image_asset_ids].filter(Boolean) as string[]
     for (const id of ids) {
+      if (supplemental.has(id)) continue
       const a = this.assetById.get(id)
       if (a && a.mime_type !== 'image/tiff' && assetBytes(a.data).length &&
           String(a.mime_type ?? '').startsWith('image/')) return a
@@ -1048,6 +1189,7 @@ export class AdsMapper {
       if (refs.signalConflictRowIds?.length) ext.signalConflictRowIds = refs.signalConflictRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows
       if (refs.accessoryRows?.length) ext.accessoryRows = refs.accessoryRows
+      if (refs.documentPictures?.length) ext.documentPictures = refs.documentPictures
       if (refs.componentRows?.length) ext.componentRows = refs.componentRows
       if (refs.ema?.length) ext.emaConnections = refs.ema
       if (refs.windowMacro) ext.windowMacroRefKey = refs.windowMacro.refKey
@@ -1073,8 +1215,9 @@ export class AdsMapper {
 
     const spec = [...catalog.ratings]
     const variant = variantId(part)
-    if (variant && (catalog.variantRatings.length || this.siblingVariants.has(part))) spec.push('Variant: ' + variant)
-    spec.push(...catalog.variantRatings, ...catalog.propertyLabels)
+    if (variant) spec.push('Variant: ' + variant)
+    spec.push(...catalog.variantRatings, ...catalog.propertyLabels, ...catalog.partRatings)
+    spec.push(...accessoryLabels(part, refs, accessories.length))
     // ADS 1.0 only defines a number and a client ID on a component item.
     // Expose the exact quantity in readable text even without extension remarks.
     for (const row of refs.componentRows ?? []) {
@@ -1088,7 +1231,8 @@ export class AdsMapper {
       name: part.name || undefined,
       orderNo: part.order_number || undefined,
       model: part.type_number || undefined,
-      description: part.description || undefined,
+      description: catalog.description || undefined,
+      unit: catalog.unit,
       name2: catalog.name2,
       name3: catalog.name3,
       specification: spec.join(' · ') || undefined,
@@ -1363,7 +1507,8 @@ export class AdsMapper {
           nativeDeviceBoxViewCount: refs.deviceBox?.views ?? 0,
           noteFieldCount: source?.note_fields?.length ?? 0,
           seriesFromNoteCount: catalog.seriesName ? 1 : 0,
-          specificationValueCount: catalog.ratings.length + catalog.variantRatings.length + catalog.propertyLabels.length,
+          specificationValueCount: catalog.ratings.length + catalog.variantRatings.length +
+            catalog.propertyLabels.length + catalog.partRatings.length,
           variantValueCount: catalog.variantRatings.length,
           originalPicture: refs.originalPicture,
           accessoryPositionCount: refs.accessoryRows?.length ?? 0,

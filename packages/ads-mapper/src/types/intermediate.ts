@@ -83,6 +83,7 @@ export interface XmlScope {
   function_templates: [string, string][][]
   accessory_positions?: [string, string][][]
   component_positions?: XmlRecord[]
+  construction_positions?: XmlRecord[]
   properties?: XmlRecord[]
   localized?: LocalizedField[]
 }
@@ -110,6 +111,9 @@ export interface EplanSource {
   /** Zero-based indices in the effective XML template scope. Boxes have no pins. */
   device_boxes?: { template_index: number; position: string | null; definition: [string, string, string] }[]
   note_fields?: [string, string][]
+  /** Actual positions in the manufacturer's physical pattern, not schematic pins. */
+  terminal_positions?: XmlRecord[]
+  drilling_positions?: XmlRecord[]
 }
 
 export interface Part {
