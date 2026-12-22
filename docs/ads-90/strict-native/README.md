@@ -1,5 +1,7 @@
 # Strict native ADS coverage across 497 EDZ files
 
+> This is the baseline for the [34-file follow-up](../strict-gaps/README.md). The newer check recovers source tag defaults and separates typed material roles from their drawing geometry.
+
 [Per-file results](coverage-files.csv) · [36 picture links](coverage-pictures.csv) · [77 pinless groups](coverage-pinless.csv) · [Remaining functions and tags](../native-2d/coverage-review.csv) · [ADS proposals](../ads-evolution.md)
 
 **463 of 497 files passed the strict checks (93.16%), up from 445 (89.54%).** Each file must reach at least 90% in every applicable group. Eighteen Hirschmann files moved from review to pass through native picture variants. The 77 pinless groups earned zero electrical-symbol credit.

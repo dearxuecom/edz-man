@@ -1,5 +1,7 @@
 # EDZ → ADS conversion report
 
+**[Current strict results](strict-gaps/README.md)** · [34-file comparison](strict-gaps/coverage-threshold.csv) · [53 device labels](strict-gaps/coverage-tags.csv) · [63 templates](strict-gaps/coverage-functions.csv) · [497 files](strict-gaps/coverage-files.csv). Six additional exports passed. The strict result is 469/497 (94.37%). Twenty-eight files remain below threshold. The saved source labels are editable and do not automatically renumber.
+
 [Conversion roadmap](roadmap.md) · [Download the coverage worksheet](EDZ-ADS-90-scorecard.xlsx?raw=true) · [ADS 1.0 file structure](../spec/ea-part-structure.types.ts)
 
 **[Strict native coverage](strict-native/README.md)** · [497 files](strict-native/coverage-files.csv) · [77 pinless groups](strict-native/coverage-pinless.csv) · [36 picture associations](strict-native/coverage-pictures.csv). Strict coverage reached 463 of 497 files (93.16%). All 36 supplemental images have native links. The 77 grouped illustrations remain outside the electrical-symbol count.

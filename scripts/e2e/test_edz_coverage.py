@@ -13,6 +13,60 @@ scoring = runpy.run_path(str(Path(__file__).with_name("edz-score.py")))
 
 
 class NativeDrawingTest(unittest.TestCase):
+    def test_tag_needs_its_own_xml_default_and_actual_text_at_the_offset(self):
+        node = fromstring('<O17 A1="17/8" A1262="1" A145="[20012]&lt;20013&gt;&lt;20014&gt;">'
+                          '<S40x1201 A762="10/12"/><P144 P20013="K" P20014="01"/>'
+                          '<P150 P20013="K" P20014="01"/><S53x5 A771="20010" R7="17/8" A501="-1/0.5"/></O17>')
+        owner = dict(edz_native.source_object(node), master="SPECIAL/1/0")
+        label = dict(graphId="t", index=0, object="17/8", mark="K", counter="01")
+        drawing = dict(tagFields=[dict(pos=dict(x=1, y=1.5), size=2, anchor="Left")], originShift=[2, 3],
+                       tagLabels=[label], bindings=[dict(object="17/8", role="outline")])
+
+        def verify(text="K01", x=3):
+            svg = f'<text x="{x}" y="4.5" font-size="2" text-anchor="start">{text}</text>'
+            return edz_native.verify_tags(drawing, dict(t=dict(id="t", type="text", svg=svg)), {"17/8": [owner]}, (8, 14))
+
+        self.assertEqual(verify()[0]["text"], "K01")
+        for change in [dict(text="K1"), dict(x=4)]:
+            with self.assertRaises(ValueError):
+                verify(**change)
+        owner["full"][0]["P20013"] = "Q"
+        with self.assertRaisesRegex(ValueError, "unconfirmed tag"):
+            verify()
+        drawing["tagLabels"].append(label)
+        with self.assertRaisesRegex(ValueError, "tag inventory"):
+            verify()
+
+    def test_point_group_rejects_reversed_or_duplicate_contacts(self):
+        identity = dict(scaleX=1, scaleY=1, shear=0, translateX=0, translateY=0, originX=0, originY=0,
+                        a=1, b=0, c=0, d=1, e=0, f=0, rotate=0)
+        group = dict(id="g", type="group", children=["a", "b"], wires=[], transform=identity)
+        graphs = {k: dict(type="symbol", symbolInfo=dict(symbolName="DCP")) for k in ("a", "b")}
+        graphs["g"] = group
+        bindings = [dict(graphId=k, object="17/4", master="SPECIAL/427/0", slot=i)
+                    for i, k in enumerate(["a", "b"], 1)]
+        self.assertEqual(edz_native.point_groups(graphs, bindings)["17/4"]["children"], ["a", "b"])
+        for bad in [["b", "a"], ["a", "a"], ["a"]]:
+            group["children"] = bad
+            with self.assertRaisesRegex(ValueError, "membership"):
+                edz_native.point_groups(graphs, bindings)
+
+    def test_typed_material_requires_both_ends_in_the_saved_placement(self):
+        content = dict(extra=dict(edzGraphic=dict(bindings=[dict(role="contact", graphId="s", object="17/2")])),
+                       graphs=[dict(id="s", symbolInfo=dict(symbolName="DCP2"), attributeRecord={"3003": "PE¶"})])
+        view = dict(type="A", representationType="Multi-line")
+        index = dict(macros=dict(win=dict(variants=[view])))
+
+        def verify():
+            view["content"] = json.dumps(content)
+            return audit["device_geometry"](index, dict(windowMacroRefKey="win"),
+                                            dict(object="17/2", variant=0, designation="PE;"), "PE 设备连接点")
+
+        self.assertEqual(verify(), dict(graphId="s"))
+        content["graphs"][0]["attributeRecord"]["3003"] = "PE"
+        with self.assertRaisesRegex(ValueError, "two-ended"):
+            verify()
+
     def test_group_must_own_all_vectors_once_and_use_product_units(self):
         identity = dict(scaleX=1, scaleY=1, shear=0, translateX=0, translateY=0, originX=0, originY=0,
                         a=1, b=0, c=0, d=1, e=0, f=0, rotate=0)

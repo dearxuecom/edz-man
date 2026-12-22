@@ -119,6 +119,17 @@ fn functions(variant: &Element) -> Vec<Value> {
                 if let Some(key) = field {
                     if let Some(frame) = super::ema_topology::box_frame(variant, el) {
                         record[key] = frame;
+                        if attr("A1262") == "1"
+                            && attr("A1263") == "0"
+                            && record["definition"] == json!(["301", "1", "1"])
+                        {
+                            if let Some(tag) = positions
+                                .get(attr("A1"))
+                                .and_then(|at| super::ema_topology::tag_default(el, *at))
+                            {
+                                record["tag_default"] = tag;
+                            }
+                        }
                     }
                 }
             }
@@ -394,6 +405,32 @@ mod tests {
         let mut oversized = [view.clone()];
         attach(&[&file], &mut oversized, 64, &mut 1024).unwrap();
         assert_eq!(oversized[0], view);
+    }
+
+    #[test]
+    fn source_tag_requires_one_owner_and_matching_default_records() {
+        let body = r#"<MacroVariant MacroFuncType="1" ReferencePoint="4/20">
+          <ESymLib ID="0" Name="SPECIAL"/>
+          <O17 A1="17/3" A1381="301" A1382="1" A1383="1" A1261="0" A1262="1" A1263="0"
+               A145="[20012]&lt;20013&gt;&lt;20014&gt;">
+            <S40x1201 A762="8/18"/><S89x5 R7="17/3" A1651="0/-64" A1652="328/0"/>
+            <P144 P20013="K" P20014="01"/><P150 P20013="K" P20014="01"/>
+            <S53x5 A501="-1/-0.5" R7="17/3" A771="20010"/>
+          </O17></MacroVariant>"#;
+        let tag = |s: &str| functions(&xml::parse(s).unwrap())[0]["tag_default"].clone();
+        assert_eq!(
+            tag(body),
+            json!({"mark":"K","counter":"01","pos":{"x":3.0,"y":2.5}})
+        );
+        for bad in [
+            body.replace("P150 P20013=\"K\"", "P150 P20013=\"Q\""),
+            body.replace("R7=\"17/3\" A771", "R7=\"17/4\" A771"),
+            body.replace("<P144", "<P11 P20010=\"stored\"/><P144"),
+            body.replace("<P144", "<S53x5 A771=\"20010\"/><P144"),
+            body.replace("20012", "20015"),
+        ] {
+            assert_eq!(tag(&bad), Value::Null);
+        }
     }
 
     #[test]

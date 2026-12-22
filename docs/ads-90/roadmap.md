@@ -15,11 +15,11 @@
 
 ## Strict native coverage
 
-The [latest file checks](strict-native/README.md) reached 463/497 (93.16%). A material now carries its supplemental images in the same picture resource as its primary photo. Each of the 77 pinless drawings has a native group. These groups have no electrical terminals. The remaining strict misses involve 22 files with view issues, nine with function issues and three with both.
+The [latest file checks](strict-gaps/README.md) reached 469/497 (94.37%). The [34-file comparison](strict-gaps/coverage-threshold.csv) shows six new passes, 20 remaining view failures, six function failures and two files missing both thresholds.
 
-1. Check import and re-export of picture B on the three variants of HIR.931434001. Confirm that A stays the main photo and each secondary diagram survives.
-2. Check group selection and editing in F09 and HIR.943878301, including the outlying label, and verify that no terminal rows appear. Test with and without material remarks.
-3. Keep [schema proposals](ads-evolution.md) separate from the ADS 1.0 converter. Preserve deferred project tags and ambiguous function evidence until their values can be resolved.
+1. Verify F01 and F18 retain searchable PE, N and SH roles and preserve the two physical ends after a real importer round trip. Check that the F04 break marker stays folded.
+2. Verify the group placement point and description in F09 and HIR.943733102. Confirm a selected group introduces no terminal and a literal placeholder stays editable.
+3. Test the [ADS proposals](ads-evolution.md) for live tag binding, variable connections, box roles and alternate supply modes against the [48 remaining flags](strict-gaps/coverage-functions.csv). Require explicit evidence before changing a protective role.
 
 ## Native 2D baseline
 

@@ -18,6 +18,9 @@ import { assetBytes, symbolVariant, toDataUrl } from './content.js'
 import { pinSemantics, declaredContacts, auxPinGroups } from './pin-codes.js'
 import { fitSymbol, prim2dBounds, symbolToEaShapes } from './geometry.js'
 import { inferFeature, FN_KIND_TARGETS, KEYWORD_RULES } from './feature-map.js'
+import { typedDevicePoint } from './device-points.js'
+import type { EdzFunctionDetail } from './report.js'
+import type { AdsMaterialFeatureItem } from './types/ads.js'
 import type { EmaFunction, IntermediatePackage, Part, UserSymbol } from './types/intermediate.js'
 
 /* ------------------------------------------------------------------ *
@@ -1204,6 +1207,28 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(fallback.ext.functionDetails).toBeUndefined()
   })
 
+  it('keeps the unique role on a material only with both drawn ends on the verified object', () => {
+    const detail: EdzFunctionDetail = { rowId: 3, code: '1302/2/2', templateIndex: 2, kind: 'devicePoint',
+      role: 'PE', connectionCount: 2, designations: ['PE', null], multiline: { object: '17/12', variantId: 0 } }
+    const row: AdsMaterialFeatureItem = { id: 3, symbolLibraryName: 'SPECIAL', symbolName: 'DCP2',
+      linkPointIndex: 'PE', featureDesc: 'PE 设备连接点,2 个连接点' }
+    const window = (object: string, label: string) => ({ type: 'A', name: 'A', representationType: 'Multi-line' as const,
+      content: JSON.stringify({ extra: { edzGraphic: { bindings: [{ object, graphId: 'x' }] } },
+        graphs: [{ id: 'x', type: 'symbol', symbolInfo: { symbolLibraryName: 'SPECIAL', symbolName: 'DCP2' },
+          attributeRecord: { 3003: label } }] }) })
+    const good = window('17/12', 'PE¶')
+    for (const views of [[], [good, good], [window('17/13', 'PE¶')], [window('17/12', 'PE¶PE')]]) {
+      expect(typedDevicePoint(detail, row, views)).toBeUndefined()
+      expect(row.symbolName).toBe('DCP2')
+      expect(detail.geometry).toBeUndefined()
+    }
+    expect(typedDevicePoint(detail, row, [good])?.featureId).toBe(3772)
+    expect(row.featureDefinition).toBe('PE 设备连接点')
+    expect(row.symbolName).toBeUndefined()
+    expect(row.symbolLibraryName).toBeUndefined()
+    expect(detail.geometry).toEqual({ graphId: 'x' })
+  })
+
   it('真实插头含空格时保留整行，双端点号与第二个端子分别加插头', () => {
     const p = linked([
       ['1302/1/1', 'DC OK', '', 'OUT DC'], ['1302/1/2', 'PE', '', 'Input DC'],
@@ -1436,6 +1461,21 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(ext.approximateRowIds).toBeUndefined()
     expect(ads.materials[0].macroRefKey).toBeUndefined()
     expect(convert(p, false, false).rows).toEqual(rows)
+  })
+
+  it('pairs dual-rated supplies by plug and variant even in reverse source order', () => {
+    const p = linked([['300/2/7', '2', 'N/-', 'X2'], ['300/2/5', '1', 'L/+', 'X2']])
+    const objects = multiline(p, 3, [['300/2/5','34','1','X2','L/+'], ['300/2/7','34','2','X2','N/-']])
+    const { rows, ext } = convert(p, false)
+    expect(ext.supplyPairs).toEqual([{ plug: 'X2', variantId: 3, points: [
+      { object: '17/0', rowId: 2, templateIndex: 1, ac: 'L', dc: '+' },
+      { object: '17/1', rowId: 1, templateIndex: 0, ac: 'N', dc: '-' },
+    ] }])
+    expect(ext.approximateRowIds).toEqual([1, 2])
+    for (const row of rows) expect(row.featureDesc).toContain('X2.1 / X2.2（AC L/N，DC +/-）')
+    expect(convert(p, false, false).rows).toEqual(rows)
+    p.variants!.push({ ...p.variants![0], variant_id: 2, ema_functions: [objects.pop()!] })
+    expect(convert(p, false).ext.supplyPairs).toBeUndefined()
   })
 
   it('同插头 L/N 可以确认中性线，L/+ 和 N/- 用未定义卡电源并保留复核提示', () => {
@@ -1961,6 +2001,36 @@ describe('EPLAN 源模板与窗口宏', () => {
     expect(c.graphs).toContainEqual(expect.objectContaining({ type:'polygon', svg:expect.stringContaining('stroke-dasharray="1,1"') }))
     expect(c.graphs.at(-1)).toMatchObject({ type:'symbol', symbolInfo:{ symbolName:'DCP' } })
     expect(c.graphs.at(-1).boxGraph).toBeUndefined()
+  })
+
+  it('keeps the source default in both copies and rejects ambiguous or edited tag evidence', () => {
+    const p = antenna(), v = p.variants![0]
+    v.unresolved = []
+    v.ema_view = { reference_point: '10/20/0' }
+    v.description = 'Rack layout'
+    const pos = { x: -2, y: 0 }
+    v.ema_functions = [{ object: '17/1', special: true, library: 'SPECIAL', master: '1', orientation: '0',
+      definition: ['301','1','1'], placement: { x: 0, y: 0 }, designation: '', description: '', plug: '',
+      plc_frame: { x: 0, y: 0, width: 10, height: 20, mark: 'K' }, tag_default: { mark: 'K', counter: '01', pos } }]
+    v.symbol.prims.push({ Poly: { closed: true, fill: false, pts: [{ x: 0,y: 0 },{ x: 10,y: 0 },
+      { x: 10,y: 20 },{ x: 0,y: 20 }] } }, { Field: { pos, size: 2, anchor: 'Left', kind: 'Tag' } })
+    const { ads } = convert(p, true, false)
+    const view = ads.resources.macros[0].variants[0]
+    const c = JSON.parse(view.content!)
+    expect(view.description).toBe('Rack layout')
+    expect(c.extra.designPointPosition).toEqual([10,0])
+    expect(c.extra.edzGraphic).toMatchObject({ omittedFields: 0, tagLabels: [{ object: '17/1', counter: '01' }] })
+    const label = c.graphs.find((g: { id: string }) => g.id === c.extra.edzGraphic.tagLabels[0].graphId)
+    expect(label).toMatchObject({ type: 'text', text: 'K01', position: [0,0] })
+    expect(JSON.parse(ads.resources.symbols[0].variants[0].content!)).toMatchObject({
+      markLetter: 'K', featureCategoryName: 'PLC盒子', symbol: expect.stringContaining('K01') })
+    label.text = 'K1'
+    view.content = JSON.stringify(c)
+    expect(validateAds(ads).valid).toBe(false)
+    v.ema_functions.push({ ...v.ema_functions[0], object: '17/2' })
+    const other = JSON.parse(convert(p).ads.resources.macros[0].variants[0].content!)
+    expect(other.extra.edzGraphic.omittedFields).toBe(1)
+    expect(other.extra.edzGraphic.tagLabels).toBeUndefined()
   })
 
   it('keeps pinless overviews selectable without creating a DCP or a material-bound macro', () => {

@@ -489,7 +489,10 @@ export class AdsPackager {
           if (hasSvg && !EA_WHITELIST.has(type)) {
             errors.push(`${ga} 不支持的 EA 基元类型: ${type}`);
           }
-          if (hasTransform && !hasSvg && !isText && !grouped) {
+          // Identity-only groups have no coordinates of their own. Their
+          // members and transform are checked by the EDZ placement validator.
+          if (hasTransform && !hasSvg && !isText && !grouped &&
+              !(type === 'group' && (c.extra as { edzGraphic?: { bindings?: unknown } })?.edzGraphic?.bindings)) {
             warnings.push(`${ga} 产品形态图元带 transform ⇒ 坐标按 px 原样透传（不换算），写 mm 会缩小 5 倍`);
           }
           if (type === 'dynamictext') {

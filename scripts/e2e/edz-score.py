@@ -98,7 +98,7 @@ def score(manifest, converted, audit):
     name = manifest["file"]
     c = check_pair(manifest, converted, audit)
     review = []
-    clean = clean_drawings = unresolved = omitted = tags = 0
+    clean = clean_drawings = unresolved = omitted = rendered = 0
     for d in audit["details"]:
         item = dict(file=name, part=d["part"], variant=d["variant"])
         for f in d["function_matches"]:
@@ -111,7 +111,9 @@ def score(manifest, converted, audit):
             u, t = v.get("unresolved", 0), v.get("omitted_fields", 0)
             unresolved += u
             omitted += t
-            tags += v.get("tag_fields", 0)
+            labels = len(v.get("tag_labels", []))
+            require(v.get("tag_fields", 0) == t + labels, f"{name}: missing tag positions")
+            rendered += labels
             if not u and not t and v["kind"] in ("window", "bound", "drawing", "layout"):
                 clean += 1
                 clean_drawings += v["kind"] == "drawing"
@@ -121,7 +123,6 @@ def score(manifest, converted, audit):
         for missing in d["unmatched_views"]:
             review.append(dict(**item, group="views", source=missing, position="", reason="missing",
                                row="", plug="", pin="", signal="", unresolved="", omitted_tags=""))
-    require(tags == omitted, f"{name}: missing tag positions")
     row = dict(dataset=manifest["dataset"], file=name, materials=c["materials"])
     scores = score_counts(c, clean)
     failed = []
@@ -133,7 +134,8 @@ def score(manifest, converted, audit):
         ok, total = scores[group]
         require(total - ok == sum(i["group"] == group for i in review), f"{name}: incomplete {group} review")
     row.update(result="review" if failed else "pass", below_90=" + ".join(failed),
-               warnings=len(converted["validation"]["warnings"]), unresolved=unresolved, omitted_tags=omitted)
+               warnings=len(converted["validation"]["warnings"]), unresolved=unresolved, omitted_tags=omitted,
+               tag_defaults=rendered, typed_points=c["typed_points"], supply_pairs=c["supply_pairs"])
     row.update({k: c[k] for k in DETAILS})
     row.update(stricter_checks(scores, clean_drawings, c["document_image_match"], c["document_native_match"]))
     row["input_sha256"] = audit["sha256"]
@@ -209,6 +211,81 @@ def write_csv(path, rows, keys):
             table.writerow({k: " | ".join(v.splitlines()) if isinstance(v, str) else v for k, v in r.items()})
 
 
+def strict_gaps(output, rows, inspected):
+    """Reconcile earlier exceptions by material, variant, view or template position."""
+    with Path("docs/ads-90/strict-native/coverage-files.csv").open(encoding="utf-8") as f:
+        previous = keyed(csv.DictReader(f))
+    with Path("docs/ads-90/native-2d/coverage-review.csv").open(encoding="utf-8") as f:
+        cases = list(csv.DictReader(f))
+    tags, functions, misses, drawings = [], [], [], []
+    for row in rows:
+        name = row["file"]
+        old = previous[name]
+        require(row["input_sha256"] == old["input_sha256"] and not row["omitted_tags"]
+                and row["tag_defaults"] == int(old["omitted_tags"]), f"{name}: source tags changed")
+        for key in ("functions_ok", "views_with_symbols_or_layout", "native_images_ok"):
+            require(row[key] >= int(old[key]), f"{name}: {key} regressed")
+        row["previous_strict"] = old["stricter_result"]
+        if old["stricter_result"] == "review":
+            misses.append(dict(file=name, previous=old["stricter_below_90"], current=row["stricter_below_90"] or "pass",
+                               old_functions=old["functions_ok"], functions=row["functions_ok"], total=row["functions_total"],
+                               old_views=old["views_with_symbols_or_layout"], views=row["views_with_symbols_or_layout"],
+                               views_total=row["views_total"], pinless=row["pinless_views"], tags=row["tag_defaults"]))
+        for d in inspected[name]["details"]:
+            item = dict(file=name, part=d["part"], variant=str(d["variant"]))
+            views = {v["source"]: v for v in d["matched_views"]}
+            for src, v in views.items():
+                for label in v.get("tag_labels", []):
+                    tags.append(dict(**item, source=src, **label))
+                if v.get("pinless_group"):
+                    x, y = v["design_point"]
+                    drawings.append(dict(**item, source=src, group=v["pinless_group"], outlines=v["outlines"],
+                                         shapes=v["group_shapes"], design_x_px=x, design_y_px=y,
+                                         tags=len(v["tag_labels"])))
+            for t in d["function_matches"]:
+                if not t.get("geometry") and t["status"] in ("candidate", "box"):
+                    continue
+                proof = t["evidence"]
+                obj = proof.get("object") or proof["multiline"]
+                view = views.get("1/" + str(proof.get("variant", 0)), {})
+                geom = t.get("geometry")
+                if geom:
+                    action = "typed role + " + ("two library pins" if "pins" in geom else "DCP2")
+                    require(t["status"] == "candidate", f"{name}: missing typed candidate")
+                elif t["kind"] == "variable_device":
+                    children = view["point_groups"][obj]["children"]
+                    require(len(children) == t["slots"], f"{name}: grouped slot count")
+                    action = "group " + " ".join(children)
+                elif t["kind"] in ("voltage_source", "device_box"):
+                    action = "DC mark " + view["frame_marks"][obj]
+                elif t["status"] == "signal_conflict":
+                    require(t["definition"] in t["role"], f"{name}: missing PE/FE warning")
+                    action = "PE/FE conflict"
+                else:
+                    require(t["kind"] in ("card_dual", "card_dual_line") and "AC L/N" in t["role"],
+                            f"{name}: unexpected function review")
+                    action = "paired AC/DC supply"
+                functions.append(dict(**item, source=t["definition"], position=str(t["position"]), row=str(t["row"]),
+                                      object=obj, target=t["target"], pin=t["designation"], signal=t["description"],
+                                      action=action, status=t["status"], note=t["role"]))
+
+    def key(r):
+        return r["file"], r["part"], r["variant"], r["source"]
+
+    def template(r):
+        return *key(r), r["position"], r["row"]
+
+    require(Counter(key(r) for r in tags) == Counter({key(r): int(r["omitted_tags"]) for r in cases
+                                                     if r["group"] == "views"}), "Changed tag inventory")
+    require(Counter(map(template, functions)) == Counter(template(r) for r in cases if r["group"] == "functions"),
+            "Changed template inventory")
+    require(sum(r["supply_pairs"] * 2 for r in rows) == sum(t["status"] == "approx" for t in functions),
+            "Incomplete dual rating evidence")
+    for name, data in [("tags", tags), ("functions", functions), ("threshold", misses), ("drawings", drawings)]:
+        write_csv(output / ("coverage-" + name + ".csv"), data, data[0].keys())
+        print(name, len(data))
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--require-90", action="store_true")
@@ -216,11 +293,15 @@ def main():
                      help="Compare against the original 497-file drawing audit and export placements and references")
     cli.add_argument("--strict-native", action="store_true",
                      help="Also require all pinless groups, native document variants and 90%% strict file coverage")
+    cli.add_argument("--strict-gaps", action="store_true",
+                     help="Run strict checks and reconcile the 34 previous misses, 53 tags and 63 functions")
     cli.add_argument("--manifest", type=Path, default=Path("docs/ads-90/completion-files.csv"))
     cli.add_argument("output", type=Path)
     cli.add_argument("conversion", type=Path)
     cli.add_argument("inventories", nargs="+", type=Path)
     args = cli.parse_args()
+    if args.strict_gaps:
+        args.strict_native = True
     if args.strict_native:
         args.native_2d = True
         with Path("docs/ads-90/native-2d/coverage-files.csv").open(encoding="utf-8") as f:
@@ -290,6 +371,8 @@ def main():
     write_csv(args.output / "coverage-fields.csv",
               [dict(field=k, **{col: v[col] for col in columns}) for k, v in sorted(fields.items())],
               ["field", *columns])
+    if args.strict_gaps:
+        strict_gaps(args.output, rows, inspected)
     write_csv(args.output / "coverage-files.csv", rows, rows[0].keys())
     write_csv(args.output / "coverage-groups.csv", totals, totals[0].keys())
     write_csv(args.output / "coverage-review.csv", review,

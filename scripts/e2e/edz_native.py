@@ -1,6 +1,7 @@
 """Reopen independent EDZ windows and compare placements with the original EMA."""
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from defusedxml import ElementTree as ET
@@ -14,7 +15,15 @@ def source_object(node):
     pose = node.find("S40x1201")
     props = node.find("P11")
     border = node.find("S142x5" if node.get("A1262") == "14" else "S89x5")
-    return dict(record=node.tag, object=node.get("A1"), lib=node.get("A1261"), number=node.get("A1262"),
+    extra = {}
+    if node.tag == "O17" and node.get("A1262") == "1":
+        extra = dict(pattern=node.get("A145"), local=[p.attrib for p in node.findall("P144")],
+                     full=[p.attrib for p in node.findall("P150")],
+                     tags=[t.attrib for t in node.findall("S53x5") if t.get("A771") == "20010"],
+                     stored=any("P20010" in p.attrib for p in node.findall("P11")))
+    if node.tag == "O17" and node.get("A1262") == "0" and node.get("A1381") in ("700", "801"):
+        extra["mark"] = node.find("P144").get("P20013", "") if node.find("P144") is not None else ""
+    return dict(**extra, record=node.tag, object=node.get("A1"), lib=node.get("A1261"), number=node.get("A1262"),
                 orientation=node.get("A1263"), pos=pose.get("A762") if pose is not None else None,
                 plug=(props.get("P20406") if props is not None else None) or node.get("A194", ""),
                 label=node.get("A185", "").strip(), desc=node.get("A186", "").strip(),
@@ -231,6 +240,72 @@ def verify_artwork(shapes, graphs):
             check(abs(px - x - shift[0]) <= .001 and abs(py - y - shift[1]) <= .001, "artwork geometry")
 
 
+def verify_tags(drawing, graphs, by_id, origin):
+    """Require a one-to-one join from XML owner and field to actual editable ink."""
+    tags = drawing.get("tagFields", [])
+    labels = drawing.get("tagLabels", [])
+    check(len(tags) == len(labels) + drawing.get("omittedFields", 0), "incomplete tag inventory")
+    for key in ("index", "graphId", "object"):
+        check(len({r[key] for r in labels}) == len(labels), "reused tag " + key)
+    result = []
+    for label in labels:
+        obj, i = label["object"], label["index"]
+        check(type(i) is int and 0 <= i < len(tags) and len(by_id.get(obj, [])) == 1, "tag owner or index")
+        source, tag = by_id[obj][0], tags[i]
+        check(source["master"] == "SPECIAL/1/0" and not source["stored"] and
+              len(source["tags"]) == len(source["local"]) == len(source["full"]) == 1 and
+              any(b["object"] == obj and b["role"] in ("outline", "frame") for b in drawing["bindings"]),
+              "missing tag frame")
+        field = source["tags"][0]
+        local, full = source["local"][0], source["full"][0]
+        mark, counter = local["P20013"], local.get("P20014", "")
+        check(field["R7"] == obj and field.get("A772", "0") == "0" and
+              all(local.get(k) == full.get(k) for k in ("P20012", "P20013", "P20014", "P20015")) and
+              not local.get("P20012") and not local.get("P20015") and
+              source["pattern"] == "[20012]<20013>" + ("<20014>" if counter else "") and
+              re.fullmatch(r"\??[A-Z]{1,8}", mark) and re.fullmatch(r"[0-9]{0,9}", counter) and
+              (mark, counter) == (label["mark"], label["counter"]), "unconfirmed tag default")
+        dx, dy = xy(field["A501"])
+        ax, ay = xy(source["pos"])
+        x, y = ax - origin[0] + dx, origin[1] - ay - dy
+        g = graphs[label["graphId"]]
+        check(g["type"] == "text" and tag["anchor"] == "Left" and not tag.get("angle"), "tag text type")
+        if "svg" in g:
+            node = ET.fromstring(g["svg"])
+            check(node.tag == "text" and "transform" not in node.attrib, "tag SVG")
+            gx, gy = float(node.get("x")), float(node.get("y"))
+            text, style = node.text, node.attrib
+        else:
+            (_, style, text), [(gx, gy)] = product_geometry(g)
+        sx, sy = drawing["originShift"]
+        check(text == mark + counter and style["text-anchor"] == "start" and
+              abs(float(style["font-size"]) - tag["size"]) <= .001 and
+              max(abs(tag["pos"]["x"]-x), abs(tag["pos"]["y"]-y), abs(gx-sx-x), abs(gy-sy-y)) <= .001,
+              "tag text, size or position")
+        result.append(dict(object=obj, graph=g["id"], index=i, mark=mark, counter=counter, text=text, x=x, y=y))
+    return result
+
+
+def point_groups(graphs, bindings):
+    """Check ordered membership against actual, individually verified contacts."""
+    groups = {}
+    for group in graphs.values():
+        if group["type"] != "group":
+            continue
+        ids = group["children"]
+        members = [b for b in bindings if b["graphId"] in ids]
+        check(ids and members and not group["wires"] and product_transform(group) == 0, "device point group")
+        obj, master = members[0]["object"], members[0]["master"]
+        check(master.split("/")[1] in ("427", "512", "529") and obj not in groups
+              and len(ids) == (4 if "/529/" in master else 2)
+              and ids == [b["graphId"] for b in bindings if b["object"] == obj]
+              and all(b["object"] == obj and b["master"] == master and b["slot"] == i + 1
+                      and graphs[b["graphId"]]["symbolInfo"]["symbolName"] == "DCP"
+                      for i, b in enumerate(members)), "device point membership")
+        groups[obj] = dict(group=group["id"], children=ids)
+    return groups
+
+
 def verify(content, drawing, source, symbols, records):
     origin, by_id = source
     graphs = {g["id"]: g for g in content["graphs"]}
@@ -250,6 +325,11 @@ def verify(content, drawing, source, symbols, records):
           "reference inventory")
     artwork = drawing.get("artwork")
     group = drawing.get("pinlessGroup")
+    design = content.get("extra", {}).get("designPointPosition")
+    if design is not None:
+        check(group and len(design) == 2 and all(math.isfinite(v) for v in xy(origin)) and
+              all(abs(px/5-mm) <= .001 for px, mm in zip(design, drawing["originShift"], strict=True)),
+              "pinless design point")
     children = group_members(content["graphs"], group) if group else content["graphs"]
     if group:
         check(not placed and not pending and not drawing.get("anchors") and
@@ -261,6 +341,9 @@ def verify(content, drawing, source, symbols, records):
         data = json.loads(variants[0]["content"])
         check(shapes and data["symbol"] and not data["pins"] and all(g["type"] != "pin" for g in shapes),
               "pinless symbol content")
+        if design is not None:
+            check(data.get("featureCategoryName", "") == ("PLC盒子" if bindings else ""),
+                  "pinless frame category")
         verify_artwork(shapes, children)
     references = []
     for b in bindings:
@@ -270,6 +353,16 @@ def verify(content, drawing, source, symbols, records):
             references.append(dict(object=b["object"], master=b["master"], role=b["role"], graph=b["graphId"],
                                    target=si.get("symbolName", "polygon"), letter=si.get("variant", ""),
                                    terminals=" | ".join(b.get("terminals", []))))
+    labels = verify_tags(drawing, graphs, by_id, xy(origin)) if drawing.get("tagFields") or drawing.get("tagLabels") else []
+    marks = {}
+    for b in bindings:
+        if b["role"] == "frame" and "mark" in by_id[b["object"]][0]:
+            letter = graphs[b["graphId"]]["fields"].get("markLetter")
+            if letter:
+                check(letter == by_id[b["object"]][0]["mark"].removesuffix("?"), "device frame mark")
+                marks[b["object"]] = letter
     return dict(recovered=len(resolved), references=references, artwork=int(bool(artwork)), outlines=len(bound - placed),
+                frame_marks=marks, design_point=design,
+                tag_labels=labels, point_groups={} if group else point_groups(graphs, bindings),
                 pinless_group=group or "", group_shapes=len(children) if group else 0,
                 groups=sum(b["role"] == "group" for b in bindings))

@@ -8,6 +8,18 @@ Let a material reference a window macro while keeping its supplied function rows
 
 This is a proposal for the ADS and importer maintainers. The shipped converter still emits ADS 1.0. The only new drawing metadata shipped in Phase 5 is the optional `content.extra.edzGraphic` described below. No live Eleace import or re-export was tested for this report.
 
+## What the 34-file check still needs from ADS
+
+The [local results](strict-gaps/README.md) separate the cases already representable in ADS 1.0 from the following proposed importer and catalog changes.
+
+| Current limit | Proposed change | Acceptance check |
+|---|---|---|
+| Project identifier binding is unavailable in macro text. | Allow a binding to the owning device's display identifier, with a separate literal default that may contain `?` or a leading zero. Preserve the owner per text object. | Rename one of the two owners in an F10 overview. Only its label should change. F18 should retain `?Q` until assigned. |
+| A drawing-only frame has no base contact. | Support an explicit non-electrical view type with reference point and group membership. Publish units for `designPointPosition`. | Place the backplane in HIR.943733102 at its outside origin. Select an F09 rack drawing without adding terminals or feature rows. |
+| A material's symbol can override a more specific definition. | Resolve role and slot count independently. Support variable-arity points with ordered slot IDs and distinguish an empty slot from an absent label. | Search F18 for SH and check both ends. Keep HIR.943874001's four PE labels together after editing and re-export. |
+| The DC symbol alone cannot identify a voltage source or housing. | Provide catalog keys for the two box roles. Permit a role with unspecified terminal count. | Find eight voltage sources by role. Exclude the HIR.943874001 housing from that query. |
+| One supply role cannot represent two valid operating modes or an unresolved earth discrepancy. | Define mutually exclusive AC and DC choices shared by both pins. Keep declared protection, signal text and review status separate. | Switching one GRS1042 supply must update its mate only. All 14 PE/FE disagreements must remain visible until independently resolved. |
+
 ## Strict native coverage follow-up
 
 The [497-file repeat test](strict-native/README.md) demonstrated two ADS 1.0 paths. The converter stores the original product photo as A and secondary diagrams on subsequent picture variants. It also converts each pinless view to a group of native lines, polylines, polygons and text. The following importer requirements still need live verification.

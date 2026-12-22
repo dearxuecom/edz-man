@@ -201,6 +201,14 @@ CLI 的中间模型和 ADS 校验数据由 QuickJS 直接解析 UTF-8 JSON，输
 源属性经过 XML 解码，不保留命名空间前缀、注释或完整 XML。适配层需要再次读取归档。
 单份 XML 和累计留存的序列化属性分别限制为 16 MiB。超限、读取失败或部件顺序不一致时，整包跳过属性留存并记录 `SOURCE_XML_SKIPPED`，常规映射继续。
 
+### 设备标识、双端角色和复核
+
+按[34 份复核](ads-90/strict-gaps/README.md)运行 `edz-score.py --strict-gaps`。在原有严格口径下，逐项检查源文件哈希、模板位置、功能行、绘图对象和设备标识。只比较 ADS 文件，尚未验证在线导入后行为。
+
+- `ema_topology.rs` 核对 P144、P150、A145、S53x5 及其 R7 所属对象。`ema-graphics.ts` 以局部毫米坐标双向唯一匹配 P20010，原样保留问号和计数器前导零。源默认值写入可编辑文字，项目编号不会自动同步。无端子编组的 `designPointPosition` 随图元乘 5，允许位于图外。
+- `device-points.ts` 仅在独立窗口有双端几何证据时将 PE、N、SH 功能行改为唯一名称。折叠端需另有库符号的两个独立引脚。关闭宏或证据不足时回退到 DCP2 和说明。可变连接点按原对象编组，保留有序 DCP，不创建导线。
+- `supplyPairs` 要求两个模板及同一多线变体的对象在同一插头内逐一吻合。AC/DC 选项及 PE/FE 冲突的原生提示在关闭备注时仍存在。
+
 ### 附图变体和无端子编组
 
 按[严格原生核验](ads-90/strict-native/README.md)运行 `edz-coverage.mjs --check-without-remarks` 复核关闭备注的结果，再用 `edz-score.py --strict-native` 对照历史输入、图纸和附图。497 份中有 463 份通过严格口径。以下各节保留历史基线。

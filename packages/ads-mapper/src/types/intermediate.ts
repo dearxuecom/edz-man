@@ -247,6 +247,8 @@ export interface EmaFunction {
   /** P11 values on PLC points. Preserve the source spelling, including channel zero. */
   plc?: { address?: string; channel?: string; dataType?: string }
   plc_frame?: BoxFrame
+  /** Local EMA P20010 default, never a project assignment. */
+  tag_default?: { mark: string; counter: string; pos: XY }
   device_frame?: BoxFrame
   /** S61x183 and its S16x1062 rows, in source order. */
   logic?: { attributes: [string, string][]; rows: [string, string][][] }

@@ -28,6 +28,56 @@ fn xy(s: &str) -> Option<P> {
     Some(p(next()?, next()?))
 }
 
+// P20010 is the displayed device tag. A parts macro can have a local
+// default even when the project has not supplied an identifier. Only
+// interpret these two simple templates, with matching local/full records.
+pub(super) fn tag_default(el: &Element, at: P) -> Option<Value> {
+    let mut fields = el
+        .all("S53x5")
+        .filter(|s| s.attribute("A771") == Some("20010"));
+    let field = fields.next()?;
+    if fields.next().is_some()
+        || field.attribute("R7")? != el.attribute("A1")?
+        || field.attribute("A772").unwrap_or("0") != "0"
+        || el.all("P11").any(|p| p.attribute("P20010").is_some())
+        || el.all("P144").count() != 1
+        || el.all("P150").count() != 1
+    {
+        return None;
+    }
+    let local = el.child("P144")?;
+    let full = el.child("P150")?;
+    for key in ["P20012", "P20013", "P20014", "P20015"] {
+        if local.attribute(key) != full.attribute(key) {
+            return None;
+        }
+    }
+    let mark = local.attribute("P20013")?;
+    let letters = mark.strip_prefix('?').unwrap_or(mark);
+    if !(1..=8).contains(&letters.len())
+        || !letters.bytes().all(|b| b.is_ascii_uppercase())
+        || !local.attribute("P20012").unwrap_or("").is_empty()
+        || !local.attribute("P20015").unwrap_or("").is_empty()
+    {
+        return None;
+    }
+    let counter = local.attribute("P20014").unwrap_or("");
+    match el.attribute("A145")? {
+        "[20012]<20013>" if counter.is_empty() => (),
+        "[20012]<20013><20014>"
+            if (1..=9).contains(&counter.len()) && counter.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            ()
+        }
+        _ => return None,
+    }
+    let delta = xy(field.attribute("A501")?)?;
+    Some(serde_json::json!({
+        "mark": mark, "counter": counter,
+        "pos": {"x": at.x + delta.x, "y": at.y - delta.y}
+    }))
+}
+
 // SPECIAL/0 and SPECIAL/1 store their borders separately from decoration.
 // Preserve the local, Y-down bounds. The mapper also requires a matching
 // decoded rectangle and verified placements before using a native box.

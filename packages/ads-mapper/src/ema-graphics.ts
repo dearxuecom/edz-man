@@ -1,4 +1,5 @@
 import type { AdsMacroGraphJson, AdsMacroVariant } from './types/ads.js'
+import { EA_MM_TO_PX } from './types/ads.js'
 import type { EplanVariant, Part, Prim, XY } from './types/intermediate.js'
 import { fitSymbol, symbolToEaShapes, type SymbolGeometry } from './geometry.js'
 import { IDENTITY_TRANSFORM_PX, prim2dToProductShapes } from './product-shapes.js'
@@ -29,6 +30,32 @@ function groupArtwork(v: EplanVariant, prims: Prim[], geo: SymbolGeometry, prefi
 // Use the EDZ article's EMA reference, not the existence of a preview symbol.
 type Artwork = (source: EplanVariant, prims: Prim[], window: AdsMacroVariant) => boolean
 
+type Tag = Extract<Prim, { Field: unknown }>['Field']
+
+// OpenECraft's Field has no owner. Join by measured coordinates in both
+// directions, never by occurrence order (one overview can have two boxes).
+function tagLabels(v: EplanVariant, fields: Tag[], prims: Prim[], prefix: string) {
+  const same = (a: XY, b: XY) => Math.abs(a.x - b.x) <= 0.001 && Math.abs(a.y - b.y) <= 0.001
+  const functions = v.ema_functions ?? []
+  return fields.flatMap((field, index) => {
+    const { pos, size, anchor } = field
+    if (!pos || !Number.isFinite(size) || size <= 0 || anchor !== 'Left' || field.angle ||
+        fields.filter(t => t.pos && same(pos, t.pos)).length !== 1) return []
+    const owners = functions.filter(f => f.tag_default?.pos && same(pos, f.tag_default.pos))
+    if (owners.length !== 1) return []
+    const f = owners[0]
+    const { mark, counter } = f.tag_default!
+    if (!f.object || functions.filter(r => r.object === f.object).length !== 1 ||
+        !f.special || f.library !== 'SPECIAL' || f.master !== '1' || f.orientation !== '0' ||
+        f.definition.join('/') !== '301/1/1' || f.plc_frame?.mark !== mark ||
+        typeof mark !== 'string' || !/^\??[A-Z]{1,8}$/.test(mark) ||
+        typeof counter !== 'string' || !/^\d{0,9}$/.test(counter)) return []
+    // Append, keeping the IDs of the existing terminals and outlines stable.
+    prims.push({ Text: { text: mark + counter, pos, size, anchor } })
+    return [{ index, object: f.object, graphId: prefix + prims.length, mark, counter }]
+  })
+}
+
 export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = groupedPorts(part), artwork?: Artwork) {
   const variants: AdsMacroVariant[] = []
   const sources = (part.variants ?? []).filter(v => {
@@ -37,7 +64,7 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
   })
   const path = sources[0]?.macro_source?.path
   const views: { functionType: number; variantId: number; omittedFields: number; unresolved: number
-    symbols: number; resolved: string[]; pinless: boolean; grouped: boolean }[] = []
+    symbols: number; resolved: string[]; pinless: boolean; grouped: boolean; renderedTags: number }[] = []
   if (!path?.toLowerCase().endsWith('.ema') || sources.some(v => v.macro_source?.path !== path)) {
     return { variants, views }
   }
@@ -51,19 +78,20 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
     const representationType = macroRepFromEplanFuncType(v.function_type)!
     const name = macroVariantLetter(v.variant_id)
     if (!name || native.some(n => n.representationType === representationType && n.type === name)) continue
-    // Field(Tag) is a dynamic placeholder. No project tag is available in
-    // a parts library. Preserve literal graphics without inventing a tag.
+    // ADS macro dynamicText only accepts product fields. Keep the binding
+    // separately from the editable text of a confirmed source default.
     // Blank text records have no visible glyphs and do not count as fields.
     const visible = v.symbol.prims.filter(p => !('Text' in p && !(p.Text as { text: string }).text?.trim()))
-    const tagFields: unknown[] = []
+    const tagFields: Tag[] = []
     const prims = visible.filter(p => {
       if (!('Field' in p && (p.Field as { kind?: string })?.kind === 'Tag')) return true
-      tagFields.push(p.Field)
+      tagFields.push(p.Field as Tag)
       return false
     })
-    const omittedFields = tagFields.length
     addEnvelopes(v, prims)
     const prefix = 'g' + v.function_type + name
+    const labels = tagLabels(v, tagFields, prims, prefix)
+    const omittedFields = tagFields.length - labels.length
     const geo = drawing(v, prims, prefix)
     if (!geo) continue
     const { graphs, bindings, symbols, resolved } = editableDrawing(v, prims, geo, prefix, groups.get(v) ?? [])
@@ -75,19 +103,28 @@ export function edzGraphicViews(part: Part, native: AdsMacroVariant[], groups = 
       (v.ema_functions ?? []).every(r => bindings.some(b => b.object === r.object && b.role === 'outline'))
     const group = pinless ? groupArtwork(v, prims, geo, prefix) : undefined
     const view = { functionType: v.function_type, variantId: v.variant_id,
-      omittedFields, symbols, resolved, unresolved, pinless: false, grouped: !!group }
+      omittedFields, renderedTags: labels.length, symbols, resolved, unresolved, pinless: false, grouped: !!group }
     // Local EMA coordinates in mm. Keep the shift alongside these records
     // so they stay usable when the optional material extension is disabled.
     // A hidden contact must not create visible ink, a wire or a physical pin.
     const anchors = (v.symbol.pins ?? []).flatMap(p => p.source_object && p.source_slot
       ? [{ object: p.source_object, slot: p.source_slot, pos: p.pos, label: p.label,
           unnamed: p.unnamed, description: p.description }] : [])
-    const extra = { edzGraphic: { functionType: v.function_type, variantId: v.variant_id,
+    // OpenECraft already subtracts ReferencePoint. In the all-product
+    // group the former origin follows the same shift and scale as the ink.
+    // It may be outside the drawing. Do not clamp it to the bounding box.
+    const reference = v.ema_view?.reference_point?.split('/')
+    const designPointPosition = group && reference && reference.length >= 2 &&
+      reference.slice(0, 2).every(s => s.trim() && Number.isFinite(Number(s)))
+      ? geo.originShift.map(mm => Number((mm * EA_MM_TO_PX).toFixed(6))) : undefined
+    const extra = { designPointPosition, edzGraphic: { functionType: v.function_type, variantId: v.variant_id,
       omittedFields, symbols, resolved, unresolved, originShift: geo.originShift, bindings,
       ...(group && { pinlessGroup: group.id }),
+      ...(labels.length && { tagLabels: labels }),
       ...(tagFields.length && { tagFields }), ...(anchors.length && { anchors }) } }
     const content = JSON.stringify({ graphs: group?.graphs ?? graphs, wires: [], linkInfos: [], defs: [], extra })
-    const window = { name, type: name, representationType, content }
+    const window = { name, type: name, representationType, content,
+      ...(group && v.description && { description: v.description }) }
     view.pinless = pinless && !!artwork?.(v, prims, window)
     variants.push(window)
     views.push(view)

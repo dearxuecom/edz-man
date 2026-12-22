@@ -80,7 +80,7 @@ import {
   symbolVariant,
   toDataUrl,
 } from './content.js'
-import { connectorTemplates, switchPort, templateTargets, unnumberedTemplates } from './device-points.js'
+import { connectorTemplates, supplyPairs, switchPort, templateTargets, typedDevicePoint, unnumberedTemplates } from './device-points.js'
 import { fitSymbol, symbolBounds } from './geometry.js'
 import { macroVariantLetter } from './representation.js'
 import { inferFeature, poleCountFromPins, type FeatureTarget } from './feature-map.js'
@@ -178,6 +178,8 @@ interface BuiltRefs {
   approximateRowIds?: number[]
   describedRowIds?: number[]
   functionDetails?: EdzImportExtension['functionDetails']
+  deviceRoles?: FeatureTarget[]
+  supplyPairs?: EdzImportExtension['supplyPairs']
   signalConflictRowIds?: number[]
   templateRows?: EdzImportExtension['templateRows']
   additionalTemplates?: number
@@ -502,14 +504,18 @@ export class AdsMapper {
     const macros: AdsMacro[] = []
 
     const artwork: (() => void)[] = []
+    const deviceRoles = new Set<FeatureTarget>()
     const materials: AdsMaterial[] = []
     for (const part of pkg.parts) {
       const built = this.buildPartResources(part, symbols, layouts, pictures, macros, artwork)
+      for (const role of built.deviceRoles ?? []) deviceRoles.add(role)
       materials.push(this.buildMaterial(part, built))
     }
 
-    // Allocate supplemental symbol IDs last to keep existing resource keys stable.
+    // Supplemental symbols and typed device roles must not renumber other
+    // materials' pictures, layouts, macros or embedded symbols.
     for (const finish of artwork) finish()
+    for (const role of deviceRoles) this.registerFeature(role)
 
     const unused = [...this.plcTable.values()].filter(r => !r.used)
     if (unused.length) this.push('warning', 'PLC_MAP_UNUSED',
@@ -726,7 +732,7 @@ export class AdsMapper {
     }
 
     // ---- 原理图符号（ft1 多线）----
-    const symbolByView = new Map<EplanVariant, { refKey: string; variant: string }>()
+    const symbolByView = new Map<EplanVariant, { refKey: string; resource: AdsPictureVariant; prefix: string }>()
     if (this.opts.emitSymbols) {
       const ft1 = (part.variants ?? []).filter((v) => v.function_type === 1 && v.symbol?.prims?.length)
       if (ft1.length) {
@@ -735,8 +741,9 @@ export class AdsMapper {
         const refKey = symbolKey(folder, name, seq)
         const variants = ft1
           .map((v, i) => {
-            const result = symbolVariant(v, variantName(i), '1', `s${seq}_${i}_`)
-            if (result) symbolByView.set(v, { refKey, variant: variantName(i) })
+            const prefix = `s${seq}_${i}_`
+            const result = symbolVariant(v, variantName(i), '1', prefix)
+            if (result) symbolByView.set(v, { refKey, resource: result.variant, prefix })
             return result
           })
           .filter((r): r is NonNullable<typeof r> => r != null)
@@ -805,18 +812,39 @@ export class AdsMapper {
           const existing = symbolByView.get(v)
           const letter = window.name
           const name = baseName + '_' + window.representationType + '_' + letter
-          const shape = existing ? undefined : symbolVariant({ ...v, symbol: { ...v.symbol, prims } },
-            letter, '1', `a${artwork.length + 1}_`)
-          if (!existing && (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length)) return false
-          if (shape) out.symbolCount = (out.symbolCount ?? 0) + 1
+          // Use precisely the window primitives for both copies. The earlier
+          // multi-line pass did not have the resolved P20010 text yet.
+          const shape = symbolVariant({ ...v, symbol: { ...v.symbol, prims } },
+            existing?.resource.name ?? letter, '1', existing?.prefix ?? `a${artwork.length + 1}_`)
+          if (!shape || shape.pinCount || shape.renderedPrimCount !== prims.length) return false
+          if (!existing) out.symbolCount = (out.symbolCount ?? 0) + 1
+          const frames = v.ema_functions ?? []
+          const owner = frames[0]
+          if (frames.length === 1 && owner.special && ((owner.plc_frame && owner.master === '1') ||
+              (owner.plc_envelope && owner.master === '14')) &&
+              owner.definition.join('/') === '301/1/1') {
+            // Classify the standalone artwork only. A PLCC placement in a
+            // window without a connection base would fail on import.
+            const data = JSON.parse(shape.variant.content!)
+            data.featureCategoryName = 'PLC盒子'
+            const mark = owner.plc_frame?.mark
+            data.markLetter = mark && /^[A-Z]{1,8}$/.test(mark) ? mark : undefined
+            shape.variant.content = JSON.stringify(data)
+          } else if (frames.length === 0) {
+            // A graphic without a function must not inherit a default "A".
+            const data = JSON.parse(shape.variant.content!)
+            delete data.markLetter
+            shape.variant.content = JSON.stringify(data)
+          }
+          if (existing) Object.assign(existing.resource, shape.variant)
           artwork.push(() => {
             // The standalone symbol has code 1. Its original representation
             // and letter stay on the window, including sparse overviews.
             const refKey = existing?.refKey ?? symbolKey(folder, name, this.seq.alloc('symbol', folder, name))
-            if (shape) symbols.push({ refKey, name, folderPath: folder, representationType: '1', type: 1,
+            if (!existing) symbols.push({ refKey, name, folderPath: folder, representationType: '1', type: 1,
               description: part.description || undefined, variants: [shape.variant] })
             const content = JSON.parse(window.content!)
-            content.extra.edzGraphic.artwork = existing ?? { refKey, variant: letter }
+            content.extra.edzGraphic.artwork = { refKey, variant: shape.variant.name }
             window.content = JSON.stringify(content)
           })
           return true
@@ -905,7 +933,19 @@ export class AdsMapper {
       ;(out.templateRows ??= []).push(link)
       if (detail) (out.functionDetails ??= []).push({ ...link, ...detail })
     }
+    if (out.approximateRowIds?.length && out.templateRows) {
+      const pairs = supplyPairs(part, rows, out.templateRows, out.approximateRowIds)
+      if (pairs.length) out.supplyPairs = pairs
+    }
+    const windows = out.windowMacro && out.functionDetails?.some(d => d.kind === 'devicePoint') &&
+      macros.find(m => m.refKey === out.windowMacro!.refKey)?.variants
     for (const detail of out.functionDetails ?? []) {
+      const role = windows && typedDevicePoint(detail, rows[detail.rowId - 1], windows,
+        dual, dual && symbolByView.get(dual.view))
+      if (role) {
+        ;(out.deviceRoles ??= []).push(role)
+        continue
+      }
       if (detail.kind === 'plcPower') (out.signalConflictRowIds ??= []).push(detail.rowId)
       else (out.describedRowIds ??= []).push(detail.rowId)
     }
@@ -1209,10 +1249,11 @@ export class AdsMapper {
       provenance.push({ code: 'EMA_EDITABLE', message })
       this.push('info', 'EMA_EDITABLE', message, { partNumber: part.part_number })
     }
-    if (tags) {
-      const message = `${tags} 个动态标识保留位置，缺少项目值，未写入固定文字。`
+    const defaults = drawings.reduce((n, v) => n + v.renderedTags, 0)
+    if (tags || defaults) {
+      const message = `${defaults} 个设备标识按源宏默认值写入可编辑文字，不随项目自动编号。${tags} 个缺少唯一默认值，仅保留位置。`
       provenance.push({ code: 'EMA_DYNAMIC_TAG', message })
-      this.push('warning', 'EMA_DYNAMIC_TAG', message, { partNumber: part.part_number })
+      this.push(tags ? 'warning' : 'info', 'EMA_DYNAMIC_TAG', message, { partNumber: part.part_number })
     }
     if (refs.windowMacro && refs.windowMacro.graphicCount > pinless) {
       const message = `${refs.windowMacro.graphicCount - pinless} 个视图仅保留图形与文字，未创建电气端点或导线。请核对未解析的库符号和动态字段。`
@@ -1243,6 +1284,7 @@ export class AdsMapper {
       })
       if (refs.approximateRowIds?.length) ext.approximateRowIds = refs.approximateRowIds
       if (refs.functionDetails?.length) ext.functionDetails = refs.functionDetails
+      if (refs.supplyPairs?.length) ext.supplyPairs = refs.supplyPairs
       if (refs.describedRowIds?.length) ext.describedRowIds = refs.describedRowIds
       if (refs.signalConflictRowIds?.length) ext.signalConflictRowIds = refs.signalConflictRowIds
       if (refs.templateRows?.length) ext.templateRows = refs.templateRows

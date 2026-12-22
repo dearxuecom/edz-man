@@ -1,7 +1,9 @@
-import type { EdzFunctionMeaning } from './report.js'
+import type { EdzFunctionDetail, EdzFunctionMeaning, EdzImportExtension } from './report.js'
+import type { DualWindow } from './ema-dual.js'
+import { macroVariantLetter } from './representation.js'
 import type { FeatureTarget } from './feature-map.js'
 import type { Feature, Part } from './types/intermediate.js'
-import type { AdsMaterialFeatureItem } from './types/ads.js'
+import type { AdsMacroVariant, AdsMacroVariantContent, AdsMaterialFeatureItem, AdsPictureVariant } from './types/ads.js'
 
 // Name-only leaves verified against system-catalog.json in the tests. Numeric
 // ids are for offline validation only. Bare 设备连接点 is ambiguous.
@@ -80,8 +82,7 @@ const delayedNo = { ...leaf(3536, no, '常开触点,断开延时'),
 const delayedNc = { ...leaf(3559, nc, '常闭触点,断开延时'),
   symbolName: 'OOV', symbolId: 424, symbolLibraryName: 'IEC_SYS_Symbol' }
 
-// SPECIAL/22 carries the two slots. ADS lacks a unique typed two-slot
-// leaf, so the role travels in the native function description.
+// Keep an explicit slot count even when the role and geometry can both be exported.
 export function dualDescription(id: string) {
   const role = devices.get(id)
   if (role && id !== '1') return role.featureDefinition + ',2 个连接点'
@@ -270,6 +271,84 @@ function evidence(part: Part, t: ReturnType<typeof fields>, master: string) {
   }
 }
 
+// ZHe resolves a material's symbol before its definition. Keep the symbol
+// on the independent drawing and use the unique name on the material only
+// if the two physical ends survive outside the optional source remarks.
+export function typedDevicePoint(detail: EdzFunctionDetail, row: AdsMaterialFeatureItem,
+  windows: AdsMacroVariant[], dual?: DualWindow, library?: { refKey: string; resource: AdsPictureVariant }) {
+  if (detail.kind !== 'devicePoint' || row?.id !== detail.rowId ||
+      row.symbolLibraryName !== 'SPECIAL' || row.symbolName !== 'DCP2' || row.featureDefinition ||
+      row.linkPointIndex !== detail.designations.filter(Boolean).join(' ')) return
+  const id = detail.code.split('/')[2]
+  const target = devices.get(id)
+  if (!target || detail.code !== '1302/2/' + id || target.featureDefinition !== detail.role + ' 设备连接点' ||
+      row.featureDesc !== dualDescription(id)) return
+  const { variantId, object } = detail.multiline
+  const views = windows.filter(v => v.representationType === 'Multi-line' && v.type === macroVariantLetter(variantId))
+  if (views.length !== 1 || !views[0].content) return
+  const content: AdsMacroVariantContent = JSON.parse(views[0].content)
+  const drawing = content.extra?.edzGraphic as { bindings: { object: string; graphId: string }[] } | undefined
+  const [first, second = first] = detail.designations
+  const placed = (graphId: string, name: string, label: string) => content.graphs.some(g =>
+    g.id === graphId && g.type === 'symbol' && g.symbolInfo?.symbolLibraryName === 'SPECIAL' &&
+    g.symbolInfo.symbolName === name && g.attributeRecord?.[3003] === label)
+  if (drawing) {
+    const hits = drawing.bindings.filter(b => b.object === object)
+    if (hits.length !== 1 || !placed(hits[0].graphId, 'DCP2', first + '¶' + (second ?? ''))) return
+    detail.geometry = { graphId: hits[0].graphId }
+  } else {
+    // A break marker can deliberately hide the second end in the macro.
+    // Require both corresponding pins in the standalone symbol in this case.
+    if (!dual || dual.variant !== views[0] || !library?.resource.content) return
+    const slots = dual.view.topology?.ports.flatMap((p, i) => p.object === object ? [i] : []) ?? []
+    if (slots.length !== 2 || slots[1] !== slots[0] + 1) return
+    const folded = dual.foldedPins.find(p => p.pin === slots[1])
+    if (!folded || !dual.links.some(l => l.pin === slots[0] && l.graphId === folded.graphId) ||
+        !placed(folded.graphId, 'DCP', first)) return
+    const pins = JSON.parse(library.resource.content).pins
+    if (pins[slots[0]]?.index !== first || pins[slots[1]]?.index !== (second || first) ||
+        JSON.stringify(pins[slots[0]].offset) === JSON.stringify(pins[slots[1]].offset)) return
+    detail.geometry = { graphId: folded.graphId, symbolRefKey: library.refKey, variant: library.resource.name,
+      pins: slots.map(i => i + 1) }
+  }
+  delete row.symbolName
+  delete row.symbolLibraryName
+  row.featureDefinition = target.featureDefinition
+  return target
+}
+
+// Keep the two alternatives paired. Do not choose an AC or DC installation
+// from a dual rating, or allow a mate on another plug or variant.
+export function supplyPairs(part: Part, rows: AdsMaterialFeatureItem[],
+  links: NonNullable<EdzImportExtension['templateRows']>, approximate: number[]) {
+  const source = sourceTemplates(part)
+  const pairs: NonNullable<EdzImportExtension['supplyPairs']> = []
+  const plugs = new Set(source.filter(t => t.desc === 'L/+' && t.plug).map(t => t.plug))
+  for (const plug of plugs) {
+    const points = ['L/+', 'N/-'].map((signal, i) => {
+      const hits = source.flatMap((t, index) => t.plug === plug && t.raw === String(i + 1) ? [index] : [])
+      if (hits.length !== 1) return
+      const templateIndex = hits[0]
+      const t = source[templateIndex]
+      const link = links.find(l => l.templateIndex === templateIndex)
+      if (!t.unique || t.desc !== signal || t.definition.join('/') !== (i ? '300/2/7' : '300/2/5') ||
+          !link || !approximate.includes(link.rowId)) return
+      const row = rows.find(r => r.id === link.rowId)
+      const proof = evidence(part, t, '34')
+      if (!proof || row?.featureDefinition !== cardUnspecified.featureDefinition || !row.featureDesc || row.plugLocationAuto !== plug ||
+          row.linkPointDesc !== signal || row.linkPointIndex !== plug + '.' + t.raw) return
+      const [ac, dc] = signal.split('/')
+      return { proof, row, point: { ...link, object: proof.object, ac, dc } }
+    })
+    const [a, b] = points
+    if (!a || !b || a.proof.variantId !== b.proof.variantId || a.proof.object === b.proof.object) continue
+    const note = ` · ${a.row.linkPointIndex} / ${b.row.linkPointIndex}（AC L/N，DC +/-）`
+    for (const p of [a, b]) p.row.featureDesc += note
+    pairs.push({ plug, variantId: a.proof.variantId, points: [a.point, b.point] })
+  }
+  return pairs
+}
+
 type Unnumbered = {
   index: number
   row: AdsMaterialFeatureItem
@@ -455,7 +534,8 @@ export function templateTargets(part: Part, indices?: Map<Feature, number>): Map
           code: t.definition.join('/'), multiline, kind: 'plcPower', declaredRole: 'PE', signal: 'FE', reviewRequired: true,
         } : undefined
         match(group === '2' ? cardPe : supplyPe, false, {
-          plug: terminal, detail, featureDesc: detail && '源定义 PE，信号 FE，请核对接地用途',
+          plug: terminal, detail, featureDesc: detail &&
+            `源定义 PE，信号 FE，请核对接地用途 · ${pin}（${detail.code}）`,
         })
       } else if (power && (id === '4' || !concordant)) {
         match(plcTargets.get(group + '/4')!, true)

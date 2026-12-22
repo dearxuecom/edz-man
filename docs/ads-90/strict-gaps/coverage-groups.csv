@@ -1,0 +1,7 @@
+group,matched,source,percent,passed,below_90,not_applicable
+properties,19941,19941,100.0,497,0,0
+functions,6524,6572,99.2696,428,8,61
+terminals,6068,6068,100.0,436,0,61
+views,1316,1316,100.0,206,0,291
+images,828,828,100.0,447,0,50
+relationships,3734,3734,100.0,152,0,345

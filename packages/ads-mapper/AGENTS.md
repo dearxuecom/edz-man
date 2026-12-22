@@ -26,6 +26,7 @@ mapToAdsWithDiagnostics / validateAds / packAds / unpackAds  // 细粒度
 | `geometry.ts` | 2D 等比拟合，EMA 的 Y 轴已经向下。按成功渲染的源图元计数，一段多行文字只计一次 |
 | `text-geometry.ts` | 按原始角度和首行锚点生成独立文字行，使用旋转后的行进方向 |
 | `device-points.ts` | 按源模板索引、连接代号及定义三元组识别设备、PLC 和特殊触点，保留重复 PE、双端槽、含空格的插头及同一插头的多行编号、无号插头与无主视图盒子。按 [第九阶段证据](../../docs/ads-90/phase9.md) 核对 O17 和触点对，区分功能定义、符号加说明、PE/FE 冲突及近似回退。[第十阶段](../../docs/ads-90/phase10.md) 用 `functionDetails` 记录已核对的连接点角色、可变电压源和冲突信号。[第十二阶段](../../docs/ads-90/phase12.md) 针对完整的插头定义和无连接点代号的插针组，从原模板核对插针代号和类型。[第十三阶段](../../docs/ads-90/phase13.md) 区分 `300/4/5` 开关连接点与 `300/4/1` 常规网络连接点。保留范围原文，无编号端口按 XML 顺序插入，不能从图形补号 |
+| `device-points.ts`、`ema-graphics.ts`、`ema-editable.ts` | [34 份复核](../../docs/ads-90/strict-gaps/README.md) 双端角色与图形分开核验。设备默认标识保留原位置，无端子组的放置基准按产品坐标写入。 |
 | `ema-graphics.ts`、`mapper.ts` | [严格原生核验](../../docs/ads-90/strict-native/README.md) 无端子图稿用产品形态编组，含外侧文字计算边界。主图 A 不变，附图按文档编号放在后续变体，独立资源继续保留。 |
 | `ema-editable.ts` | [独立原理图窗口](../../docs/ads-90/native-2d/README.md) 按实测位置放置系统符号，保持原有物料功能行。无端子图稿用独立资源。 |
 | `mapper.ts`、`ema-graphics.ts` | [497 份核验](../../docs/ads-90/coverage.md) 物料规格和文档字段保留明确标签，附图用 `edzImport.documentPictures` 单独关联。动态字段位置与实测端点保留在 `content.extra.edzGraphic` |

@@ -129,11 +129,16 @@ export type EdzFunctionMeaning = {
   | { kind: 'plcPower'; declaredRole: 'PE'; signal: 'FE'; reviewRequired: true }
 )
 
-export type EdzFunctionDetail = EdzFunctionMeaning & { rowId: number; templateIndex: number }
+export type EdzFunctionDetail = EdzFunctionMeaning & { rowId: number; templateIndex: number
+  /** Local to the sourced multi-line variant. A folded contact also requires both library pins. */
+  geometry?: { graphId: string; symbolRefKey?: string; variant?: string; pins?: number[] }
+}
 
 export interface EdzImportExtension {
   /** Qualified source meanings keyed to the existing material-local row and XML index. */
   functionDetails?: EdzFunctionDetail[]
+  supplyPairs?: { plug: string; variantId: number
+    points: { rowId: number; templateIndex: number; object: string; ac: string; dc: string }[] }[]
   /** Original part and variant scopes and manifest evidence. */
   eplanSource?: EplanSource
   /** Supplemental image documents. The main photo keeps its own pictureRefKey. */

@@ -1,4 +1,5 @@
 import type { AdsMacroGraphJson as Graph } from './types/ads.js'
+import { EA_MM_TO_PX } from './types/ads.js'
 import type { EmaFunction, EplanVariant, Prim, XY } from './types/intermediate.js'
 import type { groupedPorts } from './ema-connections.js'
 import { contactDrawing } from './ema-dual.js'
@@ -424,6 +425,10 @@ export function editableDrawing(
       continue
     const found = prims.flatMap((p, i) => (matchesBoxBorder(p, { ...bounds, mark: '' }) ? [i] : []))
     if (found.length !== 1) continue
+    // A single border cannot belong to two coincident source frames.
+    if (frames.some(other => other !== r && matchesBoxBorder(prims[found[0]], {
+      ...(other.device_frame ?? other.plc_frame ?? other.plc_envelope!), mark: '',
+    }))) continue
     const id = prefix + (found[0] + 1)
     const border = shapes.find((g) => g.id === id && g.type === 'polygon')
     if (!border) continue
@@ -444,6 +449,10 @@ export function editableDrawing(
       const box = place(r.object, master, 'frame', { x, y }, r.device_frame ? 'DC' : 'PLCC', 'A')
       if (!box) continue
       Object.assign(box, { width, height, fields: { mainFunction: true, bpDirection: 'In/Out' } })
+      // Preserve an explicit mark, never a counter or project identity.
+      const mark = r.device_frame?.mark
+      if (mark && /^(700|801)\/99\/1$/.test(r.definition.join('/')) && /^[A-Z]{1,8}\??$/.test(mark))
+        box.fields!.markLetter = mark.replace(/\?$/, '')
       removed.add(found[0])
       for (const g of members) g.boxGraph = box.id
     } else {
@@ -452,8 +461,23 @@ export function editableDrawing(
     if (ref) resolved.add(r.object)
   }
   const erased = new Set([...removed].map((i) => prefix + (i + 1)))
+  // One variable device point is one selectable object, even when ADS
+  // needs a separate DCP at every measured position. No wire is implied.
+  const pointGroups: Graph[] = []
+  for (const r of records) {
+    if (!r.special || r.definition.join('/') !== '1302/99/1' || !['427', '512', '529'].includes(r.master)) continue
+    const slots = r.designation.split(';')
+    const members = bindings.filter(b => b.object === r.object)
+    if (slots.length !== (r.master === '529' ? 4 : 2) || members.length !== slots.length ||
+        new Set(slots).size !== slots.length || !slots.every(Boolean) ||
+        members.some((b, i) => b.slot !== i + 1 || b.role !== 'contact' ||
+          !graphs.some(g => g.id === b.graphId && g.symbolInfo?.symbolName === 'DCP' &&
+            g.attributeRecord?.[3003] === slots[i]))) continue
+    pointGroups.push({ id: prefix + '_point' + (pointGroups.length + 1), type: 'group',
+      transform: { ...IDENTITY_TRANSFORM_PX }, children: members.map(b => b.graphId), wires: [] })
+  }
   return {
-    graphs: [...shapes.filter((g) => !erased.has(g.id)), ...graphs],
+    graphs: [...shapes.filter((g) => !erased.has(g.id)), ...graphs, ...pointGroups],
     bindings,
     resolved: [...resolved],
     symbols: graphs.length,
@@ -479,6 +503,9 @@ export function checkDrawingBindings(
         resolved: string[]
         artwork?: { refKey: string; variant: string }
         pinlessGroup?: string
+        tagFields?: unknown[]
+        omittedFields?: number
+        tagLabels?: { index: number; object: string; graphId: string; mark: string; counter: string }[]
       }
     }
   )?.edzGraphic
@@ -494,7 +521,26 @@ export function checkDrawingBindings(
   )
     return false
   const ids = new Map(graphs.map((g) => [g?.id, g]))
+  if (d.tagLabels !== undefined) {
+    const labels = d.tagLabels
+    if (!Array.isArray(labels) || !Array.isArray(d.tagFields) ||
+        d.omittedFields !== d.tagFields.length - labels.length ||
+        new Set(labels.map(l => l?.index)).size !== labels.length ||
+        new Set(labels.map(l => l?.object)).size !== labels.length ||
+        new Set(labels.map(l => l?.graphId)).size !== labels.length) return false
+    for (const label of labels) {
+      const g = ids.get(label?.graphId)
+      if (!label || !Number.isInteger(label.index) || label.index < 0 || label.index >= d.tagFields.length ||
+          !label.object || !/^\??[A-Z]{1,8}$/.test(label.mark) || !/^\d{0,9}$/.test(label.counter) ||
+          g?.type !== 'text') return false
+      const text = label.mark + label.counter
+      if (d.pinlessGroup ? g.text !== text : !String(g.svg).endsWith('>' + text + '</text>')) return false
+    }
+  }
   if (d.pinlessGroup !== undefined) {
+    const point = (extra as { designPointPosition?: number[] }).designPointPosition
+    if (point !== undefined && (!Array.isArray(point) || point.length !== 2 ||
+        point.some((n, i) => !Number.isFinite(n) || Math.abs(n - d.originShift[i] * EA_MM_TO_PX) > 0.001))) return false
     const group = ids.get(d.pinlessGroup)
     const children = graphs.filter((g) => g !== group)
     if (
@@ -508,6 +554,22 @@ export function checkDrawingBindings(
   }
   const used = new Set<string>()
   const objects = new Set<string>()
+  const groupedPoints = new Set<string>()
+  for (const group of graphs.filter(g => g?.type === 'group' && g.id !== d.pinlessGroup)) {
+    const children = group.children
+    if (!Array.isArray(children) || ![2, 4].includes(children.length) ||
+        !Array.isArray(group.wires) || group.wires.length ||
+        Object.entries(IDENTITY_TRANSFORM_PX).some(([k, v]) => (group.transform as Record<string, unknown>)?.[k] !== v))
+      return false
+    const first = d.bindings.find(b => b?.graphId === children[0])
+    if (!first || groupedPoints.has(first.object) || !/^SPECIAL\/(427|512|529)\//.test(first.master)) return false
+    groupedPoints.add(first.object)
+    const members = d.bindings.filter(b => b?.object === first.object)
+    if (children.length !== (first.master.startsWith('SPECIAL/529/') ? 4 : 2) ||
+        members.length !== children.length || members.some((b, i) =>
+      b.master !== first.master || b.slot !== i + 1 || b.graphId !== children[i] ||
+      ids.get(b.graphId)?.symbolInfo?.symbolName !== 'DCP')) return false
+  }
   let count = 0
   for (const b of d.bindings) {
     const g = ids.get(b?.graphId)

@@ -1,0 +1,64 @@
+file,part,variant,source,position,row,object,target,pin,signal,action,status,note
+HIR.943662003.edz,HIR.943662003,1,700/99/1,1,7,17/1240728,DC,,,DC mark G,described,"电压源,可变"
+HIR.943662003.edz,HIR.943662003,1,1302/99/1,5,4,17/1240730,DCP2,+1 | +2,,group g1As5 g1As6,described,设备连接点，可变（2 个连接点）
+HIR.943662003.edz,HIR.943662003,1,1302/99/1,6,5,17/1240731,DCP2,-1 | -2,,group g1As7 g1As8,described,设备连接点，可变（2 个连接点）
+HIR.943662015.edz,HIR.943662015,1,700/99/1,1,6,17/1240186,DC,,,DC mark G,described,"电压源,可变"
+HIR.943662015.edz,HIR.943662015,1,1302/99/1,6,5,17/1240187,DCP2,-1 | -2,,group g1As5 g1As6,described,设备连接点，可变（2 个连接点）
+HIR.943662080.edz,HIR.943662080,1,700/99/1,1,6,17/1241262,DC,,,DC mark G,described,"电压源,可变"
+HIR.943662080.edz,HIR.943662080,1,1302/99/1,5,4,17/1241263,DCP2,+1 | +2,,group g1As4 g1As5,described,设备连接点，可变（2 个连接点）
+HIR.943662080.edz,HIR.943662080,1,1302/99/1,6,5,17/1241264,DCP2,-1 | -2,,group g1As6 g1As7,described,设备连接点，可变（2 个连接点）
+HIR.943662121.edz,HIR.943662121,1,700/99/1,1,8,17/1239656,DC,,,DC mark G,described,"电压源,可变"
+HIR.943662121.edz,HIR.943662121,1,1302/99/1,5,4,17/1239659,DCP2,+1 | +2,,group g1As6 g1As7,described,设备连接点，可变（2 个连接点）
+HIR.943662121.edz,HIR.943662121,1,1302/99/1,6,5,17/1239660,DCP2,-1 | -2,,group g1As8 g1As9,described,设备连接点，可变（2 个连接点）
+HIR.943874001.edz,HIR.943874001,1,801/99/1,1,4,17/577460,DC,,,DC mark A,described,设备盒（源定义 801/99/1）
+HIR.943874001.edz,HIR.943874001,1,1302/99/1,2,1,17/577457,设备连接点，常规,1 | 1.1 | 1.2 | 1.3,L | L | L | L,group g1As1 g1As2 g1As3 g1As4,described,设备连接点，可变（4 个连接点）
+HIR.943874001.edz,HIR.943874001,1,1302/99/1,3,2,17/577458,设备连接点，常规,2 | 2.1 | 2.2 | 2.3,N | N | N | N,group g1As5 g1As6 g1As7 g1As8,described,设备连接点，可变（4 个连接点）
+HIR.943874001.edz,HIR.943874001,1,1302/99/1,4,3,17/577459,设备连接点，常规,3 | 3.1 | 3.2 | 3.3,PE | PE | PE | PE,group g1As9 g1As10 g1As11 g1As12,described,设备连接点，可变（4 个连接点）
+HIR.943875001.edz,HIR.943875001,1,1302/99/1,2,1,17/574909,DCP2,1 | 1.1,L | L,group g1As1 g1As2,described,设备连接点，可变（2 个连接点）
+HIR.943875001.edz,HIR.943875001,1,1302/99/1,3,2,17/574910,DCP2,2 | 2.1,N | N,group g1As3 g1As4,described,设备连接点，可变（2 个连接点）
+HIR.943875001.edz,HIR.943875001,1,1302/99/1,4,3,17/574911,DCP2,3 | 3.1,PE | PE,group g1As5 g1As6,described,设备连接点，可变（2 个连接点）
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,300/2/5,2,1,17/344470,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1030-16T9SM9Z9HHSE2SXX.X.edz,HIR.GRS1030-16T9SM9Z9HHSE2SXX.X,1,300/2/7,3,2,17/344468,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,300/2/5,4,3,17/358066,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）
+HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X.edz,HIR.GRS1042-6T6ZSHH00Z9HHSE2A99XX.X,1,300/2/7,5,4,17/358064,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/5,2,1,17/334001,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/7,3,2,17/333999,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/5,5,4,17/333991,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH00Z9HHSE3AMRXX.X,1,300/2/7,6,5,17/333989,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/5,2,1,17/364556,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/7,3,2,17/364554,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X1.1 / X1.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/5,5,4,17/364546,"PLC 连接点, PLC卡电源(未定义)",1,L/+,paired AC/DC supply,approx,源信号 L/+，请核对相线或正极 · X2.1 / X2.2（AC L/N，DC +/-）
+HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X.edz,HIR.GRS1042-AT2ZSHH10Z9HHSE3AMRXX.X,1,300/2/7,6,5,17/364544,"PLC 连接点, PLC卡电源(未定义)",2,N/-,paired AC/DC supply,approx,源信号 N/-，请核对中性线或负极 · X2.1 / X2.2（AC L/N，DC +/-）
+F01.edz,SIE.6EP1322-5BA10,1,1302/2/3,6,4,17/16611,N 设备连接点,N | N,,typed role + two library pins,candidate,"N 设备连接点,2 个连接点"
+F01.edz,SIE.6EP1322-5BA10,1,1302/2/2,7,5,17/16614,PE 设备连接点,PE | PE,,typed role + two library pins,candidate,"PE 设备连接点,2 个连接点"
+F04.edz,SIE.6EP3436-8SB00-2AY0,1,1302/2/2,2,1,17/98192,PE 设备连接点,PE,,typed role + two library pins,candidate,"PE 设备连接点,2 个连接点"
+F06.edz,SIE.6ES7217-1AG40-0XB0,1,300/2/4,6,3,17/22846,"PLC 连接点, PLC卡电源(PE)",3,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X10.3（300/2/4）
+F10.edz,SIE.6ES7212-1AG50-0XB0,1,300/3/4,23,20,17/91498,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7212-1BG50-0XB0,1,300/3/4,23,20,17/39774,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7212-1HG50-0XB0,1,300/3/4,23,20,17/92157,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7214-1AH50-0XB0,1,300/3/4,33,30,17/3898,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7214-1BH50-0XB0,1,300/3/4,33,30,17/4596,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7214-1HH50-0XB0,1,300/3/4,33,30,17/5299,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7216-1ML50-0XB0,1,300/3/4,6,3,17/2708,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F10.edz,SIE.6ES7217-1MM50-0XB0,1,300/3/4,6,3,17/2708,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F11.edz,SIE.6ES7212-1AF50-0XB0,1,300/3/4,23,20,17/36761,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F11.edz,SIE.6ES7212-1HF50-0XB0,1,300/3/4,23,20,17/41017,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F11.edz,SIE.6ES7214-1AF50-0XB0,1,300/3/4,33,30,17/50317,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F11.edz,SIE.6ES7214-1HF50-0XB0,1,300/3/4,33,30,17/57275,"PLC 连接点, PLC电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/3/4）
+F15.edz,SIE.6EP3333-4SB00-3AX0,1,1302/2/3,5,4,17/7856,N 设备连接点,N/-,,typed role + DCP2,candidate,"N 设备连接点,2 个连接点"
+F15.edz,SIE.6EP3333-4SB00-3AX0,1,1302/2/2,6,5,17/7857,PE 设备连接点,PE,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F15.edz,SIE.6EP3333-4SC00-3AX0,1,1302/2/3,5,4,17/4649,N 设备连接点,N/-,,typed role + DCP2,candidate,"N 设备连接点,2 个连接点"
+F15.edz,SIE.6EP3333-4SC00-3AX0,1,1302/2/2,6,5,17/4650,PE 设备连接点,PE,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F15.edz,SIE.6GK7277-1AA50-0AA0,1,300/2/4,7,2,17/166094,"PLC 连接点, PLC卡电源(PE)",2,FE,PE/FE conflict,signal_conflict,源定义 PE，信号 FE，请核对接地用途 · X80.2（300/2/4）
+F16.edz,SIE.6EP3437-8SB00-2AY0,1,1302/2/2,2,1,17/35034,PE 设备连接点,PE,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F17.edz,SIE.6SL3203-0BE22-0VA0,1,1302/2/2,8,7,17/257600,PE 设备连接点,PE | PE,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F17.edz,SIE.6SL3203-0BE22-0VA0,1,1302/2/2,9,8,17/257599,PE 设备连接点,PE´ | PE´,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,1302/2/2,6,5,17/254617,PE 设备连接点,PE1 | PE1,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,1302/2/2,7,6,17/254621,PE 设备连接点,PE2 | PE2,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,1302/2/2,8,7,17/254668,PE 设备连接点,PE3 | PE3,,typed role + DCP2,candidate,"PE 设备连接点,2 个连接点"
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,1302/2/4,11,10,17/254635,SH 设备连接点,SH1 | SH1,,typed role + DCP2,candidate,"SH 设备连接点,2 个连接点"
+F18.edz,SIE.6SL3210-5FE15-0UF0,1,1302/2/4,12,11,17/254636,SH 设备连接点,SH2 | SH2,,typed role + DCP2,candidate,"SH 设备连接点,2 个连接点"
+F69.edz,PXC.2320034,1,700/99/1,1,11,17/53915,DC,,,DC mark G,described,"电压源,可变"
+F70.edz,PXC.2320102,1,700/99/1,1,13,17/54252,DC,,,DC mark G,described,"电压源,可变"
+F71.edz,PXC.2866284,1,700/99/1,1,11,17/58077,DC,,,DC mark G,described,"电压源,可变"
+F72.edz,PXC.2905009,1,700/99/1,1,14,17/28107,DC,,,DC mark G,described,"电压源,可变"

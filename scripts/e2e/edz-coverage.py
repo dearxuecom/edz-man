@@ -97,7 +97,7 @@ def source_inventory(path, evidence=None, earth=None, tiffs=None, patterns=None,
                                                 if libraries.get(lib) == "SPECIAL" and o["master"] == "13")
                             objects, libraries = [], {}
                         elif evidence is not None:
-                            if node.tag in ("P11", "S40x1201", "S89x5", "S142x5"):
+                            if node.tag in ("P11", "P144", "P150", "S40x1201", "S89x5", "S142x5", "S53x5"):
                                 continue  # Needed when the owning placement closes.
                             if node.tag in ("O17", "O42", "O59", "O130") and drawings is not None:
                                 placements.append(edz_native.source_object(node))
@@ -348,7 +348,7 @@ def macro_content(v, bound):
     if drawing is not None:
         if (bound or not items or symbols != drawing.get("symbols", 0) or content.get("wires") or content.get("linkInfos")
                 or not all(g.get("svg") or g.get("type") == "symbol" or
-                           (drawing.get("pinlessGroup") and g.get("transform")) for g in items)
+                           ((drawing.get("pinlessGroup") or g.get("type") == "group") and g.get("transform")) for g in items)
                 or len({g["id"] for g in items}) != len(items)
                 or drawing["functionType"] not in (1, 2, 4)
                 or v["representationType"] != VIEW_TYPE[drawing["functionType"]]
@@ -503,6 +503,7 @@ CONTACT = {"201/1/6": ("常开触点,断开延时", "SOV", "7"), "202/1/6": ("�
 DESCRIBED = {"1302/2/2": "PE 设备连接点,2 个连接点", "1302/2/3": "N 设备连接点,2 个连接点",
              "1302/2/4": "SH 设备连接点,2 个连接点", "700/99/1": "电压源,可变",
              "801/99/1": "设备盒（源定义 801/99/1）"}
+DEVICE_ROLES = {"1302/2/2": "PE 设备连接点", "1302/2/3": "N 设备连接点", "1302/2/4": "SH 设备连接点"}
 
 # Reopen native fields independently of the mapper. The three ordinary contact
 # names are ambiguous, so checking for any featureDefinition would be unsafe.
@@ -567,7 +568,7 @@ def power_match(code, plug, pin, desc, row, approx, terminals):
     if (kind and row.get("featureDefinition") == POWER_NAMES[kind] and row.get("isMainFunction") is False
             and row.get("linkPointIndex") == (plug + "." + pin if plug else pin)
             and row.get("plugLocationAuto") == (plug or None) and row.get("linkPointDesc") == desc
-            and row.get("featureDesc") == ("源信号 N/-，请核对中性线或负极" if dual else None)
+            and (row.get("featureDesc") or "").partition(" · ")[0] == ("源信号 N/-，请核对中性线或负极" if dual else "")
             and (row["id"] in approx) == dual
             and not any(k in row for k in ("featureId", "symbolId", "symbolLibraryId", "symbolName",
                                            "symbolLibraryName", "potentialType"))):
@@ -663,7 +664,10 @@ def connection_evidence(code, props, row, objects, terminals, approx):
             return
     else:
         return
-    if (row.get("featureDefinition") != leaf or row.get("featureDesc") != note
+    saved_note = row.get("featureDesc")
+    if kind == "card_dual_line" and saved_note:
+        saved_note = saved_note.partition(" · ")[0]
+    if (row.get("featureDefinition") != leaf or saved_note != note
             or (row.get("symbolLibraryName"), row.get("symbolName")) != (symbol or (None, None))
             or (row["id"] in approx) != (kind == "card_dual_line")):
         return
@@ -704,6 +708,10 @@ def function_evidence(code, template, row, pin, plug, desc, part, objects):
             masters.add("23")
         elif code == "300/2/4" and desc == "PE":
             masters.add("34")
+    elif code in DEVICE_ROLES and leaf:
+        if leaf != DEVICE_ROLES[code] or symbol != (None, None) or row.get("featureDesc") != DESCRIBED[code]:
+            return
+        masters = {"22"}
     else:
         if leaf or row.get("featureDesc") != DESCRIBED[code] or symbol != ("SPECIAL", "DC" if box else "DCP2"):
             return
@@ -749,7 +757,63 @@ def expected_detail(template, i, code, row, proof):
     return dict(result, kind="plcPower", declaredRole="PE", signal="FE", reviewRequired=True)
 
 
-def functions(templates, other, boxes, detail, objects, article=None):
+def device_geometry(index, ext, proof, leaf):
+    """The role must resolve by name, with both ends in native ADS geometry."""
+    window = index["macros"][ext["windowMacroRefKey"]]
+    variant, = [v for v in window["variants"] if v["representationType"] == "Multi-line"
+                and v["type"] == chr(65 + proof["variant"])]
+    content = json.loads(variant["content"])
+    drawing = content.get("extra", {}).get("edzGraphic")
+    labels = proof["designation"].split(";")
+    if drawing:
+        binding, = [b for b in drawing["bindings"] if b["object"] == proof["object"]]
+        graph, = [g for g in content["graphs"] if g["id"] == binding["graphId"]]
+        if (binding["role"] != "contact" or graph["symbolInfo"]["symbolName"] != "DCP2"
+                or graph["attributeRecord"]["3003"] != "¶".join(labels)):
+            raise ValueError("Missing placed two-ended contact")
+        return dict(graphId=graph["id"])
+    record, = [r for r in ext["emaConnections"] if r["functionType"] == 1 and r["variantId"] == proof["variant"]]
+    a, b = [i for i, pin in enumerate(record["pins"]) if pin["object"] == proof["object"]]
+    fold, = [p for p in record["foldedPins"] if p["pin"] == b]
+    graph, = [g for g in content["graphs"] if g["id"] == fold["graphId"]]
+    symbol, = [s for s in index["symbols"].values() if s["folderPath"] == window["folderPath"]
+               and s["name"] == window["name"].removesuffix("_窗口宏") + "_符号"]
+    variant, = [v for v in symbol["variants"] if v["name"] == "A"]
+    pins = json.loads(variant["content"])["pins"]
+    if (b != a + 1 or graph["symbolInfo"]["symbolName"] != "DCP" or graph["fields"]["featureDefinition"] != leaf
+            or graph["attributeRecord"]["3003"] != labels[0] or not fold["marker"]
+            or [pins[i]["id"] for i in (a, b)] != [a+1, b+1]
+            or [pins[i]["index"] for i in (a, b)] != [labels[0], labels[1] or labels[0]]
+            or pins[a]["offset"] == pins[b]["offset"]):
+        raise ValueError("Missing folded two-ended contact")
+    return dict(graphId=graph["id"], symbolRefKey=symbol["refKey"], variant="A", pins=[a+1, b+1])
+
+
+def check_supply_pairs(ext, matches, rows, objects):
+    pairs = []
+    for line in matches:
+        if line["kind"] != "card_dual_line":
+            continue
+        plug = line["plug"]
+        neutral, = [m for m in matches if m["kind"] == "card_dual" and m["plug"] == plug]
+        points, variants = [], set()
+        for m, ac, dc in [(line, "L", "+"), (neutral, "N", "-")]:
+            obj, = [o for o in objects if not o.get("overview") and o["plug"] == plug and o["master"] == "34"
+                    and o["designation"] == m["designation"] and o["description"] == ac + "/" + dc
+                    and o["definition"] == m["definition"]]
+            variants.add(obj["variant"])
+            points.append(dict(rowId=m["row"], templateIndex=m["index"], object=obj["object"], ac=ac, dc=dc))
+            if rows[m["row"]]["featureDesc"].partition(" · ")[2] != f"{plug}.1 / {plug}.2（AC L/N，DC +/-）":
+                raise ValueError("Missing AC/DC pair on material")
+        if len(variants) != 1 or points[0]["object"] == points[1]["object"]:
+            raise ValueError("Inconsistent supply objects")
+        pairs.append(dict(plug=plug, variantId=variants.pop(), points=points))
+    if pairs != ext.get("supplyPairs", []):
+        raise ValueError("Supply pair mismatch")
+    return len(pairs)
+
+
+def functions(templates, other, boxes, detail, objects, article=None, index=None):
     counts = detail["counts"]
     matches = detail["function_matches"] = []
     by_pin, by_id = defaultdict(list), {}
@@ -918,13 +982,17 @@ def functions(templates, other, boxes, detail, objects, article=None):
                 counts[kind] += 1
         if row and kind:
             status = "approx" if row["id"] in approx else "candidate"
+        geometry = None
         if kind == "variable_device":
             status = "described"
             quality_rows["describedRowIds"].append(row["id"])
         elif definition in PLC or definition in CONTACT or definition in DESCRIBED:
             proof = function_evidence(definition, template, row, pin, plug, desc, detail["part"], objects)
             if proof:
-                if definition in DESCRIBED:
+                if definition in DEVICE_ROLES and leaf:
+                    geometry = device_geometry(index, ext, proof, leaf)
+                    counts["typed_points"] += 1
+                elif definition in DESCRIBED:
                     status = "described"
                     kind = {"700/99/1": "voltage_source", "801/99/1": "device_box"}.get(definition, "numbered")
                     quality_rows["describedRowIds"].append(row["id"])
@@ -937,15 +1005,18 @@ def functions(templates, other, boxes, detail, objects, article=None):
                     counts["quality_mismatch"] += 1
             elif status != "approx":
                 status = "unmatched"
-        if status in ("described", "signal_conflict"):
+        if status in ("described", "signal_conflict") or geometry:
             expected = expected_detail(template, i, definition, row, proof)
+            if geometry:
+                expected["geometry"] = geometry
             counts["detail_expected"] += 1
             # JSON comparison also distinguishes true from 1 and false from 0.
             key = json.dumps(expected, sort_keys=True)
             if details[key]:
                 details[key] -= 1
                 counts["detail_match"] += 1
-            if status == "signal_conflict" and row.get("featureDesc") != "源定义 PE，信号 FE，请核对接地用途":
+            if status == "signal_conflict" and row.get("featureDesc") not in (
+                    "源定义 PE，信号 FE，请核对接地用途", f"源定义 PE，信号 FE，请核对接地用途 · {pin}（{definition}）"):
                 counts["missing_review_warning"] += 1
         counts["slots_native"] += slots
         counts[status] += 1
@@ -953,7 +1024,9 @@ def functions(templates, other, boxes, detail, objects, article=None):
         matches.append(dict(index=i, position=props.get("pos"), definition=definition, status=status,
                             kind=kind, row=row.get("id"), plug=plug, designation=raw, description=desc,
                             target=leaf or symbol, symbol=row.get("symbolName"), role=row.get("featureDesc"),
-                            evidence=proof, slots=len(labels), matched=slots))
+                            evidence=proof, geometry=geometry, slots=len(labels), matched=slots))
+    if "supplyPairs" in ext or any("（AC " in (r.get("featureDesc") or "") for r in by_id.values()):
+        counts["supply_pairs"] += check_supply_pairs(ext, matches, by_id, objects)
     saved_ports = [r["id"] for r in other.get("features", []) if r.get("featureDefinition") == SWITCH_PORT]
     if saved_ports != switch_ids or switch_ids != sorted(switch_ids):
         counts["switch_mismatch"] += 1
@@ -1325,7 +1398,7 @@ def compare(path, output, check_earth=False, check_pictures=False):
             paths = {article.get("P_ARTICLE_" + k) for k in ("GROUPSYMBOLMACRO", "MACRO")} - {None, ""}
             objects = [o for locator in paths for o in resolve(evidence, locator) or []]
             effective = templates or part.findall("functiontemplate")
-            functions(effective, other, boxes, detail, objects, article)
+            functions(effective, other, boxes, detail, objects, article, index)
             if (counts["switch_templates"] or counts["cable_templates"] or counts["power_templates"]
                     or counts["connection_templates"]):
                 saved = src.get("variant" if templates else "part", {}).get("function_templates")
