@@ -101,6 +101,107 @@ fn selection_preserves_shared_resources_without_clobbering_input() -> anyhow::Re
 }
 
 #[test]
+fn directory_markers_and_relative_names_survive_selection() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("paths.edz");
+    let mut zip = ArchiveWriter::new(File::create(&path)?)?;
+    zip.push_archive_entry::<&[u8]>(ArchiveEntry::new_directory("items/partxml"), None)?;
+    // Some repackers store the folder as an empty file with a final separator.
+    zip.push_archive_entry::<&[u8]>(ArchiveEntry::new_file(r"items\partxml\"), None)?;
+    zip.push_archive_entry(
+        ArchiveEntry::new_file(r".\items\partxml\\A&B.xml"),
+        Some(br#"<partsmanagement><part P_ARTICLE_PARTNR="TEST.A"/></partsmanagement>"#.as_slice()),
+    )?;
+    zip.push_archive_entry(
+        ArchiveEntry::new_file("manifest.xml"),
+        Some(
+            br#"<manifest><packages><package type="part" key="TEST.A"><items>
+            <item type="partxml" name="part" locator="./A&amp;B.xml"/>
+        </items></package></packages></manifest>"#
+                .as_slice(),
+        ),
+    )?;
+    zip.finish()?;
+    let c = Catalog::open(&path, |_, _| {})?;
+    let selected = c.select(&[0], false)?;
+    assert_eq!(
+        selected.files,
+        HashSet::from(["items/partxml/A&B.xml".into()])
+    );
+    assert!(selected.manifest.contains(r#"locator="A&amp;B.xml""#));
+    let options = Options {
+        ids: vec![0],
+        ..opts()
+    };
+    let report = export::run(&c, &options, dir.path(), &Control::default(), |_| {})?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let copy = Catalog::open(&report.files[0], |_, _| {})?;
+    assert_eq!(copy.archive.files.len(), 2);
+    assert_eq!(copy.rows[0].number, "TEST.A");
+    Ok(())
+}
+
+#[test]
+fn empty_locator_is_a_missing_file_on_its_own_part() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let c = fixture(
+        dir.path(),
+        r#"<item type="partxml" name="supplier" locator=""/>"#,
+    )?;
+    assert_eq!(c.rows.len(), 3);
+    assert!(c.select(&[0], true).is_ok());
+    let err = c.select(&[0], false).err().unwrap().to_string();
+    assert!(
+        err.contains("TEST.P1") && err.contains("supplier") && err.contains("locator"),
+        "{err}"
+    );
+    assert!(c.select(&[1, 2], false).is_ok());
+    Ok(())
+}
+
+#[test]
+fn refuse_unsafe_and_ambiguous_archive_paths() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    for path in [
+        "../x.xml",
+        "/abs",
+        r"\root",
+        r"\\host\file",
+        "C:/x",
+        "a.xml:stream",
+        "a/../b",
+        "a./b",
+        "a /b",
+        "a/.",
+    ] {
+        let item = format!(r#"<item type="partxml" locator="{path}"/>"#);
+        let error = fixture(dir.path(), &item).err().expect(path).to_string();
+        assert!(
+            error.contains("TEST.P1") && error.contains("locator"),
+            "{error}"
+        );
+    }
+    for name in [
+        "items/partxml/",
+        "items/partxml/../bad.xml",
+        "ITEMS//partxml/./P.xml",
+    ] {
+        let path = dir.path().join("invalid.edz");
+        let mut zip = ArchiveWriter::new(File::create(&path)?)?;
+        for n in ["items/partxml/p.xml", name] {
+            zip.push_archive_entry(ArchiveEntry::new_file(n), Some(b"data".as_slice()))?;
+        }
+        zip.finish()?;
+        let error = Catalog::open(&path, |_, _| {})
+            .err()
+            .expect(name)
+            .to_string();
+        assert!(error.contains(name), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_paths_missing_resources_and_stale_sources_fail_closed() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     assert!(fixture(dir.path(), r#"<item type="macro" locator="..\other.ema"/>"#).is_err());

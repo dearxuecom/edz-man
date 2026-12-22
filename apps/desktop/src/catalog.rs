@@ -38,6 +38,7 @@ pub struct Row {
 
 struct Package {
     span: Range<usize>,
+    locator_edits: Vec<(Range<usize>, String)>,
     kind: String,
     key: String,
     items: Vec<Item>,
@@ -55,16 +56,31 @@ pub struct Catalog {
     manifest_path: String,
 }
 
-fn canonical(name: &str) -> Result<String> {
+// Validate archive names and manifest locators separately. Joining an absolute
+// locator to "items/<type>/" first would hide its leading slash.
+fn relative_file(name: &str) -> Result<String> {
     let path = name.replace('\\', "/");
     ensure!(
-        !path.contains([':', '\0'])
-            && !path
-                .split('/')
-                .any(|s| matches!(s, "" | "." | "..") || s.ends_with([' ', '.'])),
-        "不安全的包内路径 {path}"
+        !path.starts_with('/') && !path.contains(':') && !path.chars().any(char::is_control),
+        "路径必须是包内相对路径 {name:?}"
     );
-    Ok(path.to_lowercase())
+    ensure!(
+        !path.is_empty() && !path.ends_with('/') && path != "." && !path.ends_with("/."),
+        "路径缺少文件名 {name:?}"
+    );
+    let mut clean = String::new();
+    for part in path.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        ensure!(part != "..", "路径含上级目录 .. {name:?}");
+        ensure!(!part.ends_with([' ', '.']), "路径末尾含空格或点 {name:?}");
+        if !clean.is_empty() {
+            clean.push('/');
+        }
+        clean.push_str(part);
+    }
+    Ok(clean)
 }
 
 fn xml(data: &[u8]) -> Result<&str> {
@@ -82,7 +98,7 @@ pub fn visit(
     let password = Password::empty();
     let mut count = 0;
     for e in &archive.files {
-        if paths.contains(&e.name) && !e.has_stream {
+        if !e.is_directory && !e.has_stream && paths.contains(&e.name) {
             ensure!(e.size == 0, "空数据流 {}", e.name);
             each(e, &mut io::empty())?;
             count += 1;
@@ -168,29 +184,39 @@ impl Catalog {
         let mut file = File::open(path)?;
         let meta = file.metadata()?;
         ensure!(meta.is_file(), "请选择 EDZ 文件");
-        let archive =
+        let mut archive =
             Archive::read(&mut file, &Password::empty()).context("请选择未加密的 7z 格式 EDZ")?;
         ensure!(archive.files.len() <= 200_000, "条目过多");
         let mut index = HashMap::new();
         let mut expanded = 0u64;
-        for e in &archive.files {
-            if e.is_directory {
-                continue;
-            }
+        for (id, e) in archive.files.iter_mut().enumerate() {
             ensure!(
                 !e.is_anti_item && e.size <= 2 * 1024 * MB,
                 "不支持的条目 {}",
                 e.name
             );
+            // Some 7z writers encode directories as zero-byte files. Keep the
+            // archive's block indices intact but never index these as resources.
+            if e.is_directory || (e.size == 0 && e.name.ends_with(['/', '\\'])) {
+                let folder = e.name.trim_end_matches(['/', '\\']);
+                if folder != "." {
+                    relative_file(folder)?;
+                }
+                e.is_directory = true;
+                continue;
+            }
             expanded += e.size;
             ensure!(expanded <= 64 * 1024 * MB, "包内数据总量超过 64 GiB");
+            let path = relative_file(&e.name)?;
             ensure!(
-                index.insert(canonical(&e.name)?, e).is_none(),
+                index.insert(path.to_lowercase(), id).is_none(),
                 "存在同名条目 {}",
                 e.name
             );
+            e.name = path;
         }
-        let m = index.get("manifest.xml").context("缺少 manifest.xml")?;
+        let lookup = |key: &str| index.get(key).map(|&id| &archive.files[id]);
+        let m = lookup("manifest.xml").context("缺少 manifest.xml")?;
         ensure!(m.size <= 32 * MB, "清单超过 32 MiB");
         let manifest_path = m.name.clone();
         let mut data = Vec::new();
@@ -218,14 +244,35 @@ impl Catalog {
             let kind = n.attribute("type").unwrap_or("").to_lowercase();
             let key = n.attribute("key").context("清单缺少 key")?.to_string();
             let mut items = Vec::new();
+            let mut locator_edits = Vec::new();
             for node in n.descendants().filter(|n| n.has_tag_name("item")) {
                 let ty = node.attribute("type").context("缺少条目类型")?;
-                let locator = node.attribute("locator").context("缺少 locator")?;
-                let path = format!("items/{ty}/{locator}").replace('\\', "/");
-                let real = index.get(&canonical(&path)?);
+                ensure!(!ty.contains(['/', '\\']), "清单 {key} 条目类型无效 {ty:?}");
+                relative_file(ty)?;
+                let role = node.attribute("name").unwrap_or("");
+                let mut path = format!("items/{ty}/");
+                if let Some(attr) = node
+                    .attribute_node("locator")
+                    .filter(|a| !a.value().trim().is_empty())
+                {
+                    let locator = attr.value();
+                    let clean = relative_file(locator)
+                        .map_err(|err| anyhow!("清单 {key} · {ty}/{role} · locator {err}"))?;
+                    if clean != locator.replace('\\', "/") {
+                        // Match the exported entry name without rewriting the
+                        // other attributes or losing XML escaping.
+                        let escaped = clean
+                            .replace('&', "&amp;")
+                            .replace('<', "&lt;")
+                            .replace('"', "&quot;");
+                        locator_edits.push((attr.range(), format!(r#"locator="{escaped}""#)));
+                    }
+                    path.push_str(&clean);
+                }
+                let real = lookup(&path.to_lowercase());
                 items.push(Item {
                     kind: ty.to_lowercase(),
-                    role: node.attribute("name").unwrap_or("").into(),
+                    role: role.into(),
                     size: real.map(|e| e.size),
                     path: real.map(|e| e.name.clone()).unwrap_or(path),
                 });
@@ -252,12 +299,21 @@ impl Catalog {
                         "部件共享主 XML，无法独立拆分"
                     );
                 } else {
-                    row.warning = "主 XML 缺失、过大或重复".into();
+                    row.warning = if items.iter().any(|i| {
+                        i.kind == "partxml"
+                            && i.role.eq_ignore_ascii_case("part")
+                            && i.path.ends_with('/')
+                    }) {
+                        "主 XML 缺少文件名 (locator)".into()
+                    } else {
+                        "主 XML 缺失、过大或重复".into()
+                    };
                 }
                 rows.push(row);
             }
             packages.push(Package {
                 span: n.range(),
+                locator_edits,
                 kind,
                 key,
                 items,
@@ -349,13 +405,31 @@ impl Catalog {
             if !keep {
                 continue;
             }
-            manifest.push_str(&self.manifest[p.span.clone()]);
+            let mut start = p.span.start;
+            for (range, replacement) in &p.locator_edits {
+                manifest.push_str(&self.manifest[start..range.start]);
+                manifest.push_str(replacement);
+                start = range.end;
+            }
+            manifest.push_str(&self.manifest[start..p.span.end]);
             manifest.push_str("\r\n");
             for item in &p.items {
                 if preview && (item.kind == "document" || item.size.is_none()) {
                     continue;
                 }
-                ensure!(item.size.is_some(), "缺少引用文件 {}", item.path);
+                ensure!(
+                    !item.path.ends_with('/'),
+                    "{} · {} · {} 缺少文件名 (locator)",
+                    p.key,
+                    item.role,
+                    item.path
+                );
+                ensure!(
+                    item.size.is_some(),
+                    "{} · 缺少引用文件 {}",
+                    p.key,
+                    item.path
+                );
                 files.insert(item.path.clone());
             }
         }

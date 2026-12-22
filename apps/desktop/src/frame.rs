@@ -2,6 +2,20 @@
 use crate::window::{INK, TINT, WHITE};
 use eframe::egui::*;
 
+/// Keep the outline one physical pixel wide, including on Retina/HiDPI screens.
+pub fn border(ctx: &Context) {
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("window-border")));
+    painter.rect_stroke(
+        ctx.viewport_rect(),
+        0,
+        Stroke::new(
+            1. / ctx.pixels_per_point(),
+            Color32::from_rgb(139, 160, 169),
+        ),
+        StrokeKind::Inside,
+    );
+}
+
 pub fn title(ui: &mut Ui, bar: Rect) {
     let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(
@@ -108,5 +122,29 @@ pub fn resize(ui: &mut Ui, rect: Rect) {
     if ui.input(|i| i.pointer.primary_pressed()) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::BeginResize(dir))
+    }
+}
+
+#[test]
+fn outline_stays_inside_the_viewport_at_one_device_pixel() {
+    let viewport = Rect::from_min_size(Pos2::ZERO, vec2(1320., 820.));
+    for scale in [1., 1.25, 1.5, 2.] {
+        let ctx = Context::default();
+        let mut input = RawInput {
+            screen_rect: Some(viewport),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(scale);
+        let output = ctx.run(input, border);
+        let Shape::Rect(outline) = &output.shapes[0].shape else {
+            panic!("expected a window outline");
+        };
+        assert_eq!(outline.rect, viewport);
+        assert_eq!(outline.stroke_kind, StrokeKind::Inside);
+        assert_eq!(outline.stroke.width * scale, 1.);
     }
 }

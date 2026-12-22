@@ -1,5 +1,7 @@
 ## EDZ Studio
 
+0.3.3 兼容更多 EDZ 包内目录写法。清单缺少文件名时，可以继续浏览和导出其他完整部件。点击部件号旁的双页图标复制完整编号。窗口四周新增 1 像素边线。
+
 下载 **edz-studio-windows-x64** 或 **edz-studio-macos-universal** 开头的 ZIP，完整解压后运行 `edz-desktop.exe` 或 `EDZ Studio.app`。桌面包已包含 Chrome 扩展。无需另装 CLI、EPLAN 或 WebView2。
 
 1. 打开 EDZ，搜索并勾选部件，查看产品图、EMA 和可用的 3D 预览。

@@ -145,6 +145,41 @@ fn checkbox(ui: &mut Ui, center: Pos2, on: bool, mixed: bool, id: Id) -> bool {
     }
     hit.clicked()
 }
+
+fn copy_number(ctx: &Context, number: &str, status: &mut String) {
+    ctx.copy_text(number.to_owned());
+    *status = format!("已复制部件号   ·   {number}");
+}
+
+fn copy_icon(ui: &mut Ui, id: Id, center: Pos2, number: &str, status: &mut String) {
+    let bounds = Rect::from_center_size(center, Vec2::splat(26.));
+    let hit = ui
+        .interact(bounds, id, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(format!("复制部件号 · {number}"));
+    hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "复制部件号"));
+    let p = ui.painter();
+    let highlight = hit.hovered() || hit.has_focus();
+    if highlight {
+        p.rect_filled(bounds, 5, Color32::from_rgb(208, 238, 231));
+    }
+    // Overlapping pages drawn as strokes also work with the bundled subset font.
+    let stroke = Stroke::new(1.5_f32, if highlight { ACCENT } else { MUTED });
+    let page = Rect::from_center_size(center + vec2(2., 2.), vec2(11., 13.));
+    p.rect_stroke(page, 2, stroke, StrokeKind::Inside);
+    p.add(Shape::line(
+        vec![
+            center + vec2(-6.5, 4.),
+            center + vec2(-6.5, -7.5),
+            center + vec2(3., -7.5),
+        ],
+        stroke,
+    ));
+    if hit.clicked() {
+        copy_number(ui.ctx(), number, status);
+    }
+}
+
 fn bytes(b: u64) -> String {
     if b >= 1048576 {
         format!("{:.1} MB", b as f64 / 1048576.)
@@ -705,8 +740,7 @@ impl Studio {
                         || i.modifiers.command && i.key_pressed(Key::C)
                 }) {
                     let number = &self.catalog.as_ref().unwrap().rows[id].number;
-                    ui.ctx().copy_text(number.clone());
-                    self.status = format!("已复制部件号   ·   {number}");
+                    copy_number(ui.ctx(), number, &mut self.status);
                 }
                 let target = ui.input(|i| {
                     if i.key_pressed(Key::ArrowUp) {
@@ -805,11 +839,13 @@ impl Studio {
         );
         let header = Rect::from_min_size(pos2(x + 1., y + 44.), vec2(w - 2., 40.));
         p.rect_filled(header, 0, Color32::from_rgb(246, 249, 250));
+        // Keep part numbers readable alongside the icon at the minimum width.
+        let extra = (230. - w * 0.37).clamp(0., 50.);
         let columns = [
             x + 46.,
-            x + w * 0.37,
-            x + w * 0.60,
-            x + w * 0.73,
+            x + w * 0.37 + extra,
+            x + w * 0.60 + extra * 0.65,
+            x + w * 0.73 + extra * 0.35,
             right - 9.,
         ];
         let center = pos2(x + 23., header.center().y);
@@ -894,6 +930,13 @@ impl Studio {
                         p.rect_filled(Rect::from_min_size(rect.min, vec2(3., 40.)), 0, ACCENT);
                     }
                     let cy = rect.center().y;
+                    copy_icon(
+                        ui,
+                        ui.id().with(("copy", id)),
+                        pos2(columns[1] - 22., cy),
+                        &row.number,
+                        &mut self.status,
+                    );
                     if checkbox(
                         ui,
                         pos2(center.x, cy),
@@ -921,7 +964,7 @@ impl Studio {
                             3 => MUTED,
                             _ => INK,
                         };
-                        let max = columns[j + 1] - columns[j] - 9.;
+                        let max = columns[j + 1] - columns[j] - if j == 0 { 38. } else { 9. };
                         let galley = p.layout(
                             value.to_string(),
                             FontId::proportional(13.5),
@@ -949,8 +992,7 @@ impl Studio {
                     p.hline(rect.x_range(), rect.bottom(), Stroke::new(0.6_f32, LINE));
                     hit.context_menu(|ui| {
                         if ui.button("复制部件号").clicked() {
-                            ui.ctx().copy_text(row.number.clone());
-                            self.status = format!("已复制部件号   ·   {}", row.number);
+                            copy_number(ui.ctx(), &row.number, &mut self.status);
                             ui.close();
                         }
                     });
@@ -958,8 +1000,11 @@ impl Studio {
                         ui.set_max_width(420.);
                         ui.strong(&row.number);
                         ui.label(&row.description);
-                        if warning {
+                        if !row.warning.is_empty() {
                             ui.colored_label(WARN, &row.warning);
+                        }
+                        for item in row.items.iter().filter(|item| item.size.is_none()) {
+                            ui.colored_label(WARN, format!("缺失 · {} · {}", item.role, item.path));
                         }
                     });
                 }
@@ -979,8 +1024,7 @@ impl Studio {
         );
         if let Some(row) = list.active.and_then(|id| c.rows.get(id)) {
             if link(ui, pos2(x + 193., r.bottom() - 18.), "复制部件号") {
-                ui.ctx().copy_text(row.number.clone());
-                self.status = format!("已复制部件号   ·   {}", row.number);
+                copy_number(ui.ctx(), &row.number, &mut self.status);
             }
         }
         let hidden = list.checked.len() - list.visible_checked;
@@ -1062,7 +1106,14 @@ impl Studio {
                         };
                         ui.horizontal(|ui| {
                             ui.colored_label(ACCENT, kind).on_hover_text(&item.role);
-                            ui.label(item.path.rsplit(['\\', '/']).next().unwrap_or_default());
+                            if item.path.ends_with('/') {
+                                ui.colored_label(
+                                    WARN,
+                                    format!("{} 缺少文件名 (locator)", item.role),
+                                );
+                            } else {
+                                ui.label(item.path.rsplit(['\\', '/']).next().unwrap_or_default());
+                            }
                             if let Some(size) = item.size {
                                 ui.small(bytes(size));
                             } else {
@@ -1080,6 +1131,17 @@ impl Studio {
                         .num_columns(2)
                         .spacing([14., 8.])
                         .show(ui, |ui| {
+                            ui.allocate_ui_with_layout(
+                                vec2(82., 26.),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.colored_label(MUTED, "部件号");
+                                    let (id, rect) = ui.allocate_space(Vec2::splat(26.));
+                                    copy_icon(ui, id, rect.center(), &row.number, &mut self.status);
+                                },
+                            );
+                            ui.add(Label::new(&row.number).wrap().selectable(true));
+                            ui.end_row();
                             let mut field = |k: &str, v: &str| {
                                 if !v.is_empty() {
                                     ui.colored_label(MUTED, k);
@@ -1087,7 +1149,6 @@ impl Studio {
                                     ui.end_row();
                                 }
                             };
-                            field("部件号", &row.number);
                             field("型号", &row.model);
                             field("制造商", &row.brand);
                             field("描述", &row.description);
@@ -1540,6 +1601,7 @@ impl eframe::App for Studio {
                 self.footer(ui, Rect::from_min_max(pos2(0., bottom + 14.), r.max));
             });
         self.dialog(ctx);
+        crate::frame::border(ctx);
     }
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         if let (Some(gpu), Some(gl)) = (self.gpu.take(), gl) {
@@ -1552,6 +1614,49 @@ impl eframe::App for Studio {
 mod tests {
     use super::*;
     use eframe::egui::Event as Input;
+
+    #[test]
+    fn copying_another_row_leaves_focus_and_checks_alone() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ctx = Context::default();
+        let mut studio = Studio::with_bridge(&ctx, Err("offline".into()))?;
+        let c = Arc::new(crate::tests::fixture(dir.path(), "")?);
+        studio.list.filter(&c.rows);
+        studio.list.toggle(0, &c.rows);
+        studio.catalog = Some(c);
+        let mut frame = |events| {
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1320., 820.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().show(ctx, |ui| {
+                        studio.table(ui, Rect::from_min_max(pos2(18., 124.), pos2(719., 764.)));
+                    });
+                },
+            )
+            .platform_output
+            .commands
+        };
+        let pos = pos2(255., 268.);
+        let click = |pressed| Input::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![]);
+        frame(vec![Input::PointerMoved(pos), click(true)]);
+        let commands = frame(vec![click(false)]);
+        assert!(commands
+            .iter()
+            .any(|cmd| matches!(cmd, OutputCommand::CopyText(s) if s == "TEST.P2")));
+        assert_eq!(studio.list.active, Some(0));
+        assert_eq!(studio.list.checked, BTreeSet::from([0]));
+        Ok(())
+    }
 
     // Run the same controls as the native window without a display server or
     // simulated browser. Command shortcuts work with Cmd on macOS and Ctrl on Windows.

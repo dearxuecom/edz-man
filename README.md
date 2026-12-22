@@ -5,7 +5,7 @@
 
 ## 下载 EDZ Studio
 
-[Windows x64 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.2/edz-studio-windows-x64-v0.3.2.zip) · [macOS 通用 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.2/edz-studio-macos-universal-v0.3.2.zip) · [全部发行版本](https://github.com/dearxuecom/edz-man/releases)
+[Windows x64 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.3/edz-studio-windows-x64-v0.3.3.zip) · [macOS 通用 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.3/edz-studio-macos-universal-v0.3.3.zip) · [全部发行版本](https://github.com/dearxuecom/edz-man/releases)
 
 解压后运行 `edz-desktop.exe` 或 `EDZ Studio.app`。手动导出 ADS 可直接使用。要在 Eleace 里打开导入弹窗，请在 `chrome://extensions` 开启开发者模式，加载解压后的 `extension` 文件夹。登录 Eleace 并打开设计页，勾选部件后点击 **导入 Eleace**。最终入库由用户在浏览器中确认。详见 [桌面使用说明](apps/desktop/README.md)。
 

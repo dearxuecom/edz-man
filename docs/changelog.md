@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+## [EDZ Studio 0.3.3](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.3)
+
+- 兼容以零字节条目记录的目录，读取和导出时统一处理包内相对路径。清单缺少文件名时定位到具体部件和引用，完整部件仍可单独导出。
+- 部件号列和详情区增加复制图标。复制其他行时保留预览和勾选。
+- 原生窗口四边增加 1 个物理像素的边线，随屏幕缩放调整。
+
 ## [EDZ Studio 0.3.2](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.2)
 
 - 原生无边框窗口，部件号复制，按部件查看、搜索和复制 EMA 原始 XML。
