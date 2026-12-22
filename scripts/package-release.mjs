@@ -1,21 +1,20 @@
 #!/usr/bin/env node
 /**
- * package-release: 组装「用户要下载的那一个 zip」。
+ * package-release: 标签发布时分别生成 EDZ Studio 和 CLI 的平台 ZIP。
  *
  * 与 package-extension.mjs 的分工：
  *   - package-extension.mjs → 只打 Chrome 扩展（两个平台共用一份）
  *   - 本脚本                → 打平台分发包：edz 可执行文件 + 扩展 zip + 安装脚本 + README
  *
  * ⚠️ zip 必须 bsdtar（Windows `C:/Windows/System32/tar.exe -a -cf`，正斜杠）。
- *    GNU tar（Linux）不支持 `-a` 出 zip —— 本脚本在 Linux 上会直接报错退出，
- *    不做「假装成功」的降级。
+ *    在 Linux 交叉打包 Windows 版时使用 bsdtar。
  *
  * 用法（根目录）：
  *   node scripts/package-release.mjs                      # 当前平台，自动找 target/release 产物
  *   node scripts/package-release.mjs --exe <路径>          # 指定可执行文件（CI 里 lipo 出来的用）
  *   node scripts/package-release.mjs --os windows          # 强制平台名（决定装哪个安装脚本）
  *   node scripts/package-release.mjs --arch universal      # 强制架构名（macOS lipo 产物用）
- *   node scripts/package-release.mjs --skip-ext            # 不校验扩展 zip 存在（只测 exe 打包）
+ *   node scripts/package-release.mjs --skip-ext            # 仅打包 CLI，跳过桌面和扩展
  *
  * 产物：dist-release/edz-<version>-<os>-<arch>.zip
  * 暂存：.scratch/release-stage/（打完即删，遵守根 AGENTS.md 硬规矩 1/2）
@@ -23,7 +22,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  readFileSync, mkdirSync, existsSync, statSync, copyFileSync, rmSync, chmodSync, readdirSync,
+  readFileSync, mkdirSync, existsSync, statSync, copyFileSync, rmSync, chmodSync,
 } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +38,7 @@ const argVal = (name) => {
 };
 const SKIP_EXT = argv.includes('--skip-ext');
 
-/** 版本单一真源 = apps/cli/Cargo.toml（`edz info` 报的就是它；扩展有自己的版本号不管） */
+/** 版本使用 apps/cli/Cargo.toml，配套的扩展和桌面必须同版本 */
 function cliVersion() {
   const toml = readFileSync(join(ROOT, 'apps/cli/Cargo.toml'), 'utf8');
   const m = toml.match(/^version\s*=\s*"([^"]+)"/m);
@@ -64,12 +63,6 @@ function detectArch() {
 }
 
 /** 扩展 zip：两个平台共用同一份（纯 WASM + JS，无 native） */
-function findExtZip() {
-  if (!existsSync(RELEASE)) return null;
-  const hit = readdirSync(RELEASE).find((f) => /^edz-ads-extension-v.*-chrome\.zip$/.test(f));
-  return hit ? join(RELEASE, hit) : null;
-}
-
 const version = cliVersion();
 const os = detectOs();
 const arch = detectArch();
@@ -81,10 +74,25 @@ if (!existsSync(exePath)) {
   process.exit(1);
 }
 
-const extZip = findExtZip();
+const archive = join(RELEASE, 'edz-ads-extension-v' + version + '-chrome.zip');
+const extZip = !SKIP_EXT && existsSync(archive) ? archive : null;
 if (!extZip && !SKIP_EXT) {
   console.error('找不到扩展 zip（dist-release/edz-ads-extension-v*-chrome.zip）\n先打：pnpm package:ext');
   process.exit(1);
+}
+
+// The existing tag workflow collects all edz-*.zip from each platform job.
+// Ship a standalone Studio download with an unpacked MV3 directory alongside
+// the executable. Keep the CLI installer ZIP separate and backward-compatible.
+if (!SKIP_EXT) {
+  const flags = ['--bundle-extension'];
+  if (os === 'macos' && arch === 'universal') flags.push('--universal');
+  else if (os === 'windows' && arch === 'x64') {
+    if (process.platform !== 'win32') flags.push('--gnu');
+  } else throw Error('Unsupported desktop release target ' + os + '-' + arch);
+  execFileSync(process.execPath, [join(ROOT, 'apps/desktop/package.mjs'), ...flags], {
+    cwd: ROOT, stdio: 'inherit',
+  });
 }
 
 const installer = os === 'windows' ? 'install.cmd' : 'install.sh';
@@ -112,18 +120,8 @@ if (os !== 'windows') {
   chmodSync(join(stage, installer), 0o755);
 }
 
-// bsdtar：Windows 用系统自带 tar.exe；macOS 自带 bsdtar；Linux 的 GNU tar 不支持出 zip → 明确报错
-const isGnuTar = process.platform === 'linux';
-if (isGnuTar) {
-  console.error(
-    'Linux 的 GNU tar 不支持 `-a` 生成 zip（只有 bsdtar 支持）。\n' +
-    '请在 macOS / Windows 上打包，或装 bsdtar（Debian: apt install libarchive-tools → 用 bsdtar）。',
-  );
-  process.exit(1);
-}
-const tar = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe' : 'tar';
+const tar = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe' : process.platform === 'linux' ? 'bsdtar' : 'tar';
 
-mkdirSync(RELEASE, { recursive: true });
 const zip = join(RELEASE, `${pkgName}.zip`);
 execFileSync(tar, ['-a', '-cf', zip, '-C', stage, ...files], { stdio: 'inherit' });
 

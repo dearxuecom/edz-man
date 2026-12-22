@@ -246,43 +246,66 @@ fn one(
         }
         Ok((save(tmp, dir, name, "edz", control)?, Vec::new()))
     } else {
-        let pkg = decode(c, ids, false, control, |_, _| {})?;
-        let mut expected: Vec<_> = pkg.parts.iter().map(|p| p.part_number.clone()).collect();
-        let count = expected.len();
-        let json = serde_json::to_string(&pkg)?;
-        drop(pkg);
-        control.check()?;
-        let converted = embed::convert_intermediate(
-            &json,
-            r#"{"emitMacros":true,"emitExtensionRemark":true,"nameOverride":"off"}"#,
-        )?;
-        drop(json);
-        let result: Value = serde_json::from_str(&converted.validation)?;
-        ensure!(
-            result["valid"] == true && converted.material_count == count,
-            "ADS 映射校验失败 {}",
-            result["errors"]
-        );
-        let warnings = serde_json::from_value(result["warnings"].clone())?;
-        tmp.write_all(&converted.ads_gz)?;
+        let ads = convert_ads(c, ids, control, o.verify)?;
+        tmp.write_all(&ads.bytes)?;
         if o.verify {
             control.check()?;
             tmp.flush()?;
-            let data = std::fs::read(tmp.path())?;
-            ensure!(data == converted.ads_gz, "ADS 写入校验失败");
-            let saved: Value = serde_json::from_str(&embed::unpack_ads(&data)?)?;
-            let mut actual: Vec<_> = saved["materials"]
-                .as_array()
-                .context("缺少物料")?
-                .iter()
-                .map(|m| m["materialNo"].as_str().unwrap_or_default())
-                .collect();
-            expected.sort_unstable();
-            actual.sort_unstable();
-            ensure!(actual == expected, "ADS 物料号或数量不符");
+            ensure!(std::fs::read(tmp.path())? == ads.bytes, "ADS 写入校验失败");
         }
-        Ok((save(tmp, dir, name, "ads", control)?, warnings))
+        Ok((save(tmp, dir, name, "ads", control)?, ads.warnings))
     }
+}
+
+pub struct Ads {
+    pub bytes: Vec<u8>,
+    pub count: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Both delivery paths use the same selection, mapper options and validation.
+pub fn convert_ads(c: &Catalog, ids: &[usize], control: &Control, verify: bool) -> Result<Ads> {
+    ensure!(
+        !ids.is_empty() && ids.iter().all(|&i| i < c.rows.len()),
+        "无效的勾选项"
+    );
+    let pkg = decode(c, ids, false, control, |_, _| {})?;
+    let mut expected: Vec<_> = pkg.parts.iter().map(|p| p.part_number.clone()).collect();
+    let count = expected.len();
+    let json = serde_json::to_string(&pkg)?;
+    drop(pkg);
+    control.check()?;
+    let converted = embed::convert_intermediate(
+        &json,
+        r#"{"emitMacros":true,"emitExtensionRemark":true,"nameOverride":"off"}"#,
+    )?;
+    drop(json);
+    let result: Value = serde_json::from_str(&converted.validation)?;
+    ensure!(
+        result["valid"] == true && converted.material_count == count,
+        "ADS 映射校验失败 {}",
+        result["errors"]
+    );
+    let warnings = serde_json::from_value(result["warnings"].clone())?;
+    if verify {
+        control.check()?;
+        let saved: Value = serde_json::from_str(&embed::unpack_ads(&converted.ads_gz)?)?;
+        let mut actual: Vec<_> = saved["materials"]
+            .as_array()
+            .context("缺少物料")?
+            .iter()
+            .map(|m| m["materialNo"].as_str().unwrap_or_default())
+            .collect();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        ensure!(actual == expected, "ADS 物料号或数量不符");
+    }
+    control.check()?;
+    Ok(Ads {
+        bytes: converted.ads_gz,
+        count,
+        warnings,
+    })
 }
 
 pub struct Progress {

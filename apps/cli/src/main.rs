@@ -12,11 +12,11 @@ use std::process::ExitCode;
 use edz_worker::limits::ResourceLimits;
 use serde_json::json;
 
-mod audit;
+use edz_cli::audit;
 use edz_cli::embed;
 mod skills;
 #[cfg(feature = "bridge")]
-mod bridge;
+use edz_cli::bridge;
 #[cfg(feature = "bridge")]
 mod doctor;
 mod mcp;

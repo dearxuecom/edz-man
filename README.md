@@ -1,7 +1,13 @@
 # EDZ → ADS monorepo
 
 把 EPLAN Data Portal 的 **EDZ 部件库**（.edz）转换成 eleace.cn 可导入的 **ADS 包**（`ea-part-ads` 1.0，gzip JSON）。
-支持 Windows / macOS 桌面、浏览器扩展、网页、本地服务与 CLI。转换全链本地，零上传、零 LLM。
+支持 Windows / macOS 桌面、浏览器扩展、网页、本地服务与 CLI。EDZ 解析和 ADS 转换在本机完成。
+
+## 下载 EDZ Studio
+
+[Windows x64 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.0/edz-studio-windows-x64-v0.3.0.zip) · [macOS 通用 ZIP](https://github.com/dearxuecom/edz-man/releases/download/v0.3.0/edz-studio-macos-universal-v0.3.0.zip) · [全部发行版本](https://github.com/dearxuecom/edz-man/releases)
+
+解压后运行 `edz-desktop.exe` 或 `EDZ Studio.app`。手动导出 ADS 可直接使用。要在 Eleace 里打开导入弹窗，请在 `chrome://extensions` 开启开发者模式，加载解压后的 `extension` 文件夹。登录 Eleace 并打开设计页，勾选部件后点击 **导入 Eleace**。最终入库由用户在浏览器中确认。详见 [桌面使用说明](apps/desktop/README.md)。
 
 ```
 .edz ──[Rust openecraft-edz 引擎]──> 中间模型 JSON ──[TS ads-mapper]──> .ads

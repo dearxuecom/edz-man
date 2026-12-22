@@ -6,6 +6,7 @@ use crate::{
     preview::{self, Preview},
 };
 use anyhow::{ensure, Result};
+use edz_cli::bridge::desktop::Target;
 use eframe::egui::Context;
 use std::{
     path::PathBuf,
@@ -15,6 +16,7 @@ use std::{
 pub enum Job {
     Open(PathBuf),
     Preview(Arc<Catalog>, usize),
+    Import(Arc<Catalog>, Vec<usize>, Target),
     Export(Arc<Catalog>, PathBuf, Options),
 }
 pub enum Event {
@@ -22,6 +24,8 @@ pub enum Event {
     Opened(Arc<Catalog>),
     Preview(Preview),
     Exported(Report),
+    Sending,
+    Presented(usize, Vec<String>),
     Failed(String),
 }
 
@@ -98,6 +102,12 @@ impl Job {
                 })?))
             }
             Self::Preview(c, id) => Event::Preview(preview::get(ctx, &c, id, control)?),
+            Self::Import(c, ids, target) => {
+                let ads = export::convert_ads(&c, &ids, control, true)?;
+                notify(Event::Sending);
+                target.import(ads.bytes, ads.count)?;
+                Event::Presented(ads.count, ads.warnings)
+            }
             Self::Export(c, dir, options) => {
                 Event::Exported(export::run(&c, &options, &dir, control, |p| {
                     notify(Event::Progress(p.done, p.total, p.message))

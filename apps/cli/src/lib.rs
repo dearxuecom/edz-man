@@ -1,2 +1,5 @@
-//! Shared, offline QuickJS entry points used by the CLI and desktop application.
+//! Conversion and optional loopback service shared by the CLI and EDZ Studio.
+pub mod audit;
+#[cfg(feature = "bridge")]
+pub mod bridge;
 pub mod embed;

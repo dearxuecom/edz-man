@@ -312,3 +312,34 @@ fn portable_font_renders_controls_without_system_fonts() {
         });
     });
 }
+
+#[test]
+fn delivery_and_manual_export_preserve_the_same_materials() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let c = fixture(dir.path(), "")?;
+    let opts = Options {
+        format: Format::Ads,
+        ..opts()
+    };
+    let control = Control::default();
+    let delivery = export::convert_ads(&c, &opts.ids, &control, true)?;
+    assert_eq!(delivery.count, 2);
+    assert_eq!(dir.path().read_dir()?.count(), 1);
+    let manual = export::run(&c, &opts, dir.path(), &control, |_| {})?;
+    let materials = |data: &[u8]| -> anyhow::Result<Vec<String>> {
+        let ads: serde_json::Value = serde_json::from_str(&edz_cli::embed::unpack_ads(data)?)?;
+        Ok(ads["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["materialNo"].as_str().unwrap().to_owned())
+            .collect())
+    };
+    assert_eq!(
+        materials(&delivery.bytes)?,
+        materials(&fs::read(&manual.files[0])?)?
+    );
+    control.stop();
+    assert!(export::convert_ads(&c, &opts.ids, &control, true).is_err());
+    Ok(())
+}

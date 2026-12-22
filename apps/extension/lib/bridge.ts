@@ -44,6 +44,16 @@ let connecting: Promise<void> | null = null;
 /** cmd 处理器：background 注入（importAds 等） */
 let cmdHandler: ((cmd: string, args: unknown, id: string) => Promise<unknown>) | null = null;
 
+/** Only retrieve a one-shot ADS from the server that owns this connection. */
+export function fetchPayload(url: string) {
+  const parsed = new URL(url);
+  if (state !== 'connected' || parsed.origin !== `http://127.0.0.1:` + lockedPort ||
+      !/^\/payload\/[A-Z2-9]{32}$/.test(parsed.pathname) || parsed.search || parsed.hash) {
+    throw new Error('无效的本地 ADS 地址，请重新连接转换助手');
+  }
+  return fetch(parsed, { redirect: 'error', credentials: 'omit', cache: 'no-store' });
+}
+
 export function onCommand(h: (cmd: string, args: unknown, id: string) => Promise<unknown>) {
   cmdHandler = h;
 }

@@ -5,7 +5,7 @@
  * 白名单 v1：getStatus / importAds（设计规格 §4.2）。
  * MV3 休眠：chrome.alarms 每 25s 唤醒 → 检查桥状态，断了重连。
  */
-import { connect, retryNow, onCommand, emit, sendCapabilities, currentState } from '../lib/bridge';
+import { connect, retryNow, onCommand, emit, sendCapabilities, currentState, fetchPayload } from '../lib/bridge';
 import { probeCapabilities } from '../lib/capabilities';
 import { findEleaceTab, importAdsToEleace, takeConfirmObservation } from '../lib/ea-import';
 import { probeLogin, readContext } from '../lib/ea-read';
@@ -37,10 +37,15 @@ export default defineBackground(() => {
       return r.data;
     }
     if (cmd === 'importAds') {
-      const a = args as { adsUrl?: string; adsJson?: string };
+      const a = args as { adsUrl?: string; adsJson?: string; source?: string };
+      const tab = await findEleaceTab();
+      if (!tab?.id) {
+        emit('import.result', { ok: false, error: 'design.notOpen' });
+        throw new Error('design.notOpen: 请先登录并打开 eleace.cn/design/ 设计页，再发送勾选部件');
+      }
       let adsJson: string;
       if (a.adsUrl) {
-        const r = await fetch(a.adsUrl);
+        const r = await fetchPayload(a.adsUrl);
         if (!r.ok) throw new Error(`payload 下载失败: HTTP ${r.status}`);
         const buf = new Uint8Array(await r.arrayBuffer());
         // ads 是 gzip：页面 importAds 要 JSON 字符串 → 用 DecompressionStream 解
@@ -52,10 +57,9 @@ export default defineBackground(() => {
       } else {
         throw new Error('importAds 需要 adsUrl 或 adsJson');
       }
-      const tab = await findEleaceTab();
-      if (!tab?.id) {
-        emit('import.result', { ok: false, error: 'design.notOpen' });
-        throw new Error('design.notOpen: 请打开 eleace.cn/design 页');
+      if (a.source === 'desktop') {
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
       }
       const res = await importAdsToEleace(tab.id, adsJson);
       if (res.ok) {

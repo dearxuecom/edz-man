@@ -1,10 +1,20 @@
-# EDZ Studio 0.2 · 本地部件浏览与导出
+# EDZ Studio 0.3 · 本地部件浏览与导出
 
-Windows x64 和 macOS 共用 Rust 原生界面。egui 负责表格、搜索和预览，OpenECraft 负责解析部件、图纸与网格。生成 ADS 复用 CLI 内嵌的映射器。无需安装浏览器组件、EPLAN、Node.js、外部 7-Zip 或 .NET。程序离线运行，不启动本地服务。
+Windows x64 和 macOS 共用 Rust 原生界面。egui 负责表格、搜索和预览，OpenECraft 负责解析部件、图纸与网格。生成 ADS 复用 CLI 内嵌的映射器。无需安装浏览器组件、EPLAN、Node.js、外部 7-Zip 或 .NET。浏览与导出可离线完成。直接导入需要浏览器扩展和已登录的 Eleace 设计页。
 
-## 第一次使用
+## 直接导入 Eleace
 
-1. Windows 10 / 11 x64 解压后运行 `edz-desktop.exe`，可单独复制这个文件。macOS 11 及以上从源码打包后打开 `EDZ Studio.app`。界面需要兼容 OpenGL 的显卡驱动，三维模型需要 OpenGL 3.2 或相应的 OpenGL ES 3 支持。
+1. 从 [GitHub Releases](https://github.com/dearxuecom/edz-man/releases) 下载平台对应的 `edz-studio-*.zip` 并完整解压。Windows 双击 `edz-desktop.exe`，Mac 打开 `EDZ Studio.app`。无需启动 CLI。
+2. 在 Chrome 打开 `chrome://extensions`，开启开发者模式，点 **加载已解压的扩展程序**，选择随包的 `extension` 目录。保留此目录。升级时请停用旧副本，避免不同扩展争用连接。
+3. 登录 [Eleace 设计页](https://eleace.cn/design/)，在目标浏览器窗口中保持该页可见。桌面右上角会显示 **浏览器扩展已连接**。未连接时，在扩展侧栏点刷新。
+4. 打开 EDZ，勾选部件，点 **导入 Eleace**。检查部件号列表和隐藏勾选数，再点 **发送到 Eleace**。应用把勾选项的全部变体合成一份 ADS，在内存中校验并发送。源 EDZ 和未选部件不会发给浏览器。
+5. 在 Eleace 核对物料、图形和目标库。**只有你在浏览器弹窗中确认才会入库。** 超时或连接中断时，先检查浏览器中是否已有弹窗。也可点 **改为导出 ADS**，手动上传。
+
+桌面启动时在 `127.0.0.1` 的 47632 至 47641 范围启动本机服务，退出时释放。已有 CLI 服务时会共用，退出桌面后原服务继续运行。浏览器连接校验扩展来源类型和协议版本，不校验具体扩展发布者。只启用可信扩展，可将鼠标停在导入窗口的连接状态上核对扩展来源。传输地址只能读取一次，有效期 90 秒。桌面显示弹窗结果，不会自动确认或重试。
+
+## 离线浏览和手动导出
+
+1. Windows 10 / 11 x64 解压后运行 `edz-desktop.exe`，可单独复制这个文件。macOS 11 及以上打开 `EDZ Studio.app`。界面需要兼容 OpenGL 的显卡驱动，三维模型需要 OpenGL 3.2 或相应的 OpenGL ES 3 支持。
 2. 点 **打开 EDZ**，或将单个 EDZ 拖入窗口。也可运行 `edz-desktop.exe "D:\parts\ABB.edz"`。快捷键在 Windows 用 Ctrl，在 macOS 用 ⌘，按住该键和 O 打开文件。
 3. 按 Ctrl + K 或 ⌘ + K 搜索部件号、型号、订货号、制造商、描述或包内文件路径。以空格分隔多个关键词。单击行或用上下键切换预览，用复选框或空格键勾选。表头全选和反选只改变筛选结果。勾选会跨筛选保留，请用 **仅看勾选** 核对。
 4. 点缩略图切换产品图、EMA 变体、布局图、三维模型或内嵌图。双击预览放大，左右键换页，滚轮缩放，拖动平移图纸或旋转模型，按 Esc 关闭。**3D 模型** 用 OpenGL 绘制源网格。**3D 预览** 是 EMA 附带的静态图片。网格缺失或模型着色器不可用时，可查看已有位图。
@@ -49,7 +59,7 @@ cargo run --locked --profile desktop -p edz-desktop -- /path/to/parts.edz
 | macOS | `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 后运行 `node apps/desktop/package.mjs --universal` | Apple Silicon 和 Intel 通用 .app |
 | Linux | 安装 MinGW-w64、bsdtar 和 `x86_64-pc-windows-gnu` Rust 目标后执行 `node apps/desktop/package.mjs --gnu` | Windows x64 单 EXE |
 
-Mac 包使用本机 ad hoc 签名，仅供开发验证。公开分发还需 Developer ID 签名与公证。Windows 本地包未签名。中日韩部件数据优先使用系统字体。内嵌的 Studio SC 只覆盖界面所需字符，源自 Noto Sans CJK SC，许可见 `fonts/OFL.txt`。若新增界面汉字，可用 Python 和 fontTools 执行 `python3 apps/desktop/fonts/subset.py /path/to/NotoSansCJK-Regular.ttc` 更新子集。
+未配置 Developer ID 时，Mac 包使用 ad hoc 签名，未经公证。Windows 本地包未签名。中日韩部件数据优先使用系统字体。内嵌的 Studio SC 只覆盖界面所需字符，源自 Noto Sans CJK SC，许可见 `fonts/OFL.txt`。若新增界面汉字，可用 Python 和 fontTools 执行 `python3 apps/desktop/fonts/subset.py /path/to/NotoSansCJK-Regular.ttc` 更新子集。
 
 ## 本地回归
 
@@ -73,4 +83,6 @@ PowerShell 下先执行 `$env:EDZ_STUDIO_SAMPLES = "D:\samples"`，再运行同�
 | Siemens F09 | 2 | 9 | 7,002 三角面和 EMA 静态预览 |
 | Siemens F10 | 8 | 16 | 37,712 三角面和 EMA 静态预览 |
 
-0.2.0 的界面在 Linux 的 X11 虚拟显示器上用软件 OpenGL 实测。Windows x64 已交叉编译并检查导入的 DLL。macOS 的两个目标均已通过 `cargo check`。仍需在各自系统实测窗口、文件对话框、拖放、高分屏缩放及显卡驱动。Mac 应用的链接、签名与启动需要在有 Apple SDK 的 Mac 上验证。
+`v*` 标签触发仓库的 release 工作流。`scripts/package-release.mjs` 打包 CLI 时同时调用桌面脚本并传入 `--bundle-extension`，分别生成独立的 CLI 和桌面下载包。桌面包内有可直接加载的 Chrome 扩展。脚本检查版本一致性和 ZIP 必备文件。工作流生成校验清单和发行草稿，核对后再发布。二进制产物只放在 GitHub Releases。
+
+本地 UI 测试使用 Linux、软件 OpenGL 和 ACS510。桥接测试运行扩展构建出的后台脚本，模拟浏览器接口和 Eleace 导入弹窗。仍需在目标系统和真实测试库验证登录、图形及入库效果。

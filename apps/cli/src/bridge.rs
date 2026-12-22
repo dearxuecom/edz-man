@@ -33,6 +33,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, Mutex, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
+pub mod desktop;
+
 pub const DEFAULT_PORT: u16 = 47632;
 pub const PORT_CANDIDATES: u16 = 10; // 47632..=47641
 const PROTOCOL: u32 = 1;
@@ -227,11 +229,12 @@ fn gen_code(len: usize) -> String {
 }
 
 /// serve 内部共享态
+#[derive(Default)]
 struct State {
     /// 扩展会话：发送通道 + 最近心跳 + 唯一 id
     ext: Mutex<Option<ExtSession>>,
     /// 一次性 payload：token → bytes
-    payloads: Mutex<HashMap<String, Vec<u8>>>,
+    payloads: Mutex<HashMap<String, (Instant, Vec<u8>)>>,
     /// 等待结果的请求：id → oneshot
     pending: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// cli 控制连接（status/send 用）
@@ -243,27 +246,44 @@ struct ExtSession {
     tx: mpsc::UnboundedSender<String>,
     last_seen: Instant,
     hello: Value,
+    origin: String,
 }
 
-pub async fn serve(port: Option<u16>) -> Result<()> {
-    let base = port.unwrap_or(DEFAULT_PORT);
+// The discovery file represents a single server, whether owned by the CLI or Studio.
+struct Server {
+    listener: TcpListener,
+    port: u16,
+    state: Arc<State>,
+    _lock: std::fs::File,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if read_discovery().is_some_and(|d| d.pid == std::process::id() && d.port == self.port) {
+            let _ = std::fs::remove_file(discovery_path());
+        }
+    }
+}
+
+async fn bind(base: u16) -> Result<Server> {
+    let path = discovery_path();
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false)
+        .read(true).write(true).open(path.with_extension("lock"))?;
+    lock.try_lock().context("本机已有转换助手运行")?;
+    let end = base.saturating_add(PORT_CANDIDATES - 1);
     let mut listener: Option<TcpListener> = None;
     let mut bound: u16 = 0;
-    for p in base..base + PORT_CANDIDATES {
+    for p in base..=end {
         let addr = SocketAddr::from(([127, 0, 0, 1], p));
         match TcpListener::bind(addr).await {
-            Ok(l) => { listener = Some(l); bound = p; break; }
+            Ok(l) => { bound = l.local_addr()?.port(); listener = Some(l); break; }
             Err(_) => continue,
         }
     }
-    let listener = listener.ok_or_else(|| anyhow!("bridge.portExhausted: {base}..{} 全被占用", base + PORT_CANDIDATES - 1))?;
+    let listener = listener.ok_or_else(|| anyhow!("bridge.portExhausted: {base}..{} 全被占用", end))?;
 
-    let state = Arc::new(State {
-        ext: Mutex::new(None),
-        payloads: Mutex::new(HashMap::new()),
-        pending: Mutex::new(HashMap::new()),
-        cli_tx: Mutex::new(Vec::new()),
-    });
+    let state = Arc::new(State::default());
 
     write_discovery(&Discovery {
         port: bound,
@@ -276,9 +296,27 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
     // detached 模式没有控制台：关键事件追加写日志文件（>4MB 截半，防无限膨胀）
     log_line(&format!("serve 启动 pid={} port={bound}", std::process::id()));
 
+    Ok(Server { listener, port: bound, state, _lock: lock })
+}
+
+pub async fn serve(port: Option<u16>) -> Result<()> {
+    run(bind(port.unwrap_or(DEFAULT_PORT)).await?).await
+}
+
+const PAYLOAD_TTL: Duration = Duration::from_secs(90);
+
+async fn run(server: Server) -> Result<()> {
+    let mut sweep = tokio::time::interval(Duration::from_secs(10));
+    let bound = server.port;
     loop {
-        let (stream, _peer) = listener.accept().await?;
-        let st = state.clone();
+        let (stream, _peer) = tokio::select! {
+            incoming = server.listener.accept() => incoming?,
+            _ = sweep.tick() => {
+                server.state.payloads.lock().await.retain(|_, (at, _)| at.elapsed() < PAYLOAD_TTL);
+                continue;
+            }
+        };
+        let st = server.state.clone();
         tokio::spawn(async move {
             if let Err(e) = handle_conn(stream, st, bound).await {
                 eprintln!("conn 结束: {e}");
@@ -359,8 +397,14 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
     match role {
         "extension" => {
             // 新扩展顶掉旧会话（踢掉旧连接，避免双活）
-            if let Some(old) = st.ext.lock().await.take() { let _ = old.tx.send(json!({"type":"kicked","reason":"replaced"}).to_string()); }
-            *st.ext.lock().await = Some(ExtSession { id: my_ext_id, tx: tx.clone(), last_seen: Instant::now(), hello: hello.clone() });
+            let mut slot = st.ext.lock().await;
+            if let Some(old) = slot.take() {
+                let _ = old.tx.send(json!({"type":"kicked","reason":"replaced"}).to_string());
+                st.pending.lock().await.clear();
+            }
+            *slot = Some(ExtSession { id: my_ext_id, tx: tx.clone(), last_seen: Instant::now(),
+                hello: hello.clone(), origin: origin.clone().unwrap_or_default() });
+            drop(slot);
             let _ = sink.send(Message::text(json!({"type":"hello.ok","protocol":PROTOCOL,"port":port}).to_string())).await;
         }
         "cli" => {
@@ -391,55 +435,51 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
             _ => continue,
         };
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        match v["type"].as_str().unwrap_or("") {
+        let kind = v["type"].as_str().unwrap_or("");
+        // Only the current extension can acknowledge an import or refresh its heartbeat.
+        if role == "extension" {
+            let mut slot = st.ext.lock().await;
+            let Some(session) = slot.as_mut().filter(|s| s.id == my_ext_id) else { break };
+            session.last_seen = Instant::now();
+            if kind == "capabilities" {
+                session.hello["capabilities"] = v["capabilities"].clone();
+            }
+            if kind == "result" {
+                if let Some(id) = v["id"].as_str() {
+                    if let Some(sender) = st.pending.lock().await.remove(id) {
+                        let _ = sender.send(v.clone());
+                    }
+                }
+            }
+        }
+        match kind {
             "ping" => { let _ = tx.send(json!({"type":"pong"}).to_string()); }
-            "pong" => {
-                if role == "extension" {
-                    if let Some(s) = st.ext.lock().await.as_mut() { s.last_seen = Instant::now(); }
-                }
-            }
-            "capabilities" => {
-                if role == "extension" {
-                    if let Some(s) = st.ext.lock().await.as_mut() {
-                        s.hello["capabilities"] = v["capabilities"].clone();
-                        s.last_seen = Instant::now();
-                    }
-                }
-            }
-            "result" | "event" => {
-                if role == "extension" {
-                    if let Some(s) = st.ext.lock().await.as_mut() { s.last_seen = Instant::now(); }
-                    // 审计留痕（spec §6.4）：扩展回来的 result/event（import.result /
-                    // import.confirmed 等）由守护进程落 audit.log——取消/入库确认这类
-                    // 事后事件只有 serve 看得到。白名单元数据，无 ads 全文与凭据。
-                    if v["type"] == "event" {
-                        crate::audit::record_event(v["event"].as_str().unwrap_or("unknown"), &v["data"]);
-                    } else {
-                        crate::audit::record_event("cmd.result", &json!({"id": v["id"], "ok": v["ok"], "data": v["data"]}));
-                    }
-                }
-                if v["type"] == "result" {
-                    if let Some(id) = v["id"].as_str() {
-                        if let Some(txo) = st.pending.lock().await.remove(id) { let _ = txo.send(v.clone()); }
-                    }
+            "result" | "event" if role == "extension" => {
+                // 审计留痕（spec §6.4）：扩展回来的 result/event（import.result /
+                // import.confirmed 等）由守护进程落 audit.log——取消/入库确认这类
+                // 事后事件只有 serve 看得到。白名单元数据，无 ads 全文与凭据。
+                if v["type"] == "event" {
+                    crate::audit::record_event(v["event"].as_str().unwrap_or("unknown"), &v["data"]);
+                } else {
+                    crate::audit::record_event("cmd.result", &json!({"id": v["id"], "ok": v["ok"], "data": v["data"]}));
                 }
                 // 转发给所有 cli 控制连接（status/send --wait 用）
                 for c in st.cli_tx.lock().await.iter() { let _ = c.send(text.to_string()); }
             }
-            "getStatus" => {
+            "getStatus" if role == "cli" => {
                 // cli 请求全快照
                 let ext = st.ext.lock().await;
                 let snap = match &*ext {
                     Some(s) if s.last_seen.elapsed() < HEARTBEAT_TIMEOUT => json!({
                         "bridge": {"ok": true, "port": port},
-                        "ext": {"ok": true, "hello": s.hello, "lastSeenSecs": s.last_seen.elapsed().as_secs()},
+                        "ext": {"ok": true, "hello": s.hello, "session":s.id, "origin":s.origin, "lastSeenSecs": s.last_seen.elapsed().as_secs()},
                     }),
                     Some(s) => json!({"bridge":{"ok":true,"port":port},"ext":{"ok":false,"reason":"stale","lastSeenSecs":s.last_seen.elapsed().as_secs()}}),
                     None => json!({"bridge":{"ok":true,"port":port},"ext":{"ok":false,"reason":"offline"}}),
                 };
                 let _ = tx.send(json!({"type":"status","id":v["id"],"data":snap}).to_string());
             }
-            "send" => {
+            "send" if role == "cli" => {
                 // cli → 扩展 命令转发
                 let id = v["id"].as_str().unwrap_or("").to_string();
                 let cmd = v["cmd"].as_str().unwrap_or("");
@@ -450,6 +490,10 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
                 let ext = st.ext.lock().await;
                 match &*ext {
                     Some(s) if s.last_seen.elapsed() < HEARTBEAT_TIMEOUT => {
+                        if v["session"].as_u64().is_some_and(|id| id != s.id) {
+                            let _ = tx.send(json!({"type":"result","id":id,"ok":false,"error":{"code":"ext.changed","message":"扩展连接已变更"}}).to_string());
+                            continue;
+                        }
                         let frame = json!({"type":"cmd","id":id,"cmd":cmd,"args":v["args"],"requireConfirm":true});
                         let _ = s.tx.send(frame.to_string());
                     }
@@ -458,14 +502,14 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
                     }
                 }
             }
-            "putPayload" => {
-                // cli 上传大 ads：base64 经 ws（控制面小帧分块由调用方保证 <1MB/帧）
+            "putPayload" if role == "cli" => {
+                // CLI payloads are gzip bytes encoded as one base64 frame.
                 let token = gen_code(32);
                 let b64 = v["dataB64"].as_str().unwrap_or("");
                 use base64::Engine;
                 match base64::engine::general_purpose::STANDARD.decode(b64) {
                     Ok(bytes) => {
-                        st.payloads.lock().await.insert(token.clone(), bytes);
+                        st.payloads.lock().await.insert(token.clone(), (Instant::now(), bytes));
                         let url = format!("http://127.0.0.1:{port}/payload/{token}");
                         let _ = tx.send(json!({"type":"payloadUrl","id":v["id"],"url":url}).to_string());
                     }
@@ -480,6 +524,7 @@ async fn handle_conn(stream: TcpStream, st: Arc<State>, port: u16) -> Result<()>
         let mut ext = st.ext.lock().await;
         if ext.as_ref().map(|s| s.id) == Some(my_ext_id) {
             *ext = None;
+            st.pending.lock().await.clear();
             log_line("扩展断开（连接关闭）");
         }
     }
@@ -496,10 +541,10 @@ async fn serve_payload(mut stream: TcpStream, st: Arc<State>, head: &str) -> Res
     let path = head.split_whitespace().nth(1).unwrap_or("");
     let token = path.trim_start_matches("/payload/").split(['?', ' ']).next().unwrap_or("");
     let data = st.payloads.lock().await.remove(token); // 取后即焚
-    match data {
-        Some(bytes) => {
+    match data.filter(|(at, _)| at.elapsed() < PAYLOAD_TTL) {
+        Some((_, bytes)) => {
             let header = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
                 bytes.len()
             );
             stream.write_all(header.as_bytes()).await?;
@@ -552,13 +597,19 @@ pub async fn send(cmd: &str, args: Value, wait: bool, timeout_secs: u64) -> Resu
 /// 上传大载荷 → 一次性 URL
 pub async fn put_payload(bytes: &[u8]) -> Result<String> {
     let d = read_discovery().ok_or_else(|| anyhow!("bridge.down"))?;
-    let mut ws = cli_connect(d.port).await?;
+    put_at(d.port, bytes).await
+}
+
+async fn put_at(port: u16, bytes: &[u8]) -> Result<String> {
+    let mut ws = cli_connect(port).await?;
     let id = gen_code(8);
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
     ws.send(Message::text(json!({"type":"putPayload","id":id,"dataB64":b64}).to_string())).await?;
     let reply = wait_for(&mut ws, &id, "payloadUrl", Duration::from_secs(30)).await?;
-    Ok(reply["url"].as_str().unwrap_or("").to_string())
+    let url = reply["url"].as_str().context("未收到临时下载地址")?;
+    anyhow::ensure!(url.starts_with(&format!("http://127.0.0.1:{port}/payload/")), "下载地址错误");
+    Ok(url.to_owned())
 }
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;

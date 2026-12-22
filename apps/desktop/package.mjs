@@ -1,7 +1,7 @@
 // Run at the repository root. Use Cargo's actual executable path, including on
 // incremental builds and when CARGO_TARGET_DIR points outside the workspace.
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -10,6 +10,7 @@ const root = resolve(desktop, '../..')
 const gnu = process.argv.includes('--gnu')
 const mac = process.platform === 'darwin' && !gnu
 const universal = process.argv.includes('--universal')
+const bundle = process.argv.includes('--bundle-extension')
 if ((universal && !mac) || (!mac && !gnu && process.platform !== 'win32')) {
   throw Error('Build on Windows or macOS, or use --gnu with the Windows x64 cross toolchain')
 }
@@ -45,8 +46,13 @@ const targets = mac
   : ['x86_64-pc-windows-' + (gnu ? 'gnu' : 'msvc')]
 const builds = targets.map(build)
 const { version, exe } = builds[0]
-const platform = mac ? 'macOS-' + (universal ? 'universal' : process.arch) : 'Windows-x64'
-const zip = resolve(root, 'dist-release/EDZ-Studio-v' + version + '-' + platform + '.zip')
+const platform = mac ? 'macos-' + (universal ? 'universal' : process.arch) : 'windows-x64'
+// The tag workflow uploads edz-*.zip. Put the version last so the CLI
+// bootstrapper's *-windows-x64.zip and *-macos-universal.zip never match Studio.
+const zip = resolve(root, 'dist-release/edz-studio-' + platform + '-v' + version + '.zip')
+if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== 'v' + version) {
+  throw Error('Desktop version and release tag differ')
+}
 mkdirSync(dirname(zip), { recursive: true })
 
 function macBundle(stage) {
@@ -75,7 +81,10 @@ function macBundle(stage) {
     '</dict></plist>',
   ].join('\n'))
   execFileSync('plutil', ['-lint', plist])
-  execFileSync('codesign', ['--force', '--sign', '-', app])
+  if (universal) execFileSync('lipo', ['-verify_arch', 'arm64', 'x86_64', bin])
+  const identity = process.env.APPLE_SIGNING_IDENTITY
+  const options = identity ? ['--options', 'runtime', '--timestamp'] : []
+  execFileSync('codesign', ['--force', ...options, '--sign', identity || '-', app])
   execFileSync('codesign', ['--verify', '--strict', app])
 }
 
@@ -87,10 +96,23 @@ try {
   const tar = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe'
     : process.platform === 'darwin' ? '/usr/bin/tar' : 'bsdtar'
   const files = mac ? ['-C', stage, 'EDZ Studio.app'] : ['-C', dirname(exe), 'edz-desktop.exe']
+  if (bundle) {
+    const extension = resolve(stage, 'extension')
+    const archive = resolve(root, 'dist-release/edz-ads-extension-v' + version + '-chrome.zip')
+    mkdirSync(extension)
+    execFileSync(tar, ['-xf', archive, '-C', extension])
+    const manifest = JSON.parse(readFileSync(resolve(extension, 'manifest.json'), 'utf8'))
+    if (manifest.version !== version) throw Error('Extension version and desktop version differ')
+    files.push('-C', stage, 'extension')
+  }
   execFileSync(tar, [
     '-a', '-cf', zip, ...files, '-C', desktop, 'README.md', 'fonts/OFL.txt',
     '-C', resolve(root, 'crates/vendor/openecraft'), 'LICENSE-MIT', 'LICENSE-APACHE',
   ], { stdio: 'inherit' })
+  const entries = execFileSync(tar, ['-tf', zip], { encoding: 'utf8' }).split(/\r?\n/)
+  const required = [mac ? 'EDZ Studio.app/Contents/MacOS/edz-desktop' : 'edz-desktop.exe']
+  if (bundle) required.push('extension/manifest.json', 'extension/background.js', 'extension/wasm/edz_worker_bg.wasm')
+  if (!required.every((name) => entries.includes(name))) throw Error('Incomplete desktop archive')
   console.log(zip)
 } finally {
   rmSync(stage, { recursive: true, force: true })

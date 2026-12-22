@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+## [EDZ Studio 0.3.0](https://github.com/dearxuecom/edz-man/releases/tag/v0.3.0)
+
+- 桌面内置 CLI 本机服务，可把勾选的 EDZ 部件转换为 ADS 并传给 Chrome 扩展。导入弹窗由用户确认。保留手动导出和 EDZ 拆分、合并。
+- 修正空闲连接心跳和旧会话应答。一次性 ADS 地址增加过期回收。扩展只读取当前服务的本地地址。
+- 标签发布新增 Windows x64 和 macOS 通用桌面 ZIP，内含解压好的扩展。CLI 和单独的 Chrome 扩展继续独立分发。
+
+### 此前的本地构建
+
 ### Added
 
 - [EDZ Studio 0.2](../apps/desktop/README.md) 使用 egui 原生界面，移除 Wry、Tao 和 WebView2 依赖。新增 Windows 单文件和 macOS 应用打包。支持本地筛选、跨筛选勾选、产品图、EMA 矢量图和三维网格预览。逐个或合并导出 ADS / EDZ，可重读校验。CLI 的内嵌转换器作为 Rust 库复用。

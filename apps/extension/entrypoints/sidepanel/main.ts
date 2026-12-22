@@ -616,7 +616,7 @@ function renderBridge(s: BridgeStatusView | undefined) {
   // 启动助手的正路 = 对 AI 助手说一句话（agent 走 edz bridge serve --daemon），不是让用户找 bat。
   if (st === 'connected') {
     bridgeText.textContent = '转换助手已连接';
-    bridgeHint.textContent = '转换与导入就绪';
+    bridgeHint.textContent = '可从 EDZ Studio 发送勾选的部件，请先打开 Eleace 设计页';
     bridgeHint.hidden = false;
   } else if (st === 'handshaking') {
     bridgeText.textContent = '连接中…';
@@ -628,7 +628,7 @@ function renderBridge(s: BridgeStatusView | undefined) {
     bridgeHint.hidden = false;
   } else {
     bridgeText.textContent = '转换助手未启动';
-    bridgeHint.textContent = '对你的 AI 助手说「启动 edz 桥」即可，它会自动处理。侧栏转换文件不受影响。';
+    bridgeHint.textContent = '打开 EDZ Studio 后点击右侧刷新按钮。侧栏转换文件不受影响。';
     bridgeHint.hidden = false;
   }
 }

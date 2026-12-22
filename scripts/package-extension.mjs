@@ -29,7 +29,7 @@ const version = JSON.parse(readFileSync(join(EXT, 'package.json'), 'utf8')).vers
 mkdirSync(RELEASE, { recursive: true });
 const zip = join(RELEASE, `edz-ads-extension-v${version}-chrome.zip`);
 
-const tar = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe' : 'tar';
+const tar = process.platform === 'win32' ? 'C:/Windows/System32/tar.exe' : process.platform === 'linux' ? 'bsdtar' : 'tar';
 execSync(
   `"${tar}" -a -cf "${zip}" -C "${OUT}" manifest.json background.js sidepanel.html assets chunks wasm`,
   { stdio: 'inherit' },

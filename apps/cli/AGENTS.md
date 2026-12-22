@@ -9,6 +9,7 @@ desktop agent（WorkBuddy 等）自然语言 → **edz.exe** → 本地桥 → C
 |---|---|
 | `src/main.rs` | 命令分发、独立 .ema 自动启用窗口宏、转换时可选的本地 ADS 引脚模型、项目地址表和目标属性字典（各最多 4 MiB）和 stdout JSON 契约（`{ok,data}` / `{ok:false,error:{code,message}}`）；退出码 0/1/2/3/4/5 |
 | `src/embed.rs` | 内嵌 mapper（QuickJS）执行层：convert / validate / unpack。**大载荷分段序列化**（见下） |
+| `src/bridge/desktop.rs` | EDZ Studio 的内嵌服务、已有服务复用与勾选 ADS 发送。只报告弹窗状态，入库由用户确认。 |
 | `src/bridge.rs` | M2 桥：serve/status/send/put_payload。**零配对 Origin 校验**（见下） |
 | `src/doctor.rs` | D1-D13 全链体检；`--fix` 只修自有组件（拉起 serve / 装宿主技能薄壳），绝不碰浏览器/PATH/用户文件 |
 | `src/mcp.rs` | stdio MCP server（M3）：命令面暴露为 **11 个 tools**（含 `edz_skills`/`edz_audit`），newline-delimited JSON-RPC |

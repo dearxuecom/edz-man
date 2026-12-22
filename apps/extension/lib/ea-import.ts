@@ -145,6 +145,13 @@ function mainWorldImportAds(adsJson: string): Promise<ImportResult> | ImportResu
     return { ok: false, error: 'AICmd 未就绪 —— 请打开 eleace.cn/design 编辑器页并等加载完成' };
   }
   try {
+    const visibleDialog = () => Array.from(document.querySelectorAll('.adz-import-modal')).find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    });
+    if (visibleDialog()) {
+      return { ok: false, error: '已有导入弹窗，请先处理或关闭后再发送' };
+    }
     const out = ai.run('importAds', adsJson);
     return Promise.resolve(out).then(
       async (v) => {
@@ -152,7 +159,7 @@ function mainWorldImportAds(adsJson: string): Promise<ImportResult> | ImportResu
         let modal: Element | null = null;
         const t0 = Date.now();
         while (Date.now() - t0 < 6000) {
-          modal = document.querySelector('.adz-import-modal');
+          modal = visibleDialog() ?? null;
           if (modal) break;
           await new Promise((r) => setTimeout(r, 400));
         }

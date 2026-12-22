@@ -5,6 +5,7 @@ use crate::{
     model::Renderer,
     worker::{Event, Job, Worker},
 };
+use edz_cli::bridge::desktop::{DesktopBridge, Link};
 use eframe::egui::*;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -300,6 +301,7 @@ impl Selection {
 enum Busy {
     Open,
     Export,
+    Import,
     Preview,
     Idle,
 }
@@ -308,6 +310,8 @@ enum Dialog {
     None,
     Help,
     Options,
+    Import,
+    Delivery,
     Summary,
     Log,
 }
@@ -321,6 +325,7 @@ struct Settings {
 }
 pub struct Studio {
     worker: Worker,
+    bridge: Result<DesktopBridge, String>,
     catalog: Option<Arc<Catalog>>,
     list: Selection,
     gallery: Gallery,
@@ -342,8 +347,16 @@ pub struct Studio {
 
 impl Studio {
     pub fn new(ctx: &Context) -> std::io::Result<Self> {
+        let wake = ctx.clone();
+        let bridge =
+            DesktopBridge::start(move || wake.request_repaint()).map_err(|e| e.to_string());
+        Self::with_bridge(ctx, bridge)
+    }
+
+    fn with_bridge(ctx: &Context, bridge: Result<DesktopBridge, String>) -> std::io::Result<Self> {
         style(ctx);
         Ok(Self {
+            bridge,
             worker: Worker::new(ctx)?,
             catalog: None,
             list: Selection::default(),
@@ -377,8 +390,14 @@ impl Studio {
         }
         self.log.push_back(s);
     }
+    fn connection(&self) -> Link {
+        match &self.bridge {
+            Ok(bridge) => bridge.link(),
+            Err(e) => Link::Unavailable(e.clone()),
+        }
+    }
     fn locked(&self) -> bool {
-        matches!(self.busy, Busy::Open | Busy::Export)
+        matches!(self.busy, Busy::Open | Busy::Export | Busy::Import)
     }
     pub fn open(&mut self, path: PathBuf) {
         if self.locked() {
@@ -451,7 +470,25 @@ impl Studio {
                         .unwrap_or_else(|| "该部件没有可预览的图片或宏".into());
                     self.gallery.data = data;
                 }
+                Event::Sending => {
+                    self.progress = 0.8;
+                    self.status = "ADS 已校验，等待浏览器打开 Eleace 导入弹窗…".into();
+                }
+                Event::Presented(count, warnings) => {
+                    self.busy = Busy::Idle;
+                    self.progress = 1.;
+                    self.status = format!("Eleace 导入弹窗已打开   ·   {count} 条物料待确认");
+                    self.note(self.status.clone());
+                    self.report.warnings = warnings;
+                    self.dialog = Dialog::Delivery;
+                    if self.gallery.data.pages.is_empty() {
+                        self.focus(ctx);
+                    }
+                }
                 Event::Failed(s) => {
+                    if self.busy == Busy::Import {
+                        self.dialog = Dialog::Delivery;
+                    }
                     let restore = self.locked() && self.gallery.data.pages.is_empty();
                     if self.busy == Busy::Preview {
                         self.gallery.notice = s.clone();
@@ -544,14 +581,20 @@ impl Studio {
             14.,
             MUTED,
         );
-        p.circle_filled(pos2(right - 176., c.y), 4., ACCENT);
+        let (connection, color) = match self.connection() {
+            Link::Starting => ("正在启动转换助手", MUTED),
+            Link::Unavailable(_) => ("转换助手不可用", WARN),
+            Link::Waiting => ("等待浏览器扩展", MUTED),
+            Link::Connected(_) => ("浏览器扩展已连接", ACCENT),
+        };
+        p.circle_filled(pos2(right - 225., c.y), 4., color);
         label(
             &p,
-            pos2(right - 165., c.y),
+            pos2(right - 213., c.y),
             Align2::LEFT_CENTER,
-            "本地离线",
-            13.,
-            ACCENT,
+            connection,
+            14.,
+            color,
         );
         if link(ui, pos2(right - 36., c.y), "使用说明") {
             self.dialog = Dialog::Help
@@ -563,7 +606,7 @@ impl Studio {
         if button(ui, button_rect(x, 106.), "打开 EDZ", false, enabled) || key_open && enabled {
             self.pick();
         }
-        let search_rect = button_rect(x + 116., right - 420. - (x + 116.));
+        let search_rect = button_rect(x + 116., right - 554. - (x + 116.));
         let search = ui
             .add_enabled_ui(show, |ui| {
                 ui.put(
@@ -584,7 +627,7 @@ impl Studio {
             }
             if button(
                 ui,
-                button_rect(right - 410., 66.),
+                button_rect(right - 544., 66.),
                 "反选",
                 false,
                 show && !self.list.shown.is_empty(),
@@ -593,7 +636,7 @@ impl Studio {
             }
             if button(
                 ui,
-                button_rect(right - 334., 92.),
+                button_rect(right - 468., 92.),
                 "仅看勾选",
                 self.list.only,
                 show,
@@ -604,7 +647,7 @@ impl Studio {
         }
         label(
             &p,
-            pos2(right - 178., top + 92.),
+            pos2(right - 312., top + 92.),
             Align2::CENTER_CENTER,
             format!("已勾选 {} 个", self.list.checked.len()),
             14.,
@@ -612,9 +655,9 @@ impl Studio {
         );
         if button(
             ui,
-            button_rect(right - 111., 111.),
+            button_rect(right - 245., 111.),
             "导出勾选",
-            true,
+            false,
             show && !self.list.checked.is_empty(),
         ) {
             let c = self.catalog.as_ref().unwrap();
@@ -627,6 +670,15 @@ impl Studio {
                 )
             };
             self.dialog = Dialog::Options;
+        }
+        if button(
+            ui,
+            button_rect(right - 124., 124.),
+            "导入 Eleace",
+            true,
+            show && !self.list.checked.is_empty(),
+        ) {
+            self.dialog = Dialog::Import;
         }
         if show && !search.has_focus() && self.dialog == Dialog::None {
             if let Some((id, n)) = self
@@ -1190,6 +1242,76 @@ impl Studio {
             }
         });
     }
+    fn import_dialog(&mut self, ui: &mut Ui) {
+        let Some(c) = &self.catalog else { return };
+        let count = self.list.checked.len();
+        let hidden = count - self.list.visible_checked;
+        ui.heading(format!("将 {count} 个部件发送到 Eleace"));
+        ui.label("将勾选部件的全部变体合并为一份 ADS。请在浏览器中核对并确认入库。");
+        if hidden > 0 {
+            ui.colored_label(WARN, format!("包含当前筛选隐藏的 {hidden} 个部件"));
+        }
+        ScrollArea::vertical().max_height(136.).show(ui, |ui| {
+            for &id in &self.list.checked {
+                ui.label(&c.rows[id].number);
+            }
+        });
+        ui.separator();
+        let link = self.connection();
+        match &link {
+            Link::Connected(target) => {
+                ui.colored_label(
+                    ACCENT,
+                    format!("浏览器扩展已连接   ·   v{}", target.version),
+                )
+                .on_hover_text(&target.origin);
+                ui.label("请先登录 Eleace，在浏览器中打开目标设计页。");
+            }
+            Link::Waiting => {
+                ui.colored_label(WARN, "等待浏览器扩展");
+                ui.label("请在 Chrome 中启用「EDZ 转 ADS 助手」，打开侧栏并刷新连接。");
+            }
+            Link::Starting => {
+                ui.label("正在启动本地转换助手…");
+            }
+            Link::Unavailable(reason) => {
+                ui.colored_label(WARN, reason);
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.button("取消").clicked() {
+                self.dialog = Dialog::None;
+            }
+            if ui.button("改为导出 ADS").clicked() {
+                self.settings.format = Format::Ads;
+                self.settings.split = false;
+                self.settings.stem = format!(
+                    "{}_选中部件",
+                    c.path.file_stem().unwrap_or_default().to_string_lossy()
+                );
+                self.dialog = Dialog::Options;
+            }
+            let action = Button::new(RichText::new("发送到 Eleace").color(WHITE)).fill(ACCENT);
+            if ui
+                .add_enabled(matches!(link, Link::Connected(_)) && count > 0, action)
+                .clicked()
+            {
+                if let Link::Connected(target) = link {
+                    self.worker.start(Job::Import(
+                        c.clone(),
+                        self.list.checked.iter().copied().collect(),
+                        target,
+                    ));
+                    self.report = Report::default();
+                    self.dialog = Dialog::None;
+                    self.busy = Busy::Import;
+                    self.status = format!("正在转换并校验 {count} 个部件…");
+                    self.progress = 0.15;
+                    self.error = false;
+                }
+            }
+        });
+    }
     fn dialog(&mut self, ctx: &Context) {
         if self.dialog == Dialog::None {
             return;
@@ -1198,6 +1320,26 @@ impl Studio {
             ui.set_width(475.);
             ui.spacing_mut().item_spacing.y = 12.;
             match self.dialog {
+                Dialog::Import => {
+                    self.import_dialog(ui);
+                    return;
+                }
+                Dialog::Delivery => {
+                    if self.error {
+                        ui.heading("未能确认导入弹窗");
+                        ui.colored_label(WARN, &self.status);
+                        ui.label("请先检查浏览器。勾选项已保留，也可用「导出勾选」保存 ADS。");
+                    } else {
+                        ui.heading("请在 Eleace 中确认");
+                        ui.colored_label(ACCENT, &self.status);
+                        ui.label("尚未入库。请核对目标库、物料和图形，再决定是否确认。");
+                        ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+                            for text in &self.report.warnings {
+                                ui.colored_label(WARN, text);
+                            }
+                        });
+                    }
+                }
                 Dialog::Options => {
                     self.export_dialog(ui);
                     return;
@@ -1210,6 +1352,7 @@ impl Studio {
                         "全选与反选作用于筛选结果，导出包含隐藏的勾选项。",
                         "双击图形放大，滚轮缩放，拖动平移图纸或旋转模型。左右键切换大图。",
                         "3D 预览是源文件内嵌的静态图片。外部符号可能显示不全。",
+                        "打开浏览器扩展和 Eleace 设计页，勾选部件后点击「导入 Eleace」。",
                         "ADS 使用本地转换器，三维模型仅供预览。导入前请在测试库中复核。",
                     ] {
                         ui.label(line);
@@ -1275,12 +1418,14 @@ impl Studio {
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.process(ctx);
-        if ctx.input(|i| i.viewport().close_requested()) && self.busy == Busy::Export {
+        if ctx.input(|i| i.viewport().close_requested())
+            && matches!(self.busy, Busy::Export | Busy::Import)
+        {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.worker.control.stop();
             self.closing = true;
         }
-        if self.closing && self.busy != Busy::Export {
+        if self.closing && !self.locked() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
             return;
         }
@@ -1367,7 +1512,7 @@ mod tests {
     fn keyboard_browsing_and_search_keep_the_export_selection() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let ctx = Context::default();
-        let mut studio = Studio::new(&ctx)?;
+        let mut studio = Studio::with_bridge(&ctx, Err("offline".into()))?;
         let c = Arc::new(crate::tests::fixture(dir.path(), "")?);
         studio.list.filter(&c.rows);
         studio.catalog = Some(c);
